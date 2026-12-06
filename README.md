@@ -89,9 +89,11 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > curves, and the suite runs a real mutual-TLS handshake for each against a local server.
 > **(e) server chains: implemented for P-384 and P-521.** BoringSSL's default list of signatures
 > it accepts from a server omits `ecdsa_secp521r1_sha512`, so a P-521 server could not complete a
-> handshake with this SDK before 1.71; the TLS configuration the SDK builds now offers BoringSSL's
-> default list with P-521 added (per client, no process-wide setting). A P-384 or P-521 chain
-> trusted through `customCA` is verified like any other, and the same handshake test covers it.
+> handshake with this SDK before 1.71. The list omits `ed25519` too, so a server with an Ed25519
+> certificate (AXIAM's own default PKI) could not either. The TLS configuration the SDK builds now
+> offers BoringSSL's default list with P-521 added and Ed25519 appended (per client, no
+> process-wide setting). A P-384, P-521 or Ed25519 chain trusted through `customCA` is verified
+> like any other, and a loopback handshake test covers each.
 > For a `Server` certificate a browser will validate, issue `EcdsaP384` (or RSA) under an
 > `EcdsaP384` (or RSA) CA: browsers refuse Ed25519 certificates and P-521 TLS leaves.
 >

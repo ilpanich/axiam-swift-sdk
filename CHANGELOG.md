@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The TLS configuration now accepts `ecdsa_secp521r1_sha512` from the server (BoringSSL's
   default list plus P-521, set per client), so a server presenting a P-521 certificate — which
   AXIAM issues from contract 1.71 — completes the handshake (§34.15 (e)).
+- The TLS configuration also accepts `ed25519` from the server (appended to the same per-client
+  list), so a server presenting an Ed25519 certificate — the server's own default PKI — completes
+  the handshake; BoringSSL's default list omits it. Covered by a loopback handshake against an
+  Ed25519 server leaf under an Ed25519 CA.
 
 ## [1.4.2] - 2026-12-05
 

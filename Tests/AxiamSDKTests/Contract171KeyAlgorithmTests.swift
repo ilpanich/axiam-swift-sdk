@@ -175,7 +175,7 @@ final class Contract171KeyAlgorithmTests: XCTestCase {
     // MARK: - (d) a P-384 / P-521 client identity loads
 
     func testAP384AndAP521PKCS8ClientIdentityLoadIntoTheTLSConfiguration() throws {
-        for curve in ECCurve.allCases {
+        for curve in ECCurve.ecdsa {
             guard let pki = ECTestPKI.generate(curve) else {
                 throw XCTSkip("openssl is required to generate the §6.1 test PKI")
             }
@@ -195,6 +195,7 @@ final class Contract171KeyAlgorithmTests: XCTestCase {
             let offered = try XCTUnwrap(tls.verifySignatureAlgorithms)
             XCTAssertTrue(offered.contains(.ecdsaSecp384R1Sha384))
             XCTAssertTrue(offered.contains(.ecdsaSecp521R1Sha512))
+            XCTAssertTrue(offered.contains(.ed25519))
             // Building a context is where BoringSSL checks the key against the certificate.
             XCTAssertNoThrow(try NIOSSLContext(configuration: tls), "\(curve)")
         }
@@ -210,15 +211,22 @@ final class Contract171KeyAlgorithmTests: XCTestCase {
         try await assertMutualHandshake(.p521)
     }
 
+    /// An AXIAM server whose TLS certificate is Ed25519 under an Ed25519 CA (the server's own
+    /// default PKI) is verified too. BoringSSL leaves `ed25519` out of its default verification
+    /// list, so before this the handshake failed on the ClientHello. The client key stays P-384.
+    func testAnEd25519ServerChainIsVerified() async throws {
+        try await assertMutualHandshake(.ed25519, client: .p384)
+    }
+
     /// One real TLS handshake: a local NIOSSL server presenting a `curve` leaf under a `curve` CA
-    /// and requiring a client certificate under the same CA; the client is exactly the
+    /// and requiring a client certificate (a `client` key, default `curve`) under the same CA; the client is exactly the
     /// `TLSConfiguration` the SDK builds from `AxiamConfig` (`customCA` + `clientCertificate`).
     ///
     /// The test server lists `ecdsa_secp521r1_sha512` among the signatures it verifies, as
     /// AXIAM's listeners do since contract 1.71 (BoringSSL leaves P-521 out of its default
     /// verification list). The CLIENT side is left exactly as the SDK configures it.
-    private func assertMutualHandshake(_ curve: ECCurve) async throws {
-        guard let pki = ECTestPKI.generate(curve) else {
+    private func assertMutualHandshake(_ curve: ECCurve, client clientKey: ECCurve? = nil) async throws {
+        guard let pki = ECTestPKI.generate(curve, client: clientKey) else {
             throw XCTSkip("openssl is required to generate the §6.1 test PKI")
         }
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
@@ -352,19 +360,38 @@ private final class HandshakeProbe: ChannelInboundHandler {
     }
 }
 
-/// The two curves contract 1.71 adds.
-enum ECCurve: String, CaseIterable, CustomStringConvertible {
+/// A test key type: the two curves contract 1.71 adds, and Ed25519 (the server's own default
+/// PKI, whose TLS certificates an SDK must also verify).
+enum ECCurve: String, CustomStringConvertible {
     case p384 = "P-384"
     case p521 = "P-521"
+    case ed25519 = "Ed25519"
+
+    /// The two ECDSA curves of §34.15.
+    static let ecdsa: [ECCurve] = [.p384, .p521]
 
     var description: String { rawValue }
 
-    /// The digest AXIAM signs with for a CA of this curve (§34.15).
-    var digest: String { self == .p384 ? "-sha384" : "-sha512" }
+    /// The digest AXIAM signs with for a CA of this kind (§34.15); Ed25519 takes none.
+    var digestArguments: [String] {
+        switch self {
+        case .p384: return ["-sha384"]
+        case .p521: return ["-sha512"]
+        case .ed25519: return []
+        }
+    }
+
+    var genpkeyArguments: [String] {
+        switch self {
+        case .p384, .p521: return ["-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:\(rawValue)"]
+        case .ed25519: return ["-algorithm", "ED25519"]
+        }
+    }
 }
 
-/// A throwaway EC PKI generated with the `openssl` CLI at test time: a `curve` CA, a server leaf
-/// for `localhost` / `127.0.0.1` and a client leaf, both signed by it, every key PEM PKCS#8.
+/// A throwaway PKI generated with the `openssl` CLI at test time: a `curve` CA, a server leaf for
+/// `localhost` / `127.0.0.1` and a client leaf, both signed by it, every key PEM PKCS#8. The
+/// server and client keys default to the CA's type; `server:` / `client:` choose otherwise.
 /// Returns `nil` when openssl is unavailable. No private key is ever committed to the repo.
 enum ECTestPKI {
     struct Material {
@@ -375,7 +402,7 @@ enum ECTestPKI {
         let clientKeyPEM: Data
     }
 
-    static func generate(_ curve: ECCurve) -> Material? {
+    static func generate(_ curve: ECCurve, server: ECCurve? = nil, client: ECCurve? = nil) -> Material? {
         guard let openssl = ["/usr/bin/openssl", "/usr/local/bin/openssl", "/opt/homebrew/bin/openssl", "/bin/openssl"]
             .first(where: { FileManager.default.isExecutableFile(atPath: $0) })
         else { return nil }
@@ -398,37 +425,36 @@ enum ECTestPKI {
                 return false
             }
         }
-        func genkey(_ name: String) -> Bool {
-            run(["genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:\(curve.rawValue)", "-out", path(name)])
+        func genkey(_ name: String, _ kind: ECCurve) -> Bool {
+            run(["genpkey"] + kind.genpkeyArguments + ["-out", path(name)])
         }
 
-        guard genkey("ca.key"), run([
-            "req", "-x509", "-new", "-key", path("ca.key"), curve.digest, "-days", "1",
+        guard genkey("ca.key", curve), run([
+            "req", "-x509", "-new", "-key", path("ca.key")] + curve.digestArguments + ["-days", "1",
             "-subj", "/CN=axiam-test-ca-\(curve.rawValue)", "-out", path("ca.pem"),
             "-addext", "basicConstraints=critical,CA:TRUE",
             "-addext", "keyUsage=critical,keyCertSign,cRLSign",
         ]) else { return nil }
 
-        func leaf(_ name: String, _ extensions: String) -> Bool {
-            guard genkey("\(name).key") else { return false }
+        func leaf(_ name: String, _ kind: ECCurve, _ extensions: String) -> Bool {
+            guard genkey("\(name).key", kind) else { return false }
             guard (try? extensions.write(toFile: path("\(name).ext"), atomically: true, encoding: .utf8)) != nil
             else { return false }
             return run(["req", "-new", "-key", path("\(name).key"), "-subj", "/CN=axiam-test-\(name)", "-out", path("\(name).csr")])
                 && run([
                     "x509", "-req", "-in", path("\(name).csr"), "-CA", path("ca.pem"), "-CAkey", path("ca.key"),
-                    "-set_serial", String(Int.random(in: 1...Int(Int32.max))), "-days", "1", curve.digest,
-                    "-extfile", path("\(name).ext"), "-out", path("\(name).pem"),
-                ])
+                    "-set_serial", String(Int.random(in: 1...Int(Int32.max))), "-days", "1",
+                ] + curve.digestArguments + ["-extfile", path("\(name).ext"), "-out", path("\(name).pem")])
         }
         guard
-            leaf("server", """
+            leaf("server", server ?? curve, """
                 basicConstraints=critical,CA:FALSE
                 keyUsage=critical,digitalSignature
                 extendedKeyUsage=serverAuth
                 subjectAltName=DNS:localhost,IP:127.0.0.1
 
                 """),
-            leaf("client", """
+            leaf("client", client ?? curve, """
                 basicConstraints=critical,CA:FALSE
                 keyUsage=critical,digitalSignature
                 extendedKeyUsage=clientAuth

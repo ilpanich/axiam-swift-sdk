@@ -339,11 +339,12 @@ public struct AxiamConfig: Sendable {
         var tls = TLSConfiguration.makeClientConfiguration()
         // Strict verification is mandatory and immutable (§6). Set explicitly for clarity.
         tls.certificateVerification = .fullVerification
-        // CONTRACT.md §34.15 (e), contract 1.71: an AXIAM listener may present a P-521 leaf.
-        // BoringSSL's default verification list leaves `ecdsa_secp521r1_sha512` out, so that
-        // server's handshake would fail on its ClientHello. This is BoringSSL's default list,
-        // in its order, with P-521 added after P-384 — this connection's offer only, never a
-        // process-wide setting, and no algorithm is removed.
+        // CONTRACT.md §34.15 (e), contract 1.71: an AXIAM listener may present a P-521 leaf,
+        // or an Ed25519 one (the server's own default PKI). BoringSSL's default verification
+        // list leaves out both `ecdsa_secp521r1_sha512` and `ed25519`, so such a server's
+        // handshake would fail on its ClientHello. This is BoringSSL's default list, in its
+        // order, with P-521 added after P-384 and Ed25519 appended — this connection's offer
+        // only, never a process-wide setting, and no algorithm is removed.
         tls.verifySignatureAlgorithms = Self.verifySignatureAlgorithms
 
         if let customCA {
@@ -368,7 +369,8 @@ public struct AxiamConfig: Sendable {
     }
 
     /// The signature algorithms this SDK accepts from a server in the TLS handshake: BoringSSL's
-    /// default verification list, in its order, plus `ecdsa_secp521r1_sha512` (§34.15 (e)).
+    /// default verification list, in its order, plus `ecdsa_secp521r1_sha512` (§34.15 (e)) and,
+    /// appended, `ed25519` (AXIAM server certificates may be Ed25519).
     static let verifySignatureAlgorithms: [SignatureAlgorithm] = [
         .ecdsaSecp256R1Sha256,
         .rsaPssRsaeSha256,
@@ -380,6 +382,7 @@ public struct AxiamConfig: Sendable {
         .rsaPssRsaeSha512,
         .rsaPkcs1Sha512,
         .rsaPkcs1Sha1,
+        .ed25519,
     ]
 
     /// Isolated so the client-cert path stays separate from server-verification code (§6.1 rule 2).
