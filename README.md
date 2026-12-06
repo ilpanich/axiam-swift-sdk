@@ -14,7 +14,8 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 
 > **This SDK conforms to contract 1.69 §1–§7, §9–§13, §14,
 > §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33,
-> §36 and §37, with §32.7 and §33.2 signed, and to contract 1.71 §34.15 — the CONTRACT.md vendored
+> §36 and §37, with §32.7 and §33.2 signed, to contract 1.70 §6.2 (post-quantum key exchange,
+> REST), and to contract 1.71 §34.15 — the CONTRACT.md vendored
 > here is 1.71 — (including §6.1 mTLS —
 > now including rules 6–10, the mTLS device login `authenticateDevice()` — §5.2 rule 1's
 > acting tenant, §12.7 logout, the §11 rule 9 decision reason codes, the §23 OPAQUE login
@@ -76,6 +77,34 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > declared members (P12.1); SSF event types are open strings (`SsfEventType`, §32.2); every
 > paginated list has an auto-paging `…All(page:)` form (§27.4 rule 4); §21.3.1 vector A is
 > read from this `CONTRACT.md` by the suite.
+>
+> **Contract 1.70 §6.2 (post-quantum key exchange): implemented for REST, this SDK's only TLS
+> transport.** Every client the SDK builds offers the hybrid group `X25519MLKEM768` (ML-KEM-768
+> with X25519) **first** in its TLS 1.3 handshakes, then `x25519`, `secp256r1` and `secp384r1`,
+> with or without a §6.1 client certificate. BoringSSL sends an X25519 key share beside the
+> hybrid one, so a classical-only server answers without a `HelloRetryRequest`. The hybrid group
+> is never required: a server that does not select it gets a classical session and nothing fails.
+> The list is set on the `TLSConfiguration` of that one client — swift-nio-ssl vendors its own
+> BoringSSL and applies groups per `SSL_CTX` — so no process-wide TLS state is touched, and the
+> list is spelled out rather than inherited from swift-nio-ssl's default (which has led with the
+> hybrid group since 2.37.1), so the offer does not move if that default does.
+> **Floor:** swift-nio-ssl **2.31.0** is the first release with the group. `Package.swift`
+> requires 2.37.5, so every build SwiftPM can resolve offers it, on Linux and Apple platforms
+> alike (BoringSSL is linked in, not the OS's TLS). Below the floor — reachable only by editing
+> the manifest — the group cannot be named and the package does not build. **gRPC:** not shipped.
+> **AMQP:** declined — this SDK ships no AMQP client; a §22 reactor's broker connection is the
+> caller's `ReactorTransport`, whose TLS (and its post-quantum posture) is the caller's.
+> **The capability query** is `client.postQuantumKexAvailable`, a `PostQuantumKexAvailability`
+> with one member, `rest`. It is derived, not hard-coded: `true` only when the client's TLS
+> configuration lists `X25519MLKEM768` first, does not cap TLS below 1.3, and builds an
+> `NIOSSLContext` with the BoringSSL linked into this binary (which refuses a group it does not
+> implement). It opens no connection. There is no public way to hand this SDK your own HTTP
+> client; a client built over any transport the SDK did not create (the internal test seam)
+> reports `false`, honestly, rather than vouching for an offer it cannot see.
+> **The negotiated group (rule 5) is not exposed:** AsyncHTTPClient does not surface the
+> connection's TLS handle, so the SDK cannot read which group a connection negotiated. Against
+> AXIAM 1.5.0 or later, whose listeners take the client's first supported group, it is
+> `X25519MLKEM768` whenever `rest` reads `true`.
 >
 > **Contract 1.71 (§34.15, ECDSA P-384 and P-521 keys).** `KeyAlgorithm` gains `.ecdsaP384`
 > (`EcdsaP384`) and `.ecdsaP521` (`EcdsaP521`), regenerated from the re-vendored spec. It is
@@ -163,6 +192,7 @@ mutual TLS work on **Linux** as well as Apple platforms) and
 |------|--------|
 | §1 methods, §2 errors, §3 CSRF, §4 cookies, §5 tenant | ✅ implemented |
 | §6 TLS + §6.1 mTLS (rules 1–10: config + `authenticateDevice()`), §7 `Sensitive`, §9 single-flight refresh | ✅ implemented |
+| §6.2 post-quantum key exchange (`X25519MLKEM768` offered first, `postQuantumKexAvailable`) | ✅ implemented (contract 1.70) — REST, the only TLS transport this SDK ships; the negotiated group is not exposed (AsyncHTTPClient does not surface it) |
 | §5.2 rule 1 acting tenant (`AxiamConfig.actingTenant`, `AxiamClient.actingTenant(_:)`) | ✅ implemented (contract 1.51) — REST-only, since this SDK ships no gRPC transport |
 | §1.1.1 / §10.3 `validate_token` / `introspect_token` | ⏭️ declined (contract 1.51) — both gRPC-only; see the conformance statement above |
 | §10 route-guard, §11 declarative helpers, EdDSA JWKS | ✅ implemented |
