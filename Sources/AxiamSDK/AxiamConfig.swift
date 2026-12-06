@@ -346,6 +346,11 @@ public struct AxiamConfig: Sendable {
         // order, with P-521 added after P-384 and Ed25519 appended — this connection's offer
         // only, never a process-wide setting, and no algorithm is removed.
         tls.verifySignatureAlgorithms = Self.verifySignatureAlgorithms
+        // CONTRACT.md §6.2, contract 1.70: offer the hybrid post-quantum group first, X25519 and
+        // the NIST curves after it. Set on this connection's configuration only — swift-nio-ssl
+        // applies it to the SSL_CTX built from it, never process-wide — and spelled out rather
+        // than left to swift-nio-ssl's default, so the offer does not move when that default does.
+        tls.curves = Self.keyExchangeGroups
 
         if let customCA {
             do {
@@ -383,6 +388,20 @@ public struct AxiamConfig: Sendable {
         .rsaPkcs1Sha512,
         .rsaPkcs1Sha1,
         .ed25519,
+    ]
+
+    /// The key-exchange groups this SDK offers, in preference order (CONTRACT.md §6.2 rule 1).
+    ///
+    /// `X25519MLKEM768` first, so a server that selects by the client's order — AXIAM's rustls
+    /// listeners do — negotiates it; X25519 next, as the classical fallback; then P-256 (for
+    /// FIPS-mode and hardware peers) and P-384. BoringSSL sends key shares for the first group
+    /// and for the first classical one, so a classical-only server answers without a
+    /// `HelloRetryRequest`. Nothing here *requires* the hybrid group (rule 2).
+    static let keyExchangeGroups: [NIOTLSCurve] = [
+        .x25519_MLKEM768,
+        .x25519,
+        .secp256r1,
+        .secp384r1,
     ]
 
     /// Isolated so the client-cert path stays separate from server-verification code (§6.1 rule 2).

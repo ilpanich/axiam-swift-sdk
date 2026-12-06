@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Contract 1.70 (CONTRACT.md §6.2, post-quantum key exchange): the REST transport offers the
+  hybrid group `X25519MLKEM768` first, then X25519, P-256 and P-384, set on the TLS
+  configuration of each client the SDK builds (never process-wide). The hybrid group is never
+  required: a classical-only server is reached as before.
+- `AxiamClient.postQuantumKexAvailable` (`PostQuantumKexAvailability`, one member, `rest`):
+  derived from the client's TLS configuration and the swift-nio-ssl linked into the build, no
+  network I/O; `false` for a transport the SDK did not build. Covered by loopback handshakes
+  against a hybrid-only and an X25519-only swift-nio-ssl server, with and without a §6.1 client
+  certificate, and a no-global-state check.
+
 ## [1.5.0] - 2026-12-06
 
 ### Added

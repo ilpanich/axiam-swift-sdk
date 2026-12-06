@@ -51,9 +51,16 @@ protocol HTTPTransport: Sendable {
     /// transport enforces it.
     func execute(_ spec: HTTPRequestSpec, timeout: TimeInterval, maxBodyBytes: Int) async throws -> HTTPResponseData
     func shutdown() async throws
+    /// Whether this transport offers `X25519MLKEM768` in its TLS 1.3 handshakes (CONTRACT.md
+    /// §6.2 rule 4). Only a transport the SDK built itself can answer `true`.
+    var offersPostQuantumKex: Bool { get }
 }
 
 extension HTTPTransport {
+    /// A transport the SDK did not build (a test double, or anything else injected) is not one
+    /// whose TLS offer the SDK can vouch for: an answer it cannot establish is `false` (§6.2 rule 4).
+    var offersPostQuantumKex: Bool { false }
+
     func execute(_ spec: HTTPRequestSpec, timeout: TimeInterval, maxBodyBytes: Int) async throws -> HTTPResponseData {
         try await execute(spec, timeout: timeout)
     }
@@ -65,8 +72,11 @@ extension HTTPTransport {
 /// works on Linux CI; `URLSession` client certs depend on Apple's Security.framework.
 final class AsyncHTTPClientTransport: HTTPTransport {
     private let client: HTTPClient
+    /// The configuration `client` was built with, kept only to answer ``offersPostQuantumKex``.
+    private let tls: TLSConfiguration
 
     init(tls: TLSConfiguration) {
+        self.tls = tls
         var configuration = HTTPClient.Configuration()
         configuration.tlsConfiguration = tls
         // Follow no redirects automatically — auth flows are sensitive to them.
@@ -120,6 +130,10 @@ final class AsyncHTTPClientTransport: HTTPTransport {
     func shutdown() async throws {
         try await client.shutdown()
     }
+
+    /// Derived from the configuration this transport's `HTTPClient` was built with, and from the
+    /// TLS library linked into this build (see ``PostQuantumKex/offers(_:)``).
+    var offersPostQuantumKex: Bool { PostQuantumKex.offers(tls) }
 
     /// Map the SDK's method enum to NIO's `HTTPMethod` explicitly (NIO's `HTTPMethod` is not a
     /// reliable `RawRepresentable` across versions).

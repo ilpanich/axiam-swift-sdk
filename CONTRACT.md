@@ -1130,7 +1130,7 @@ supported answer, and "declines on transport X, because …" is.
 | csharp | _pending_ | _pending_ | _pending_ |
 | php | _pending_ | _pending_ | _pending_ |
 | go | _pending_ | _pending_ | _pending_ |
-| swift | _pending_ | _pending_ | _pending_ |
+| swift | REST: swift-nio-ssl (vendored BoringSSL) under AsyncHTTPClient / gRPC: none shipped / AMQP: declines, because the SDK ships no AMQP client (§22.11: `ReactorTransport` is the caller's) | REST: swift-nio-ssl 2.31.0, the first release with `NIOTLSCurve.x25519_MLKEM768`; the package floor (2.37.5) is above it, so every resolvable build offers it, set explicitly per client as `X25519MLKEM768, x25519, secp256r1, secp384r1` | Unreachable through SwiftPM (the floor is above it). `postQuantumKexAvailable.rest` is derived from the client's TLS configuration and the linked BoringSSL, so it reads `false` for a transport the SDK did not build or a configuration capped below TLS 1.3, and the handshake proceeds classically. Negotiated group: not exposed, AsyncHTTPClient does not surface the connection's `SSL*` |
 | c | _pending_ | _pending_ | _pending_ |
 | cplusplus | _pending_ | _pending_ | _pending_ |
 
