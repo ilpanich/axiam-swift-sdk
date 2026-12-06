@@ -339,6 +339,12 @@ public struct AxiamConfig: Sendable {
         var tls = TLSConfiguration.makeClientConfiguration()
         // Strict verification is mandatory and immutable (§6). Set explicitly for clarity.
         tls.certificateVerification = .fullVerification
+        // CONTRACT.md §34.15 (e), contract 1.71: an AXIAM listener may present a P-521 leaf.
+        // BoringSSL's default verification list leaves `ecdsa_secp521r1_sha512` out, so that
+        // server's handshake would fail on its ClientHello. This is BoringSSL's default list,
+        // in its order, with P-521 added after P-384 — this connection's offer only, never a
+        // process-wide setting, and no algorithm is removed.
+        tls.verifySignatureAlgorithms = Self.verifySignatureAlgorithms
 
         if let customCA {
             do {
@@ -360,6 +366,21 @@ public struct AxiamConfig: Sendable {
 
         return tls
     }
+
+    /// The signature algorithms this SDK accepts from a server in the TLS handshake: BoringSSL's
+    /// default verification list, in its order, plus `ecdsa_secp521r1_sha512` (§34.15 (e)).
+    static let verifySignatureAlgorithms: [SignatureAlgorithm] = [
+        .ecdsaSecp256R1Sha256,
+        .rsaPssRsaeSha256,
+        .rsaPkcs1Sha256,
+        .ecdsaSecp384R1Sha384,
+        .rsaPssRsaeSha384,
+        .rsaPkcs1Sha384,
+        .ecdsaSecp521R1Sha512,
+        .rsaPssRsaeSha512,
+        .rsaPkcs1Sha512,
+        .rsaPkcs1Sha1,
+    ]
 
     /// Isolated so the client-cert path stays separate from server-verification code (§6.1 rule 2).
     static func applyClientCertificate(_ cert: ClientCertificate, to tls: inout TLSConfiguration) throws {

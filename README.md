@@ -12,9 +12,10 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 
 **Platform documentation:** <https://ilpanich.github.io/axiam/> — getting started, the authorization model, the OAuth2/OIDC surface, and the operations guides. This README covers the SDK; the site covers the server it talks to.
 
-> **This SDK conforms to contract 1.69 (the CONTRACT.md vendored here) §1–§7, §9–§13, §14,
+> **This SDK conforms to contract 1.69 §1–§7, §9–§13, §14,
 > §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33,
-> §36 and §37, with §32.7 and §33.2 signed (including §6.1 mTLS —
+> §36 and §37, with §32.7 and §33.2 signed, and to contract 1.71 §34.15 — the CONTRACT.md vendored
+> here is 1.71 — (including §6.1 mTLS —
 > now including rules 6–10, the mTLS device login `authenticateDevice()` — §5.2 rule 1's
 > acting tenant, §12.7 logout, the §11 rule 9 decision reason codes, the §23 OPAQUE login
 > path — which needs `libaxiam_opaque_ffi` installed, see below — and §28's REST surface:
@@ -75,6 +76,24 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > declared members (P12.1); SSF event types are open strings (`SsfEventType`, §32.2); every
 > paginated list has an auto-paging `…All(page:)` form (§27.4 rule 4); §21.3.1 vector A is
 > read from this `CONTRACT.md` by the suite.
+>
+> **Contract 1.71 (§34.15, ECDSA P-384 and P-521 keys).** `KeyAlgorithm` gains `.ecdsaP384`
+> (`EcdsaP384`) and `.ecdsaP521` (`EcdsaP521`), regenerated from the re-vendored spec. It is
+> decoded open, exactly as `CertificateType` is (§27.13 rule 2): an unrecognised `key_algorithm` on
+> a `CaCertificate`, `GeneratedCaCertificate`, `Certificate`, `GeneratedCertificate` or any list of
+> them reads `.unknown` instead of failing the response (a Swift enum case carries no text, as
+> for `CertificateType`), and `.unknown` is refused locally, before any request, if copied into a
+> request (§34.4 R-22). Request builders take both new values and send them as given.
+> **(d) client identities: implemented for P-384 and P-521.** A PEM PKCS#8 P-384 or P-521 key
+> loads into `ClientCertificate.pem` and is presented: swift-nio-ssl's BoringSSL signs with both
+> curves, and the suite runs a real mutual-TLS handshake for each against a local server.
+> **(e) server chains: implemented for P-384 and P-521.** BoringSSL's default list of signatures
+> it accepts from a server omits `ecdsa_secp521r1_sha512`, so a P-521 server could not complete a
+> handshake with this SDK before 1.71; the TLS configuration the SDK builds now offers BoringSSL's
+> default list with P-521 added (per client, no process-wide setting). A P-384 or P-521 chain
+> trusted through `customCA` is verified like any other, and the same handshake test covers it.
+> For a `Server` certificate a browser will validate, issue `EcdsaP384` (or RSA) under an
+> `EcdsaP384` (or RSA) CA: browsers refuse Ed25519 certificates and P-521 TLS leaves.
 >
 > **Contract 1.62 (§34.6, the 1.1.0 release).** Additive; no section changes meaning. In this
 > SDK: the **`network`** management namespace (§36) — twelve operations on `client.network`

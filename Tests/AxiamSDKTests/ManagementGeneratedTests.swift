@@ -11595,11 +11595,15 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testKeyAlgorithmMapsEveryValueBothWays() throws {
-        XCTAssertEqual(KeyAlgorithm.allCases.count, 3)
+        XCTAssertEqual(KeyAlgorithm.allCases.count, 5)
         XCTAssertEqual(KeyAlgorithm.rsa4096.rawValue, "Rsa4096")
         XCTAssertEqual(KeyAlgorithm(rawValue: "Rsa4096"), KeyAlgorithm.rsa4096)
         XCTAssertEqual(KeyAlgorithm.ed25519.rawValue, "Ed25519")
         XCTAssertEqual(KeyAlgorithm(rawValue: "Ed25519"), KeyAlgorithm.ed25519)
+        XCTAssertEqual(KeyAlgorithm.ecdsaP384.rawValue, "EcdsaP384")
+        XCTAssertEqual(KeyAlgorithm(rawValue: "EcdsaP384"), KeyAlgorithm.ecdsaP384)
+        XCTAssertEqual(KeyAlgorithm.ecdsaP521.rawValue, "EcdsaP521")
+        XCTAssertEqual(KeyAlgorithm(rawValue: "EcdsaP521"), KeyAlgorithm.ecdsaP521)
 
         // The raw-value initializer stays STRICT: an unrecognised value is nil, never whichever
         // case happens to be first. Code that parses a raw string keeps its check.
@@ -11615,6 +11619,8 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertEqual(stranger, [KeyAlgorithm.unknown])
         XCTAssertNotEqual(KeyAlgorithm.unknown, KeyAlgorithm.rsa4096)
         XCTAssertNotEqual(KeyAlgorithm.unknown, KeyAlgorithm.ed25519)
+        XCTAssertNotEqual(KeyAlgorithm.unknown, KeyAlgorithm.ecdsaP384)
+        XCTAssertNotEqual(KeyAlgorithm.unknown, KeyAlgorithm.ecdsaP521)
         XCTAssertEqual(KeyAlgorithm.unknown.rawValue, "")
 
         // ENCODING is the strict direction (contract 1.60 A4, §34.2 P12.2): `.unknown` is never
