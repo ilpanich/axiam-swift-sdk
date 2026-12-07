@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-07
+
 ### Added
 
 - Contract 1.70 (CONTRACT.md §6.2, post-quantum key exchange): the REST transport offers the
@@ -18,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   network I/O; `false` for a transport the SDK did not build. Covered by loopback handshakes
   against a hybrid-only and an X25519-only swift-nio-ssl server, with and without a §6.1 client
   certificate, and a no-global-state check.
+
+- Implement contract 1.70 §6.2 — post-quantum key exchange
+
+### Changed
+
+- re-sync CONTRACT.md at contract version 1.71
+
+- re-sync CONTRACT.md with all eleven §6.2 posture rows
 
 ## [1.5.0] - 2026-12-06
 
