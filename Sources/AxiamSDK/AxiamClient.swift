@@ -121,6 +121,17 @@ public actor AxiamClient {
         self.init(config: config, transport: AsyncHTTPClientTransport(tls: tls))
     }
 
+    /// Whether each TLS transport this client uses offers the hybrid post-quantum group
+    /// `X25519MLKEM768` in this runtime, as configured (CONTRACT.md §6.2 rule 4, contract 1.70).
+    ///
+    /// Derived from the TLS configuration the client was built with and from the swift-nio-ssl
+    /// (BoringSSL) linked into this build — not hard-coded. It opens no connection. A client
+    /// built over a transport the SDK did not create answers `false`, because the SDK cannot
+    /// vouch for that transport's offer. See ``PostQuantumKexAvailability``.
+    public nonisolated var postQuantumKexAvailable: PostQuantumKexAvailability {
+        PostQuantumKexAvailability(rest: transport.offersPostQuantumKex)
+    }
+
     /// Designated initializer with an injectable transport (used by tests).
     init(config: AxiamConfig, transport: HTTPTransport) {
         self.config = config
