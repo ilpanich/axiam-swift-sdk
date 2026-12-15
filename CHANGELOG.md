@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.7] - 2026-12-15
+
+### Changed
+
+- re-sync CONTRACT.md, openapi.json and the management registry
+
 ## [1.5.6] - 2026-12-10
 
 ### Changed
