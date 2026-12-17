@@ -10,12 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - CI: the docs workflow now publishes to `gh-pages` from a job under the `docs` environment, so required reviewers and a `v*` deployment-tag rule configured in repository settings gate the force-push (O-6).
-- Contract 1.72: re-vendored `CONTRACT.md`. §12.8 now binds the Go SDK's login glue, and §6.3 adds
-  the TLS 1.3 minimum (implemented, see Security); no new operation.
+- Contract 1.72: re-vendored `CONTRACT.md`. §12.8 now binds the Go SDK's login glue; no new rule, no
+  new operation.
+- Contract 1.73: re-vendored `CONTRACT.md`. §6.3 adds the TLS 1.3 minimum (implemented, see
+  Security; recorded in §34.17); no new operation.
 
 ### Security
 
-- **TLS 1.3 minimum (CONTRACT.md §6.3, contract 1.72).** Every connection the SDK opens — REST,
+- **TLS 1.3 minimum (CONTRACT.md §6.3, contract 1.73).** Every connection the SDK opens — REST,
   the JWKS, discovery and revocation-feed fetches, and §6.1 mTLS — now refuses TLS 1.2 and older,
   set per client on the SDK's own `TLSConfiguration`, with no opt-out. **Behaviour change:** a
   TLS 1.2-only hop between the SDK and AXIAM now fails the handshake with `AxiamError.network`.

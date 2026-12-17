@@ -340,7 +340,7 @@ public struct AxiamConfig: Sendable {
         var tls = TLSConfiguration.makeClientConfiguration()
         // Strict verification is mandatory and immutable (§6). Set explicitly for clarity.
         tls.certificateVerification = .fullVerification
-        // CONTRACT.md §6.3, contract 1.72: TLS 1.3 is the floor, on this client's configuration
+        // CONTRACT.md §6.3, contract 1.73: TLS 1.3 is the floor, on this client's configuration
         // only (never a process-wide default) and with no way to lower it. A peer that speaks
         // only TLS 1.2 or older fails the handshake, surfaced as `AxiamError.network`. This one
         // configuration backs every connection the SDK opens: REST, the JWKS and discovery
