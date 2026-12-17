@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v*']
 
 # Least privilege for every job; a job that needs more declares it itself.
 permissions:
@@ -105,8 +106,31 @@ jobs:
           name: coverage-lcov
           path: coverage.lcov
 
+      # The gate's report (not the full one) feeds SonarQube Cloud, so Sonar
+      # measures the same files as the 92% floor above. sonarqube.yml converts
+      # it to Sonar's generic coverage XML.
+      - name: Upload lcov for SonarQube
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sonar-coverage
+          path: coverage-gate.lcov
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Upload to Coveralls
         uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329  # v2.3.8
         with:
           file: coverage.lcov
           format: lcov
+
+  # Runs after coverage so the analysis can import its report. Skipped for fork
+  # PRs, which get no OIDC token.
+  sonarqube:
+    name: SonarQube Cloud
+    needs: [coverage]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: read
+    uses: ./.github/workflows/sonarqube.yml
