@@ -167,9 +167,15 @@ jobs:
           echo "SwiftPM has no registry publish step — the git tag ${GITHUB_REF_NAME} IS the release."
           echo "Consumers resolve it via .package(url:from:) automatically."
       - name: CocoaPods trunk push (optional)
+        # The token is exposed to this step only, through `env:` (pod reads
+        # COCOAPODS_TRUNK_TOKEN itself). It must never be echoed, interpolated
+        # into a command line or written to a file; shell tracing is forced
+        # off so a stray `set -x` cannot print it.
         env:
           COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
         run: |
+          set -euo pipefail
+          set +x
           if [ -z "${COCOAPODS_TRUNK_TOKEN:-}" ]; then
             echo "COCOAPODS_TRUNK_TOKEN not set — skipping pod trunk push."
             exit 0
