@@ -69,7 +69,7 @@ final class LocalVerificationSetTests: XCTestCase {
         try await withGuardClient(expectedIssuer: expectedIssuer, expectedAudience: expectedAudience) { client, server in
             let auth = client.makeAuthenticator()
             do {
-                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection", file: file, line: line)
             } catch let error as AuthError {
                 if let messageContains {
@@ -96,7 +96,7 @@ final class LocalVerificationSetTests: XCTestCase {
     ) async throws {
         try await withGuardClient(expectedIssuer: expectedIssuer, expectedAudience: expectedAudience) { client, _ in
             let auth = client.makeAuthenticator()
-            let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+            let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42", file: file, line: line)
         }
     }
@@ -292,7 +292,7 @@ final class LocalVerificationSetTests: XCTestCase {
             // ...and the guard rejects exactly that token.
             let auth = client.makeAuthenticator()
             do {
-                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected the guard to reject a permanent cross-tenant token")
             } catch is AuthError { /* ok */ }
         }

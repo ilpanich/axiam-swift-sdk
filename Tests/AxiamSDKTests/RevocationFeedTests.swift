@@ -92,7 +92,7 @@ final class RevocationFeedTests: XCTestCase {
 
     private func authenticate(_ client: AxiamClient, _ jwt: String) async throws -> AxiamUser {
         try await client.makeAuthenticator()
-            .authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+            .authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
     }
 
     // MARK: - The entry encoding is pinned

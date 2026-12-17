@@ -150,7 +150,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
         let jwt = signer.makeJWT(claims: claims())
         try await withGuardClient { client, _ in
             let auth = client.makeAuthenticator()
-            let ctx = AxiamRequestContext(cookies: ["axiam_access": jwt])
+            let ctx = AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET")
 
             let a = try await auth.authenticateSenderConstrained(ctx, presentedThumbprint: nil)
             XCTAssertEqual(a.userID, "user-42")
@@ -166,7 +166,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
         try await withGuardClient { client, _ in
             let auth = client.makeAuthenticator()
             let user = try await auth.authenticateSenderConstrained(
-                AxiamRequestContext(cookies: ["axiam_access": jwt]),
+                AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"),
                 presentedThumbprint: Self.thumbprint
             )
             XCTAssertEqual(user.userID, "user-42")
@@ -177,7 +177,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
         let jwt = signer.makeJWT(claims: claims(cnf: ["x5t#S256": Self.thumbprint]))
         try await withGuardClient { client, _ in
             let auth = client.makeAuthenticator()
-            let ctx = AxiamRequestContext(cookies: ["axiam_access": jwt])
+            let ctx = AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET")
 
             // Explicitly typed: `[nil, x]` would otherwise need inference to
             // land on `[String?]`, and this file is the one place in the suite
@@ -215,7 +215,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
         let jwt = signer.makeJWT(claims: claims(cnf: ["x5t#S256": Self.thumbprint]))
         try await withGuardClient { client, _ in
             let auth = client.makeAuthenticator()
-            let ctx = AxiamRequestContext(cookies: ["axiam_access": jwt])
+            let ctx = AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET")
             do {
                 _ = try await auth.authenticate(ctx)
                 XCTFail("expected the default authenticate(_:) to refuse a bound token")
@@ -230,7 +230,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
         let jwt = signer.makeJWT(claims: claims())
         try await withGuardClient { client, _ in
             let auth = client.makeAuthenticator()
-            let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+            let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42")
         }
     }
@@ -242,7 +242,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
         try await withGuardClient { client, _ in
             let auth = client.makeAuthenticator()
             let user = try await auth.authenticate(
-                AxiamRequestContext(cookies: ["axiam_access": jwt]),
+                AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"),
                 presentedProofs: .certificate(Self.thumbprint)
             )
             XCTAssertEqual(user.userID, "user-42")
@@ -257,7 +257,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
             let auth = client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(
-                    AxiamRequestContext(cookies: ["axiam_access": jwt]),
+                    AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"),
                     presentedProofs: .certificate(Self.otherThumbprint)
                 )
                 XCTFail("expected the default authenticate(_:) to refuse the wrong certificate")

@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Contract 1.72: re-vendored `CONTRACT.md`. §12.8 now binds the Go SDK's login glue; no new rule, no
+  new operation.
+
+### Security
+
+- Guards: apply the CONTRACT §3a double-submit CSRF check (N12, N21). A credential taken from the
+  `axiam_access` cookie on a request whose method is not `GET`, `HEAD` or `OPTIONS` is now refused
+  with `AuthzError` (403) unless `X-CSRF-Token` equals the `axiam_csrf` cookie (constant-time),
+  before verification and before any authorization call, for `requireAuth`, `requireAccess`,
+  `requireRole`, `requireScope` and `AxiamRequestAuthenticator.authenticate`. `Authorization:
+  Bearer` is exempt. **Behaviour change:** a cookie-only request through a context built without a
+  method is treated as state-changing and refused; pass the request method.
+- **The OPAQUE library is never handed to `dlopen` by bare or relative name on Apple platforms
+  (SB-31, audit lead N26).** With `AXIAM_OPAQUE_LIBRARY` unset, the loader passed
+  `libaxiam_opaque_ffi.dylib` as a leaf name, leaving dyld's search — which may include the working
+  directory — to pick the image that later receives the password. On Apple platforms the only
+  default is now `libaxiam_opaque_ffi.dylib` beside the image that holds this SDK, by absolute path;
+  with neither that file nor the variable, OPAQUE reports unavailable. Linux keeps the loader's
+  search, which reads the working directory only through an empty or relative `LD_LIBRARY_PATH`
+  element (refused, below) or a relative `DT_RUNPATH`/`DT_RPATH` in the host binary (the deployer's).
+- **Linux: an `LD_LIBRARY_PATH` with an empty or relative element is refused** when
+  `AXIAM_OPAQUE_LIBRARY` is unset (wave-7 review): the loader reads such an element as the working
+  directory, so the bare name could find a planted library. OPAQUE then reports unavailable, naming
+  both variables.
+- **Guard (wave-7 review):** the §3a safe-method test is exact and case-sensitive (`get` is
+  state-changing); the Apple SDK-directory helper refuses a non-absolute `dli_fname`.
+- **`AXIAM_OPAQUE_LIBRARY` must be an absolute path** on every platform. A relative value was
+  resolved against the working directory; it is now refused and OPAQUE reports unavailable.
+  **Upgrade note (Apple platforms):** a library installed only on dyld's default search path (for
+  example `/usr/local/lib`) is no longer found; set the variable to its absolute path.
+
+### Added
+
+- `AxiamRequestContext.method` (additive `method:` initialiser parameter, default `nil`).
+
 ## [1.5.7] - 2026-12-15
 
 ### Changed

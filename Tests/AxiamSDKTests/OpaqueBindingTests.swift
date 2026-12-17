@@ -136,9 +136,112 @@ final class OpaqueBindingTests: XCTestCase {
         XCTAssertEqual(OpaqueLibrary.candidatePaths(), ["/opt/axiam/libopaque.so"])
     }
 
-    func testThePlatformDefaultNamesTheLibrary() {
+    // -----------------------------------------------------------------
+    // Which file the loader may hand to dlopen (SB-31, audit lead N26)
+    //
+    // dyld may resolve a bare leaf name from the working directory, so on
+    // Darwin the loader must never pass dlopen a bare or relative name: it is
+    // AXIAM_OPAQUE_LIBRARY as an absolute path, or the library beside the image
+    // that holds this SDK, or nothing. No CI runner of this repository is macOS,
+    // so the platform is injected.
+    // -----------------------------------------------------------------
+
+    func testARelativeOverrideIsRefusedNotResolvedAgainstTheWorkingDirectory() {
+        for relative in ["libaxiam_opaque_ffi.so", "./libaxiam_opaque_ffi.so", "lib/x.so"] {
+            setenv(OpaqueLibrary.pathEnvironmentVariable, relative, 1)
+            XCTAssertEqual(OpaqueLibrary.candidatePaths(), [], relative)
+        }
         unsetenv(OpaqueLibrary.pathEnvironmentVariable)
-        XCTAssertTrue(OpaqueLibrary.candidatePaths()[0].contains("axiam_opaque_ffi"))
+    }
+
+    func testThePlatformDefaultNamesTheLibrary() {
+        // Rewritten for SB-31: the default is only ever the bare name on ELF, and on Darwin
+        // an absolute path beside the SDK's own image.
+        unsetenv(OpaqueLibrary.pathEnvironmentVariable)
+        // The host's own LD_LIBRARY_PATH must not decide this test.
+        let savedLd = getenv("LD_LIBRARY_PATH").map { String(cString: $0) }
+        unsetenv("LD_LIBRARY_PATH")
+        defer { if let savedLd { setenv("LD_LIBRARY_PATH", savedLd, 1) } }
+        let defaults = OpaqueLibrary.candidatePaths()
+        XCTAssertEqual(defaults.count, 1)
+        XCTAssertTrue(defaults[0].contains("axiam_opaque_ffi"))
+        #if canImport(Darwin)
+        XCTAssertTrue(defaults[0].hasPrefix("/"))
+        #endif
+    }
+
+    func testDarwinResolvesBesideTheSdkImageByAbsolutePath() {
+        XCTAssertEqual(
+            OpaqueLibrary.candidatePaths(platform: .darwin, override: nil, sdkDirectory: "/opt/axiam/lib"),
+            ["/opt/axiam/lib/libaxiam_opaque_ffi.dylib"])
+        XCTAssertEqual(
+            OpaqueLibrary.candidatePaths(platform: .darwin, override: "", sdkDirectory: "/opt/axiam/lib/"),
+            ["/opt/axiam/lib/libaxiam_opaque_ffi.dylib"])
+    }
+
+    func testDarwinWithoutAnAbsoluteDirectoryLoadsNothingNeverABareName() {
+        XCTAssertEqual(OpaqueLibrary.candidatePaths(platform: .darwin, override: nil, sdkDirectory: nil), [])
+        XCTAssertEqual(OpaqueLibrary.candidatePaths(platform: .darwin, override: nil, sdkDirectory: ""), [])
+        XCTAssertEqual(OpaqueLibrary.candidatePaths(platform: .darwin, override: nil, sdkDirectory: "lib"), [])
+    }
+
+    func testAnOverrideMustBeAbsoluteOnEveryPlatform() {
+        for platform in [OpaqueLibrary.LoaderPlatform.elf, .darwin] {
+            XCTAssertEqual(
+                OpaqueLibrary.candidatePaths(platform: platform, override: "/srv/libx.dylib", sdkDirectory: "/x"),
+                ["/srv/libx.dylib"])
+            for relative in ["libx.dylib", "./libx.dylib", "lib/libx.dylib"] {
+                XCTAssertEqual(
+                    OpaqueLibrary.candidatePaths(platform: platform, override: relative, sdkDirectory: "/x"),
+                    [], relative)
+            }
+        }
+    }
+
+    func testElfKeepsTheBareNameWhenLdLibraryPathIsUnsetOrAbsolute() {
+        for ld in [nil, "", "/usr/local/lib", "/usr/local/lib:/opt/axiam/lib", "/a:/b:/c"] as [String?] {
+            XCTAssertEqual(
+                OpaqueLibrary.candidatePaths(
+                    platform: .elf, override: nil, sdkDirectory: nil, ldLibraryPath: ld),
+                ["libaxiam_opaque_ffi.so"], ld ?? "nil")
+        }
+    }
+
+    // Review L1: an empty LD_LIBRARY_PATH element means "." and a relative one resolves against
+    // the working directory, so the bare name could find a planted library there.
+    func testElfRefusesTheBareNameWhenLdLibraryPathHasAnEmptyOrRelativeElement() {
+        for ld in ["/usr/local/lib:", ":/usr/local/lib", "/a::/b", "lib", "/a:rel/dir", ".", "/a:.", ":", "::"] {
+            XCTAssertEqual(
+                OpaqueLibrary.candidatePaths(
+                    platform: .elf, override: nil, sdkDirectory: nil, ldLibraryPath: ld),
+                [], ld)
+        }
+        // An explicit absolute override never goes through the search.
+        XCTAssertEqual(
+            OpaqueLibrary.candidatePaths(
+                platform: .elf, override: "/srv/lib.so", sdkDirectory: nil, ldLibraryPath: ":"),
+            ["/srv/lib.so"])
+    }
+
+    func testTheSdkDirectoryIsAbsoluteAndExists() throws {
+        #if canImport(Darwin)
+        let directory = try XCTUnwrap(OpaqueLibrary.sdkDirectory())
+        XCTAssertTrue(directory.hasPrefix("/"))
+        var isDirectory: ObjCBool = false
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory, isDirectory: &isDirectory))
+        XCTAssertTrue(isDirectory.boolValue)
+        #else
+        // Only Darwin computes it; on ELF the rule never needs a directory.
+        XCTAssertNil(OpaqueLibrary.sdkDirectory())
+        #endif
+    }
+
+    func testTheAbsentMessageAsksForAnAbsolutePath() {
+        OpaqueLibrary.setForTests(nil)
+        defer { OpaqueLibrary.resetForTests() }
+        XCTAssertThrowsError(try OpaqueLibrary.require()) { error in
+            XCTAssertTrue(String(describing: error).contains("absolute path"))
+        }
     }
 
     // -----------------------------------------------------------------

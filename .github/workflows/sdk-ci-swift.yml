@@ -114,6 +114,14 @@ jobs:
           fi
           echo "OK: no private keys committed."
 
+  # A DETECTIVE CHECK, NOT A RELEASE CONTROL. For SwiftPM the git tag IS the
+  # release: `.package(url:from:)` resolves the tag as soon as it exists, before
+  # and regardless of this workflow. A red result cannot withdraw a version; it
+  # tells a maintainer that a tag was cut off main so they can react. Release
+  # authority lives in the repository's hosted tag ruleset: v* tag creation
+  # restricted to maintainers (and, where supported, to commits reachable from
+  # main), and no tags or branches named `origin/*`. Nothing in this file can
+  # enforce that ruleset.
   verify-tag-on-main:
     name: verify tag is on main
     runs-on: ubuntu-latest
@@ -125,8 +133,8 @@ jobs:
       - name: Assert tagged commit is on main
         run: |
           set -euo pipefail
-          git fetch origin main --depth=0 || git fetch origin main
-          if git branch -r --contains "${GITHUB_SHA}" | grep -qE 'origin/main$'; then
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          if git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/main; then
             echo "OK: tagged commit is reachable from origin/main."
           else
             echo "::error::Release tags must point at a commit on main."
@@ -140,12 +148,14 @@ jobs:
     # repository's git tag — nothing is built, packaged or uploaded, so there
     # are no artifact bytes an attestation could speak for. Consumers pin a
     # commit through `Package.resolved`, which is what makes a rewritten tag
-    # visible to them; `verify-tag-on-main` is what keeps the tag honest in the
+    # visible to them; `verify-tag-on-main` only reports an off-main tag after
+    # the fact, and the hosted tag ruleset is what restricts who can cut one in the
     # first place.
     runs-on: ubuntu-latest
     # R-2 (T-235): `management-drift-check` joins this list. It already ran on
-    # tag pushes, but nothing depended on it, so a red drift-check did not stop
-    # the tag from becoming the release.
+    # tag pushes, but nothing depended on it, so a red drift-check left this job
+    # green. (The tag itself is already resolvable by SwiftPM whatever this job
+    # decides; the job only reports.)
     needs: [build-test, management-drift-check, tls-bypass-gate, secret-scan-gate, verify-tag-on-main]
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
@@ -157,9 +167,15 @@ jobs:
           echo "SwiftPM has no registry publish step — the git tag ${GITHUB_REF_NAME} IS the release."
           echo "Consumers resolve it via .package(url:from:) automatically."
       - name: CocoaPods trunk push (optional)
+        # The token is exposed to this step only, through `env:` (pod reads
+        # COCOAPODS_TRUNK_TOKEN itself). It must never be echoed, interpolated
+        # into a command line or written to a file; shell tracing is forced
+        # off so a stray `set -x` cannot print it.
         env:
           COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
         run: |
+          set -euo pipefail
+          set +x
           if [ -z "${COCOAPODS_TRUNK_TOKEN:-}" ]; then
             echo "COCOAPODS_TRUNK_TOKEN not set — skipping pod trunk push."
             exit 0
