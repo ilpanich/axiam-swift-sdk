@@ -16,7 +16,7 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33,
 > §36 and §37, with §32.7 and §33.2 signed, to contract 1.70 §6.2 (post-quantum key exchange,
 > REST), and to contract 1.71 §34.15 — the CONTRACT.md vendored
-> here is 1.71 — (including §6.1 mTLS —
+> here is 1.72 — (including §6.1 mTLS —
 > now including rules 6–10, the mTLS device login `authenticateDevice()` — §5.2 rule 1's
 > acting tenant, §12.7 logout, the §11 rule 9 decision reason codes, the §23 OPAQUE login
 > path — which needs `libaxiam_opaque_ffi` installed, see below — and §28's REST surface:
