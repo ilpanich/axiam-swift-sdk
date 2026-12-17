@@ -154,10 +154,26 @@ final class GuardTests: XCTestCase {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, _ in
             let auth = client.makeAuthenticator()
-            for method in ["GET", "HEAD", "OPTIONS", "get"] {
+            for method in ["GET", "HEAD", "OPTIONS"] {
                 let user = try await auth.authenticate(
                     AxiamRequestContext(cookies: ["axiam_access": jwt, "axiam_csrf": "x"], method: method))
                 XCTAssertEqual(user.userID, "user-42")
+            }
+        }
+    }
+
+    // Review N-a: the safe-method test is exact and case-sensitive. "get" is not GET, and a
+    // dotless-i "OPT\u{0131}ONS" must not fold onto OPTIONS.
+    func testNonCanonicalMethodSpellingsAreStateChanging() async throws {
+        let jwt = signer.makeJWT(claims: futureClaims())
+        try await withGuardClient(router: makeRouter()) { client, _ in
+            let auth = client.makeAuthenticator()
+            for method in ["get", "Head", "options", "OPT\u{0131}ONS"] {
+                do {
+                    _ = try await auth.authenticate(
+                        AxiamRequestContext(cookies: ["axiam_access": jwt, "axiam_csrf": "x"], method: method))
+                    XCTFail("expected 403 for \(method)")
+                } catch is AuthzError { /* 403 */ }
             }
         }
     }

@@ -158,6 +158,10 @@ final class OpaqueBindingTests: XCTestCase {
         // Rewritten for SB-31: the default is only ever the bare name on ELF, and on Darwin
         // an absolute path beside the SDK's own image.
         unsetenv(OpaqueLibrary.pathEnvironmentVariable)
+        // The host's own LD_LIBRARY_PATH must not decide this test.
+        let savedLd = getenv("LD_LIBRARY_PATH").map { String(cString: $0) }
+        unsetenv("LD_LIBRARY_PATH")
+        defer { if let savedLd { setenv("LD_LIBRARY_PATH", savedLd, 1) } }
         let defaults = OpaqueLibrary.candidatePaths()
         XCTAssertEqual(defaults.count, 1)
         XCTAssertTrue(defaults[0].contains("axiam_opaque_ffi"))
@@ -194,10 +198,29 @@ final class OpaqueBindingTests: XCTestCase {
         }
     }
 
-    func testElfKeepsTheLoaderSearchWhichNeverReadsTheWorkingDirectory() {
+    func testElfKeepsTheBareNameWhenLdLibraryPathIsUnsetOrAbsolute() {
+        for ld in [nil, "", "/usr/local/lib", "/usr/local/lib:/opt/axiam/lib", "/a:/b:/c"] as [String?] {
+            XCTAssertEqual(
+                OpaqueLibrary.candidatePaths(
+                    platform: .elf, override: nil, sdkDirectory: nil, ldLibraryPath: ld),
+                ["libaxiam_opaque_ffi.so"], ld ?? "nil")
+        }
+    }
+
+    // Review L1: an empty LD_LIBRARY_PATH element means "." and a relative one resolves against
+    // the working directory, so the bare name could find a planted library there.
+    func testElfRefusesTheBareNameWhenLdLibraryPathHasAnEmptyOrRelativeElement() {
+        for ld in ["/usr/local/lib:", ":/usr/local/lib", "/a::/b", "lib", "/a:rel/dir", ".", "/a:.", ":", "::"] {
+            XCTAssertEqual(
+                OpaqueLibrary.candidatePaths(
+                    platform: .elf, override: nil, sdkDirectory: nil, ldLibraryPath: ld),
+                [], ld)
+        }
+        // An explicit absolute override never goes through the search.
         XCTAssertEqual(
-            OpaqueLibrary.candidatePaths(platform: .elf, override: nil, sdkDirectory: nil),
-            ["libaxiam_opaque_ffi.so"])
+            OpaqueLibrary.candidatePaths(
+                platform: .elf, override: "/srv/lib.so", sdkDirectory: nil, ldLibraryPath: ":"),
+            ["/srv/lib.so"])
     }
 
     func testTheSdkDirectoryIsAbsoluteAndExists() throws {

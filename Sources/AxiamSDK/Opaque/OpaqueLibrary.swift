@@ -71,12 +71,14 @@ enum OpaqueLibrary {
         return candidatePaths(
             platform: platform,
             override: ProcessInfo.processInfo.environment[pathEnvironmentVariable],
-            sdkDirectory: sdkDirectory())
+            sdkDirectory: sdkDirectory(),
+            ldLibraryPath: ProcessInfo.processInfo.environment["LD_LIBRARY_PATH"])
     }
 
     /// The loader rule to apply. Injectable; production passes the host's.
     enum LoaderPlatform {
-        /// glibc & co.: a bare name is searched without the working directory.
+        /// glibc & co.: the working directory is searched only via an empty or relative
+        /// `LD_LIBRARY_PATH` element (or a relative `DT_RUNPATH` of the host binary).
         case elf
         /// dyld: a bare name may resolve from the working directory.
         case darwin
@@ -88,14 +90,18 @@ enum OpaqueLibrary {
     /// the artifact alongside the application — but only as an absolute path: a relative one
     /// resolves against the working directory, and is refused.
     ///
-    /// Without it, ELF platforms keep the bare `libaxiam_opaque_ffi.so`: their loader never
-    /// searches the working directory. On Darwin the only candidate is
+    /// Without it, ELF platforms keep the bare `libaxiam_opaque_ffi.so`: their loader does not
+    /// search the working directory, unless `LD_LIBRARY_PATH` (injected as `ldLibraryPath`, read
+    /// at resolution time) has an empty or relative element, which it reads against it; the bare
+    /// name is then refused (a relative `DT_RUNPATH` of the host binary is the deployer's to
+    /// avoid). On Darwin the only candidate is
     /// `libaxiam_opaque_ffi.dylib` beside the image that holds this SDK (the app's executable,
     /// or the framework it is built into), by absolute path, or nothing: never a bare name,
     /// because dyld's leaf-name search may consult the working directory. An empty list leaves
     /// OPAQUE unavailable with a message naming the variable.
     static func candidatePaths(
-        platform: LoaderPlatform, override: String?, sdkDirectory: String?
+        platform: LoaderPlatform, override: String?, sdkDirectory: String?,
+        ldLibraryPath: String? = nil
     ) -> [String] {
         if let override, !override.isEmpty {
             return override.hasPrefix("/") ? [override] : []
@@ -103,11 +109,22 @@ enum OpaqueLibrary {
 
         switch platform {
         case .elf:
+            guard ldLibraryPathIsSafe(ldLibraryPath) else { return [] }
             return ["libaxiam_opaque_ffi.so"]
         case .darwin:
             guard let directory = sdkDirectory, directory.hasPrefix("/") else { return [] }
             let trimmed = directory.hasSuffix("/") ? String(directory.dropLast()) : directory
             return [trimmed + "/libaxiam_opaque_ffi.dylib"]
+        }
+    }
+
+    /// Whether every element of an `LD_LIBRARY_PATH` value is absolute. An empty element
+    /// (`a::b`, a leading or trailing `:`) is read as the working directory and a relative one
+    /// resolves against it. Unset or empty has no elements, which is safe.
+    static func ldLibraryPathIsSafe(_ value: String?) -> Bool {
+        guard let value, !value.isEmpty else { return true }
+        return value.split(separator: ":", omittingEmptySubsequences: false).allSatisfy {
+            $0.hasPrefix("/")
         }
     }
 
@@ -119,6 +136,7 @@ enum OpaqueLibrary {
         #if canImport(Darwin)
         var info = Dl_info()
         guard dladdr(#dsohandle, &info) != 0, let name = info.dli_fname,
+              name.pointee == 0x2F,  // "/": a relative name would resolve against the CWD
               let resolved = realpath(name, nil)
         else { return nil }
         defer { free(resolved) }
@@ -141,7 +159,8 @@ enum OpaqueLibrary {
                 "OPAQUE is not available: the shared library `libaxiam_opaque_ffi` could not be "
                 + "loaded. Download the asset for your platform from the axiam release page, then "
                 + "set \(pathEnvironmentVariable) to its absolute path (on Linux the system "
-                + "library path also works; on Apple platforms the only default is the directory "
+                + "library path also works unless LD_LIBRARY_PATH has an empty or relative "
+                + "element, which is refused: fix it or set the variable; on Apple platforms the only default is the directory "
                 + "of the image that holds this SDK)."))
         }
         return library

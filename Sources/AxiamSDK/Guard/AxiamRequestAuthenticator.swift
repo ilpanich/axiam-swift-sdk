@@ -572,10 +572,12 @@ public struct AxiamRequestAuthenticator: Sendable {
     }
 
     /// `true` when the §3a double-submit check passes or does not apply: the method is safe
-    /// (`GET`, `HEAD`, `OPTIONS`), or `X-CSRF-Token` is present, non-empty and equal —
+    /// (exactly `GET`, `HEAD`, `OPTIONS`; case-sensitive), or `X-CSRF-Token` is present, non-empty and equal —
     /// constant-time — to the `axiam_csrf` cookie. A missing method is state-changing.
     static func csrfDoubleSubmitHolds(_ context: AxiamRequestContext) -> Bool {
-        if let method = context.method?.uppercased(), ["GET", "HEAD", "OPTIONS"].contains(method) {
+        // Exact and case-sensitive: `get` is not `GET`, and `uppercased()` would fold other
+        // spellings (a dotless `ı` in `OPTıONS`) onto a safe method.
+        if let method = context.method, ["GET", "HEAD", "OPTIONS"].contains(method) {
             return true
         }
         guard let header = context.header(csrfHeaderName), !header.isEmpty,
