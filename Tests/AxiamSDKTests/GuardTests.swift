@@ -64,12 +64,101 @@ final class GuardTests: XCTestCase {
         }
     }
 
-    func testAuthenticateFromCookie() async throws {
+    func testAuthenticateFromCookieOnSafeMethod() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, _ in
             let auth = client.makeAuthenticator()
-            let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+            let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42")
+        }
+    }
+
+    // MARK: - CONTRACT.md §3a double-submit CSRF (N12, N21)
+
+    /// §3a required test, per guard: a POST with the cookie credential and no `X-CSRF-Token` is a
+    /// 403 (`AuthzError`), raised before the token is verified (no JWKS fetch) and before any
+    /// authorization call. This is the secure expectation the previous
+    /// `testAuthenticateFromCookie` (cookie-only POST-equivalent succeeds) contradicted.
+    func testCookieSourcedStateChangingRequestWithoutCsrfHeaderIsRefusedByEveryGuard() async throws {
+        let jwt = signer.makeJWT(claims: futureClaims())
+        try await withGuardClient(router: makeRouter()) { client, server in
+            let guards = client.makeGuards()
+            let handlers: [(String, AxiamGuardHandler)] = [
+                ("requireAuth", guards.requireAuth()),
+                ("requireRole", guards.requireRole("admin")),
+                ("requireScope", guards.requireScope("read")),
+                ("requireAccess", guards.requireAccess("edit", resource: "doc-1")),
+            ]
+            for (name, handler) in handlers {
+                for method in ["POST", "PUT", "PATCH", "DELETE", "post", nil] as [String?] {
+                    let ctx = AxiamRequestContext(
+                        cookies: ["axiam_access": jwt, "axiam_csrf": "x"], method: method)
+                    do {
+                        _ = try await handler(ctx)
+                        XCTFail("\(name) \(method ?? "nil"): cookie-only state-changing request was admitted")
+                    } catch is AuthzError { /* 403 */ }
+                }
+            }
+            XCTAssertEqual(server.state.count("authz"), 0, "no authz call before the CSRF check")
+            XCTAssertEqual(server.state.count("jwks"), 0, "no verification before the CSRF check")
+        }
+    }
+
+    func testCookieSourcedStateChangingRequestWithMatchingCsrfHeaderIsAdmitted() async throws {
+        let jwt = signer.makeJWT(claims: futureClaims())
+        try await withGuardClient(router: makeRouter()) { client, _ in
+            let auth = client.makeAuthenticator()
+            let user = try await auth.authenticate(
+                AxiamRequestContext(
+                    headers: ["x-csrf-token": "x"],
+                    cookies: ["axiam_access": jwt, "axiam_csrf": "x"],
+                    method: "POST"))
+            XCTAssertEqual(user.userID, "user-42")
+        }
+    }
+
+    func testCookieSourcedRequestWithMismatchedOrMissingCsrfCookieIsRefused() async throws {
+        let jwt = signer.makeJWT(claims: futureClaims())
+        try await withGuardClient(router: makeRouter()) { client, _ in
+            let auth = client.makeAuthenticator()
+            let cases: [AxiamRequestContext] = [
+                AxiamRequestContext(
+                    headers: ["X-CSRF-Token": "y"], cookies: ["axiam_access": jwt, "axiam_csrf": "x"],
+                    method: "POST"),
+                AxiamRequestContext(
+                    headers: ["X-CSRF-Token": "x"], cookies: ["axiam_access": jwt], method: "POST"),
+                AxiamRequestContext(
+                    headers: ["X-CSRF-Token": ""], cookies: ["axiam_access": jwt, "axiam_csrf": ""],
+                    method: "POST"),
+            ]
+            for ctx in cases {
+                do {
+                    _ = try await auth.authenticate(ctx)
+                    XCTFail("expected 403 for a mismatched or missing double-submit pair")
+                } catch is AuthzError { /* 403 */ }
+            }
+        }
+    }
+
+    func testBearerStateChangingRequestIsExemptFromCsrfCheck() async throws {
+        let jwt = signer.makeJWT(claims: futureClaims())
+        try await withGuardClient(router: makeRouter()) { client, _ in
+            let auth = client.makeAuthenticator()
+            let user = try await auth.authenticate(
+                AxiamRequestContext(headers: ["Authorization": "Bearer \(jwt)"], method: "POST"))
+            XCTAssertEqual(user.userID, "user-42")
+        }
+    }
+
+    func testCookieSourcedSafeMethodsNeedNoCsrfHeader() async throws {
+        let jwt = signer.makeJWT(claims: futureClaims())
+        try await withGuardClient(router: makeRouter()) { client, _ in
+            let auth = client.makeAuthenticator()
+            for method in ["GET", "HEAD", "OPTIONS", "get"] {
+                let user = try await auth.authenticate(
+                    AxiamRequestContext(cookies: ["axiam_access": jwt, "axiam_csrf": "x"], method: method))
+                XCTAssertEqual(user.userID, "user-42")
+            }
         }
     }
 
@@ -91,7 +180,7 @@ final class GuardTests: XCTestCase {
         try await withGuardClient(router: makeRouter()) { client, _ in
             let auth = client.makeAuthenticator()
             do {
-                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected expired error")
             } catch let error as AuthError {
                 XCTAssertTrue(error.message.contains("expired"))
@@ -109,7 +198,7 @@ final class GuardTests: XCTestCase {
         try await withGuardClient(router: makeRouter()) { client, _ in
             let auth = client.makeAuthenticator()
             do {
-                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection of a token with no exp claim")
             } catch let error as AuthError {
                 XCTAssertTrue(error.message.contains("exp"))
@@ -126,7 +215,7 @@ final class GuardTests: XCTestCase {
         try await withGuardClient(router: makeRouter()) { client, _ in
             let auth = client.makeAuthenticator()
             do {
-                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection of a token with a malformed exp claim")
             } catch is AuthError { /* ok */ }
         }
@@ -138,7 +227,7 @@ final class GuardTests: XCTestCase {
         try await withGuardClient(router: makeRouter()) { client, _ in
             let auth = client.makeAuthenticator()
             do {
-                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected alg rejection")
             } catch let error as AuthError {
                 XCTAssertTrue(error.message.contains("EdDSA"))
@@ -153,7 +242,7 @@ final class GuardTests: XCTestCase {
         try await withGuardClient(router: makeRouter()) { client, _ in
             let auth = client.makeAuthenticator()
             do {
-                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected signature failure")
             } catch is AuthError { /* ok */ }
         }
@@ -221,7 +310,7 @@ final class GuardTests: XCTestCase {
         try await withGuardClient(router: makeRouter()) { client, _ in
             let auth = client.makeAuthenticator()
             do {
-                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection of a token with no tenant_id claim")
             } catch let error as AuthError {
                 XCTAssertTrue(error.message.contains("tenant_id"))
@@ -249,7 +338,7 @@ final class GuardTests: XCTestCase {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 for _ in 0..<6 {
                     group.addTask {
-                        _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                        _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                     }
                 }
                 try await group.waitForAll()
@@ -264,7 +353,7 @@ final class GuardTests: XCTestCase {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, _ in
             let guardFn = client.makeGuards().requireAuth()
-            let user = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+            let user = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42")
         }
     }
@@ -273,7 +362,7 @@ final class GuardTests: XCTestCase {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter(authzAllowed: true)) { client, server in
             let guardFn = client.makeGuards().requireAccess("edit", resource: "doc-1")
-            let user = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+            let user = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42")
 
             let authzReq = server.state.requests(pathContaining: "/authz/check").last
@@ -289,7 +378,7 @@ final class GuardTests: XCTestCase {
         try await withGuardClient(router: makeRouter(authzAllowed: false)) { client, _ in
             let guardFn = client.makeGuards().requireAccess("edit", resource: "doc-1")
             do {
-                _ = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected denial")
             } catch let error as AuthzError {
                 XCTAssertEqual(error.action, "edit")
@@ -302,11 +391,11 @@ final class GuardTests: XCTestCase {
         try await withGuardClient(router: makeRouter()) { client, server in
             let guards = client.makeGuards()
 
-            let ok = try await guards.requireRole("editor", "admin")(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+            let ok = try await guards.requireRole("editor", "admin")(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(ok.userID, "user-42")
 
             do {
-                _ = try await guards.requireRole("superadmin")(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await guards.requireRole("superadmin")(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected role denial")
             } catch is AuthzError { /* ok */ }
 

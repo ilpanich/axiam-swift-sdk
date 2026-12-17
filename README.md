@@ -679,10 +679,19 @@ let requireAdmin  = guards.requireRole("admin")
 
 let ctx  = AxiamRequestContext(
     headers: ["Authorization": "Bearer \(jwt)", "X-Tenant-ID": "acme"],
-    cookies: ["axiam_access": cookieJwt]
+    cookies: ["axiam_access": cookieJwt],
+    method: "GET"                                       // always pass the request method (§3a)
 )
 let user = try await requireEdit(ctx)                   // throws AuthError/AuthzError/NetworkError
 ```
+
+**Cookie credentials and CSRF (CONTRACT §3a).** Every guard applies the double-submit check when
+the credential came from the `axiam_access` cookie rather than `Authorization: Bearer` and the
+request method is not `GET`, `HEAD` or `OPTIONS`: the `X-CSRF-Token` header must equal (constant
+time) the `axiam_csrf` cookie, otherwise the guard throws `AuthzError` (403) before the token is
+verified and before any authorization call. Bearer-authenticated requests are exempt. Set
+`AxiamRequestContext.method` from your framework's request; a context built without a method is
+treated as state-changing (fail closed), so a cookie-only request then needs the CSRF header.
 
 - `requireAuth` — authenticated identity required (401 on failure).
 - `requireAccess(action, resource:)` — the **authenticated end user** (`subject_id`) must pass
@@ -1487,7 +1496,8 @@ struct AxiamMiddleware: AsyncMiddleware {
     func respond(to request: Request, chainingTo next: AsyncResponder) async throws -> Response {
         let ctx = AxiamRequestContext(
             headers: Dictionary(request.headers.map { ($0.name, $0.value) }, uniquingKeysWith: { a, _ in a }),
-            cookies: Dictionary(request.cookies.all.map { ($0.key, $0.value.string) }, uniquingKeysWith: { a, _ in a })
+            cookies: Dictionary(request.cookies.all.map { ($0.key, $0.value.string) }, uniquingKeysWith: { a, _ in a }),
+            method: request.method.rawValue                 // required for the §3a CSRF check
         )
         do {
             let user = try await guardHandler(ctx)

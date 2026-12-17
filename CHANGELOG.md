@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Guards: apply the CONTRACT §3a double-submit CSRF check (N12, N21). A credential taken from the
+  `axiam_access` cookie on a request whose method is not `GET`, `HEAD` or `OPTIONS` is now refused
+  with `AuthzError` (403) unless `X-CSRF-Token` equals the `axiam_csrf` cookie (constant-time),
+  before verification and before any authorization call, for `requireAuth`, `requireAccess`,
+  `requireRole`, `requireScope` and `AxiamRequestAuthenticator.authenticate`. `Authorization:
+  Bearer` is exempt. **Behaviour change:** a cookie-only request through a context built without a
+  method is treated as state-changing and refused; pass the request method.
+
+### Added
+
+- `AxiamRequestContext.method` (additive `method:` initialiser parameter, default `nil`).
+
 ## [1.5.7] - 2026-12-15
 
 ### Changed

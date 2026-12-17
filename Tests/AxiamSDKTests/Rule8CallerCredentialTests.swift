@@ -84,7 +84,7 @@ final class Rule8CallerCredentialTests: XCTestCase {
 
             // Precondition: the substitute really would have been accepted.
             let appUser = try await auth.authenticate(
-                AxiamRequestContext(cookies: ["axiam_access": appToken])
+                AxiamRequestContext(cookies: ["axiam_access": appToken], method: "GET")
             )
             XCTAssertEqual(appUser.userID, Self.appPrincipal)
 
@@ -92,7 +92,7 @@ final class Rule8CallerCredentialTests: XCTestCase {
             // it is to decide on a credential it never presented.
             do {
                 let user = try await auth.authenticate(
-                    AxiamRequestContext(cookies: ["axiam_access": expired])
+                    AxiamRequestContext(cookies: ["axiam_access": expired], method: "GET")
                 )
                 XCTFail(
                     "SECURITY: a caller whose token failed verification was admitted as "
@@ -116,7 +116,7 @@ final class Rule8CallerCredentialTests: XCTestCase {
         try await withGuardClient { client, _ in
             let auth = client.makeAuthenticator()
             let user = try await auth.authenticate(
-                AxiamRequestContext(cookies: ["axiam_access": callerToken])
+                AxiamRequestContext(cookies: ["axiam_access": callerToken], method: "GET")
             )
             XCTAssertEqual(user.userID, "caller-1")
             XCTAssertNotEqual(user.userID, Self.appPrincipal)
@@ -145,7 +145,7 @@ final class Rule8CallerCredentialTests: XCTestCase {
                 let auth = client.makeAuthenticator()
                 do {
                     let user = try await auth.authenticate(
-                        AxiamRequestContext(cookies: ["axiam_access": jwt])
+                        AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET")
                     )
                     XCTFail("[\(label)] SECURITY: admitted as \(user.userID) — rule 8 violated")
                 } catch let error as AuthError {

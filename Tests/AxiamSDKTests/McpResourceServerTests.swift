@@ -305,7 +305,7 @@ final class McpResourceServerTests: XCTestCase {
         try await withMcpGuardClient { client, _ in
             let auth = client.makeAuthenticator()
             do {
-                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection")
             } catch let error as AuthError {
                 XCTAssertEqual(
@@ -346,7 +346,7 @@ final class McpResourceServerTests: XCTestCase {
             let guards = client.makeGuards()
             let handler = guards.requireAccess("grant-no_grant", resource: "res-1", scope: "mcp:tools")
             do {
-                _ = try await handler(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await handler(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected denial")
             } catch let error as AuthzError {
                 XCTAssertEqual(
@@ -380,7 +380,7 @@ final class McpResourceServerTests: XCTestCase {
             let guards = client.makeGuards()
             let handler = guards.requireAccess(action, resource: "res-1", scope: scope)
             do {
-                _ = try await handler(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await handler(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected denial", file: file, line: line)
             } catch let error as AuthzError {
                 XCTAssertNil(error.challenge, file: file, line: line)
@@ -395,7 +395,7 @@ final class McpResourceServerTests: XCTestCase {
         try await withMcpGuardClient { client, _ in
             let auth = client.makeAuthenticator()
             do {
-                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection")
             } catch let error as AuthError {
                 XCTAssertEqual(
@@ -410,7 +410,7 @@ final class McpResourceServerTests: XCTestCase {
         try await withMcpGuardClient { client, _ in
             let auth = client.makeAuthenticator()
             do {
-                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection")
             } catch let error as AuthError {
                 XCTAssertEqual(
@@ -423,7 +423,7 @@ final class McpResourceServerTests: XCTestCase {
         let jwt = signer.makeJWT(claims: futureClaims(aud: Self.expectedAudience))
         try await withMcpGuardClient { client, _ in
             let auth = client.makeAuthenticator()
-            let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+            let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42")
         }
     }
@@ -479,13 +479,13 @@ final class McpResourceServerTests: XCTestCase {
                 XCTAssertNil(error.challenge)
             }
 
-            let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+            let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42")
 
             let guards = client.makeGuards()
             let handler = guards.requireAccess("read", resource: "res-1", scope: "mcp:tools")
             do {
-                _ = try await handler(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await handler(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected denial")
             } catch let error as AuthzError {
                 XCTAssertNil(error.challenge)

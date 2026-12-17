@@ -86,7 +86,7 @@ final class UmaChallengeGuardTests: XCTestCase {
                 "invoices:read", resource: Self.resourceID, umaChallenge: self.challenger())
 
             do {
-                _ = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected denial")
             } catch let error as AuthzError {
                 XCTAssertEqual(error.action, "invoices:read")
@@ -109,7 +109,7 @@ final class UmaChallengeGuardTests: XCTestCase {
             let guardFn = client.makeGuards().requireAccess(
                 "invoices:approve", resource: Self.resourceID, umaChallenge: self.challenger())
 
-            _ = try? await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+            _ = try? await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
 
             // §20.2: the UMA scope is the AXIAM *action*. Asking for anything else would mint a
             // ticket for authority other than the one just refused — and would step outside the
@@ -129,7 +129,7 @@ final class UmaChallengeGuardTests: XCTestCase {
             let guardFn = client.makeGuards().requireAccess(
                 "invoices:read", resource: Self.resourceID, umaChallenge: self.challenger())
 
-            let user = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+            let user = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
 
             XCTAssertEqual(user.userID, "user-42")
             // Minting on the happy path would put a Protection API call — and a live credential —
@@ -145,7 +145,7 @@ final class UmaChallengeGuardTests: XCTestCase {
                 "invoices:read", resource: Self.resourceID, umaChallenge: self.challenger())
 
             do {
-                _ = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected denial")
             } catch let error as AuthzError {
                 // Failure is not escalation: the caller was going to be refused, and a Protection
@@ -162,7 +162,7 @@ final class UmaChallengeGuardTests: XCTestCase {
             let guardFn = client.makeGuards().requireAccess("invoices:read", resource: Self.resourceID)
 
             do {
-                _ = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt]))
+                _ = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected denial")
             } catch let error as AuthzError {
                 // Opt-in means opt-in: an application that never asked for UMA semantics gets no

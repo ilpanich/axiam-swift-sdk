@@ -1,17 +1,27 @@
 import Foundation
 import Crypto
 
-/// A minimal, framework-agnostic view of an inbound request: its headers and cookies.
+/// A minimal, framework-agnostic view of an inbound request: its method, headers and cookies.
 ///
 /// Header lookup is case-insensitive. Adapters for concrete frameworks (Vapor, etc.) build one
 /// of these from their own request type — see the README for a Vapor `AsyncMiddleware` example.
+///
+/// **Always pass `method`.** CONTRACT.md §3a applies the double-submit CSRF check to a request
+/// whose credential came from the `axiam_access` cookie and whose method is anything other than
+/// `GET`, `HEAD` or `OPTIONS`. A context built without a method is treated as state-changing
+/// (fail closed): its cookie-sourced credential is admitted only with a matching `X-CSRF-Token`.
+/// An `Authorization: Bearer` credential is exempt and never needs the method.
 public struct AxiamRequestContext: Sendable {
     public let headers: [String: String]
     public let cookies: [String: String]
+    /// The request's HTTP method, in any case, or `nil` when the adapter did not supply one
+    /// (treated as state-changing for a cookie-sourced credential — §3a).
+    public let method: String?
 
-    public init(headers: [String: String] = [:], cookies: [String: String] = [:]) {
+    public init(headers: [String: String] = [:], cookies: [String: String] = [:], method: String? = nil) {
         self.headers = headers
         self.cookies = cookies
+        self.method = method
     }
 
     public func header(_ name: String) -> String? {
@@ -323,6 +333,15 @@ public struct AxiamRequestAuthenticator: Sendable {
                 "No AXIAM session: missing Authorization bearer token or axiam_access cookie.",
                 challenge: mcpChallenges?.noCredential)
         }
+        // CONTRACT.md §3a (N12, N21): a credential that came from the `axiam_access` cookie on a
+        // state-changing request needs the double-submit check, before the token is verified and
+        // before any §11 helper can run an authorization call. A Bearer credential is exempt.
+        if Self.credentialIsCookieSourced(context), !Self.csrfDoubleSubmitHolds(context) {
+            throw AuthzError(
+                "CSRF check failed: a cookie-sourced credential on a state-changing request "
+                    + "requires an X-CSRF-Token header equal to the axiam_csrf cookie "
+                    + "(CONTRACT.md §3a).")
+        }
         do {
             return try await authenticateVerifiedToken(token, context: context, presentedProofs: presentedProofs)
         } catch let error as AuthError {
@@ -541,7 +560,31 @@ public struct AxiamRequestAuthenticator: Sendable {
         return path == mcpChallenges.metadataPath
     }
 
-    static func extractToken(from context: AxiamRequestContext) -> String? {
+    static let csrfCookieName = "axiam_csrf"
+    static let csrfHeaderName = "X-CSRF-Token"
+
+    /// `true` when ``extractToken(from:)`` would take the credential from the `axiam_access`
+    /// cookie rather than from a well-formed `Authorization: Bearer` header (§3a rule 1).
+    static func credentialIsCookieSourced(_ context: AxiamRequestContext) -> Bool {
+        if bearerToken(from: context) != nil { return false }
+        if let cookie = context.cookies[accessCookieName], !cookie.isEmpty { return true }
+        return false
+    }
+
+    /// `true` when the §3a double-submit check passes or does not apply: the method is safe
+    /// (`GET`, `HEAD`, `OPTIONS`), or `X-CSRF-Token` is present, non-empty and equal —
+    /// constant-time — to the `axiam_csrf` cookie. A missing method is state-changing.
+    static func csrfDoubleSubmitHolds(_ context: AxiamRequestContext) -> Bool {
+        if let method = context.method?.uppercased(), ["GET", "HEAD", "OPTIONS"].contains(method) {
+            return true
+        }
+        guard let header = context.header(csrfHeaderName), !header.isEmpty,
+            let cookie = context.cookies[csrfCookieName], !cookie.isEmpty
+        else { return false }
+        return ConstantTime.equals(Array(header.utf8), Array(cookie.utf8))
+    }
+
+    private static func bearerToken(from context: AxiamRequestContext) -> String? {
         if let auth = context.header("Authorization") {
             let parts = auth.split(separator: " ", maxSplits: 1)
             if parts.count == 2, parts[0].lowercased() == "bearer" {
@@ -549,6 +592,11 @@ public struct AxiamRequestAuthenticator: Sendable {
                 if !token.isEmpty { return token }
             }
         }
+        return nil
+    }
+
+    static func extractToken(from context: AxiamRequestContext) -> String? {
+        if let token = bearerToken(from: context) { return token }
         if let cookie = context.cookies[accessCookieName], !cookie.isEmpty {
             return cookie
         }
