@@ -15,8 +15,8 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > **This SDK conforms to contract 1.69 §1–§7, §9–§13, §14,
 > §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33,
 > §36 and §37, with §32.7 and §33.2 signed, to contract 1.70 §6.2 (post-quantum key exchange,
-> REST), and to contract 1.71 §34.15 — the CONTRACT.md vendored
-> here is 1.72 — (including §6.1 mTLS —
+> REST), to contract 1.71 §34.15, and to contract 1.72 §6.3 (TLS 1.3 minimum) — the CONTRACT.md
+> vendored here is 1.72 — (including §6.1 mTLS —
 > now including rules 6–10, the mTLS device login `authenticateDevice()` — §5.2 rule 1's
 > acting tenant, §12.7 logout, the §11 rule 9 decision reason codes, the §23 OPAQUE login
 > path — which needs `libaxiam_opaque_ffi` installed, see below — and §28's REST surface:
@@ -105,6 +105,18 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > connection's TLS handle, so the SDK cannot read which group a connection negotiated. Against
 > AXIAM 1.5.0 or later, whose listeners take the client's first supported group, it is
 > `X25519MLKEM768` whenever `rest` reads `true`.
+>
+> **Contract 1.72 §6.3 (TLS 1.3 minimum): implemented.** The `TLSConfiguration` the SDK builds
+> sets `minimumTLSVersion = .tlsv13`, so TLS 1.2 and older are never offered. That one
+> configuration backs every connection the SDK opens — REST, the JWKS, discovery and
+> revocation-feed fetches (they share the REST transport), and every §6.1 mTLS connection — on
+> Linux and Apple platforms alike, since the TLS stack is swift-nio-ssl's BoringSSL, not
+> `URLSession` or the OS's. It is set on that client's configuration only, never on a
+> process-wide default, and no API lowers it: a peer that speaks only TLS 1.2 or older (a load
+> balancer or ingress in front of AXIAM, for instance) fails the handshake, surfaced as
+> `AxiamError.network`. **Rule 4 exception:** a §22 reactor's broker connection runs over the
+> caller's `ReactorTransport`, so its floor is enforced by the caller, not by this SDK. The suite
+> runs a TLS 1.2-only and a TLS 1.3 local server, with and without a client certificate.
 >
 > **Contract 1.71 (§34.15, ECDSA P-384 and P-521 keys).** `KeyAlgorithm` gains `.ecdsaP384`
 > (`EcdsaP384`) and `.ecdsaP521` (`EcdsaP521`), regenerated from the re-vendored spec. It is

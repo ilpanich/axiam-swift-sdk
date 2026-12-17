@@ -233,8 +233,8 @@ final class Contract170PostQuantumKexTests: XCTestCase {
     }
 }
 
-/// Answers every request `200 {}`.
-private final class OKResponder: ChannelInboundHandler {
+/// Answers every request `200 {}`. Shared with the §6.3 TLS-floor tests.
+final class OKResponder: ChannelInboundHandler {
     typealias InboundIn = HTTPServerRequestPart
     typealias OutboundOut = HTTPServerResponsePart
 
