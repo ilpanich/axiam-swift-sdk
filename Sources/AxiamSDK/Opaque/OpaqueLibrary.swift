@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
 
 /// Loads `libaxiam_opaque_ffi` once per process, memoizing failure as well as success.
 ///
@@ -15,7 +20,7 @@ import Foundation
 /// login is a per-request filesystem walk for a file that is not going to appear.
 enum OpaqueLibrary {
 
-    /// Overrides the search: an absolute path to the shared library.
+    /// Overrides the search: an absolute path to the shared library. A relative one is refused.
     static let pathEnvironmentVariable = "AXIAM_OPAQUE_LIBRARY"
 
     /// The memoized outcome of the one `dlopen` attempt, guarded by ``lock``.
@@ -56,24 +61,73 @@ enum OpaqueLibrary {
         return nil
     }
 
-    /// Where to look, most specific first.
-    ///
-    /// The environment variable wins when set — the escape hatch for a deployment that ships the
-    /// artifact somewhere the loader would not look, which is the normal case for a container
-    /// image carrying it alongside the application rather than installing it system-wide.
-    ///
-    /// The remaining entries are bare names, so the platform's own loader resolves them from its
-    /// search path: `dlopen` is handed the string as-is.
+    /// The exact strings ``load()`` may hand to `dlopen`, in order, for this host.
     static func candidatePaths() -> [String] {
-        if let override = ProcessInfo.processInfo.environment[pathEnvironmentVariable],
-           !override.isEmpty {
-            return [override]
+        #if canImport(Darwin)
+        let platform = LoaderPlatform.darwin
+        #else
+        let platform = LoaderPlatform.elf
+        #endif
+        return candidatePaths(
+            platform: platform,
+            override: ProcessInfo.processInfo.environment[pathEnvironmentVariable],
+            sdkDirectory: sdkDirectory())
+    }
+
+    /// The loader rule to apply. Injectable; production passes the host's.
+    enum LoaderPlatform {
+        /// glibc & co.: a bare name is searched without the working directory.
+        case elf
+        /// dyld: a bare name may resolve from the working directory.
+        case darwin
+    }
+
+    /// The candidate rule, with the platform injectable (SB-31, audit lead N26).
+    ///
+    /// The environment variable wins when set — the normal case for a container image carrying
+    /// the artifact alongside the application — but only as an absolute path: a relative one
+    /// resolves against the working directory, and is refused.
+    ///
+    /// Without it, ELF platforms keep the bare `libaxiam_opaque_ffi.so`: their loader never
+    /// searches the working directory. On Darwin the only candidate is
+    /// `libaxiam_opaque_ffi.dylib` beside the image that holds this SDK (the app's executable,
+    /// or the framework it is built into), by absolute path, or nothing: never a bare name,
+    /// because dyld's leaf-name search may consult the working directory. An empty list leaves
+    /// OPAQUE unavailable with a message naming the variable.
+    static func candidatePaths(
+        platform: LoaderPlatform, override: String?, sdkDirectory: String?
+    ) -> [String] {
+        if let override, !override.isEmpty {
+            return override.hasPrefix("/") ? [override] : []
         }
 
+        switch platform {
+        case .elf:
+            return ["libaxiam_opaque_ffi.so"]
+        case .darwin:
+            guard let directory = sdkDirectory, directory.hasPrefix("/") else { return [] }
+            let trimmed = directory.hasSuffix("/") ? String(directory.dropLast()) : directory
+            return [trimmed + "/libaxiam_opaque_ffi.dylib"]
+        }
+    }
+
+    /// The absolute directory of the image that holds this SDK (`dladdr` + `realpath`), or `nil`.
+    ///
+    /// Only Darwin consults it, and only Darwin computes it: Swift's Glibc module does not
+    /// export `dladdr`, and on ELF platforms the rule never needs a directory.
+    static func sdkDirectory() -> String? {
         #if canImport(Darwin)
-        return ["libaxiam_opaque_ffi.dylib"]
+        var info = Dl_info()
+        guard dladdr(#dsohandle, &info) != 0, let name = info.dli_fname,
+              let resolved = realpath(name, nil)
+        else { return nil }
+        defer { free(resolved) }
+
+        let path = String(cString: resolved)
+        guard path.hasPrefix("/"), let slash = path.lastIndex(of: "/") else { return nil }
+        return slash == path.startIndex ? "/" : String(path[..<slash])
         #else
-        return ["libaxiam_opaque_ffi.so"]
+        return nil
         #endif
     }
 
@@ -86,8 +140,9 @@ enum OpaqueLibrary {
             throw AxiamError.network(NetworkError(
                 "OPAQUE is not available: the shared library `libaxiam_opaque_ffi` could not be "
                 + "loaded. Download the asset for your platform from the axiam release page, then "
-                + "put it on the system library path or set \(pathEnvironmentVariable) to its "
-                + "full path."))
+                + "set \(pathEnvironmentVariable) to its absolute path (on Linux the system "
+                + "library path also works; on Apple platforms the only default is the directory "
+                + "of the image that holds this SDK)."))
         }
         return library
     }

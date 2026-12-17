@@ -1563,8 +1563,17 @@ The library is a **per-platform release asset** of
 [`ilpanich/axiam-opaque`](https://github.com/ilpanich/axiam-opaque) — deliberately *not* a SwiftPM
 dependency. It is resolved with `dlopen` at run time rather than declared as a `systemLibrary`
 target, so a consumer who never touches OPAQUE is not made to link it and does not fail to build
-without it. Install it where the dynamic loader already looks, or point `AXIAM_OPAQUE_LIBRARY` at
-the file:
+without it. Where it is looked for:
+
+- **`AXIAM_OPAQUE_LIBRARY`**, when set, is the only candidate. It must be an **absolute** path; a
+  relative one is refused (it would resolve against the process working directory).
+- **Apple platforms:** otherwise only `libaxiam_opaque_ffi.dylib` in the directory of the image
+  that holds this SDK (your executable, or the framework the SDK is built into), opened by
+  absolute path. The SDK never hands `dlopen` a bare name there, because dyld's leaf-name search
+  may consult the working directory. If that file is absent, OPAQUE is unavailable until
+  `AXIAM_OPAQUE_LIBRARY` is set.
+- **Linux:** otherwise the bare `libaxiam_opaque_ffi.so` through the dynamic loader's own search,
+  which never includes the working directory.
 
 ```bash
 export AXIAM_OPAQUE_LIBRARY=/usr/local/lib/libaxiam_opaque_ffi.dylib

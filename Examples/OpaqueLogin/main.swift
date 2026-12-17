@@ -46,7 +46,8 @@
 // The library is a per-platform GitHub release asset of `ilpanich/axiam-opaque`,
 // not a SwiftPM package — it is resolved with `dlopen` at run time so a consumer
 // who never uses OPAQUE is not made to link it. Point `AXIAM_OPAQUE_LIBRARY` at
-// it, or install it where the dynamic loader already looks.
+// it by absolute path (on Apple platforms the only other place looked in is the
+// directory of the image holding the SDK; on Linux, the dynamic loader's path).
 //
 // Illustrative and self-contained: it reads connection details from environment
 // variables and compiles without a live AXIAM server.
@@ -89,7 +90,7 @@ if !opaqueReady {
     FileHandle.standardError.write(Data("""
         this installation cannot perform OPAQUE: libaxiam_opaque_ffi was not found.
         Install the release asset for this platform from ilpanich/axiam-opaque and
-        set AXIAM_OPAQUE_LIBRARY to its path.
+        set AXIAM_OPAQUE_LIBRARY to its absolute path.
 
         """.utf8))
     try? await client.shutdown()

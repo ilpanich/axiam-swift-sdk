@@ -16,6 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `requireRole`, `requireScope` and `AxiamRequestAuthenticator.authenticate`. `Authorization:
   Bearer` is exempt. **Behaviour change:** a cookie-only request through a context built without a
   method is treated as state-changing and refused; pass the request method.
+- **The OPAQUE library is never handed to `dlopen` by bare or relative name on Apple platforms
+  (SB-31, audit lead N26).** With `AXIAM_OPAQUE_LIBRARY` unset, the loader passed
+  `libaxiam_opaque_ffi.dylib` as a leaf name, leaving dyld's search — which may include the working
+  directory — to pick the image that later receives the password. On Apple platforms the only
+  default is now `libaxiam_opaque_ffi.dylib` beside the image that holds this SDK, by absolute path;
+  with neither that file nor the variable, OPAQUE reports unavailable. Linux keeps the loader's
+  search, which never reads the working directory.
+- **`AXIAM_OPAQUE_LIBRARY` must be an absolute path** on every platform. A relative value was
+  resolved against the working directory; it is now refused and OPAQUE reports unavailable.
+  **Upgrade note (Apple platforms):** a library installed only on dyld's default search path (for
+  example `/usr/local/lib`) is no longer found; set the variable to its absolute path.
 
 ### Added
 
