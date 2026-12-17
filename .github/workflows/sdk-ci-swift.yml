@@ -125,8 +125,8 @@ jobs:
       - name: Assert tagged commit is on main
         run: |
           set -euo pipefail
-          git fetch origin main --depth=0 || git fetch origin main
-          if git branch -r --contains "${GITHUB_SHA}" | grep -qE 'origin/main$'; then
+          git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'
+          if git merge-base --is-ancestor "${GITHUB_SHA}" refs/remotes/origin/main; then
             echo "OK: tagged commit is reachable from origin/main."
           else
             echo "::error::Release tags must point at a commit on main."
