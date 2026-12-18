@@ -81,20 +81,11 @@ extension AxiamClient {
                 thrown = error
             }
 
-            let succeeded = status.map { (200..<300).contains($0) } ?? false
-            telemetry.emit(.requestEnd(
+            if let wait = closeAttempt(
                 operation: operation, method: method.rawValue, pathTemplate: template,
-                attempt: attempt, status: status,
-                duration: Date().timeIntervalSince(started),
-                outcome: succeeded ? .success : .failure))
-
-            let isLast = attempt == budget
-            if !isLast, Retry.shouldRetry(status: status) {
-                let hint = Retry.retryAfter(response?.firstHeader("retry-after"))
-                let wait = Retry.delay(attempt: attempt, retryAfter: hint, fraction: _jitter())
-                telemetry.emit(.retry(
-                    operation: operation, attempt: attempt, delay: wait,
-                    reason: status.map { "HTTP \($0)" } ?? "transport failure"))
+                attempt: attempt, budget: budget, status: status, response: response,
+                started: started)
+            {
                 try await _sleep(wait)
                 continue
             }
