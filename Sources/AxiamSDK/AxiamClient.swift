@@ -1061,22 +1061,10 @@ public actor AxiamClient {
                 thrown = error
             }
 
-            let succeeded = status.map { (200..<300).contains($0) } ?? false
-            telemetry.emit(.requestEnd(
+            if let wait = closeAttempt(
                 operation: operation, method: "POST", pathTemplate: template, attempt: attempt,
-                status: status, duration: Date().timeIntervalSince(started),
-                outcome: succeeded ? .success : .failure))
-
-            let isLast = attempt == budget
-            if !isLast, Retry.shouldRetry(status: status) {
-                let hint = Retry.retryAfter(response?.firstHeader("retry-after"))
-                let wait = Retry.delay(attempt: attempt, retryAfter: hint, fraction: _jitter())
-                // §16.5: a retried-then-succeeded operation is otherwise invisible. The reason
-                // carries a status or a transport description, never a token — `NetworkError` is
-                // redacted at construction.
-                telemetry.emit(.retry(
-                    operation: operation, attempt: attempt, delay: wait,
-                    reason: status.map { "HTTP \($0)" } ?? "transport failure"))
+                budget: budget, status: status, response: response, started: started)
+            {
                 try await _sleep(wait)
                 continue
             }
@@ -1116,7 +1104,13 @@ public actor AxiamClient {
     /// and CSRF token. Does not map errors — callers decide (login has bespoke status handling).
     private func rawSend(method: HTTPRequestMethod, path: String, body: Data?) async throws -> HTTPResponseData {
         let url = config.baseURL.appendingPathComponent(path)
+        return try await executeRequest(method: method, url: url, body: body)
+    }
 
+    /// Assemble the headers for `url`, send, and capture the response's cookies and CSRF token.
+    /// The one place a request leaves this client: ``rawSend(method:path:body:)`` and the §27
+    /// management path (which builds its own URL, query string included) both end here.
+    func executeRequest(method: HTTPRequestMethod, url: URL, body: Data?) async throws -> HTTPResponseData {
         var headers: [(String, String)] = [
             ("X-Tenant-ID", config.tenantHeaderValue), // §5: on every request
             ("Accept", "application/json"),
@@ -1142,6 +1136,37 @@ public actor AxiamClient {
             csrfToken = csrf
         }
         return response
+    }
+
+    /// Close one §16/§19 attempt: emit its `requestEnd`, and — when another attempt is
+    /// allowed and the outcome is retryable — the `retry` event. Returns the delay to sleep
+    /// before the next attempt, or `nil` when this attempt is final.
+    func closeAttempt(
+        operation: String,
+        method: String,
+        pathTemplate: String,
+        attempt: Int,
+        budget: Int,
+        status: Int?,
+        response: HTTPResponseData?,
+        started: Date
+    ) -> TimeInterval? {
+        let succeeded = status.map { (200..<300).contains($0) } ?? false
+        telemetry.emit(.requestEnd(
+            operation: operation, method: method, pathTemplate: pathTemplate, attempt: attempt,
+            status: status, duration: Date().timeIntervalSince(started),
+            outcome: succeeded ? .success : .failure))
+
+        guard attempt != budget, Retry.shouldRetry(status: status) else { return nil }
+        let hint = Retry.retryAfter(response?.firstHeader("retry-after"))
+        let wait = Retry.delay(attempt: attempt, retryAfter: hint, fraction: _jitter())
+        // §16.5: a retried-then-succeeded operation is otherwise invisible. The reason
+        // carries a status or a transport description, never a token — `NetworkError` is
+        // redacted at construction.
+        telemetry.emit(.retry(
+            operation: operation, attempt: attempt, delay: wait,
+            reason: status.map { "HTTP \($0)" } ?? "transport failure"))
+        return wait
     }
 
     /// The §4/§6.1 credential headers for one request: this client's cookie jar (§4, the
@@ -1426,29 +1451,7 @@ extension AxiamClient {
             throw AxiamError.network(NetworkError("could not build a request URL for \(path)"))
         }
 
-        var headers: [(String, String)] = [
-            ("X-Tenant-ID", config.tenantHeaderValue),
-            ("Accept", "application/json"),
-        ]
-        if let actingTenantHeader {
-            headers.append(actingTenantHeader) // §5.2 rule 1: every management call
-        }
-        if body != nil {
-            headers.append(("Content-Type", "application/json"))
-        }
-        headers.append(contentsOf: credentialHeaders(for: url, method: method))
-
-        let spec = HTTPRequestSpec(method: method, url: url, headers: headers, body: body)
-        let response = try await transport.execute(spec, timeout: config.requestTimeout)
-
-        let setCookies = response.allHeaders("set-cookie")
-        if !setCookies.isEmpty {
-            cookieJar.store(setCookieLines: setCookies, requestURL: url)
-        }
-        if let csrf = response.firstHeader("x-csrf-token") {
-            csrfToken = csrf
-        }
-        return response
+        return try await executeRequest(method: method, url: url, body: body)
     }
 
     /// Whether this client holds a session — §27.4 rule 1's precondition, and the guard on

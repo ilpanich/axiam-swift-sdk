@@ -345,6 +345,20 @@ extension AxiamClient {
 
     // MARK: - §12.1 sso_start / sso_complete
 
+    /// The JSON body both `ssoStart` and `ssoStartOauth2` send: the federation config and
+    /// redirect URI, plus the §5.1 tenant and org forms this client was constructed with.
+    private func ssoStartBody(federationConfigID: String, redirectURI: String) -> [String: String] {
+        var body: [String: String] = [
+            "federation_config_id": federationConfigID,
+            "redirect_uri": redirectURI,
+        ]
+        if let tenantID = config.tenantID { body["tenant_id"] = tenantID }
+        else if let slug = config.tenantSlug { body["tenant_slug"] = slug }
+        if let orgID = config.orgID { body["org_id"] = orgID }
+        else if let orgSlug = config.orgSlug { body["org_slug"] = orgSlug }
+        return body
+    }
+
     /// `POST /api/v1/auth/federation/oidc/start` (§12.1) — begin an upstream-IdP login.
     ///
     /// JSON, not form-encoded: this is an AXIAM REST endpoint rather than an OAuth2 one, and it
@@ -355,15 +369,8 @@ extension AxiamClient {
         redirectURI: String
     ) async throws -> SsoStartResult {
         try ensureOpen()
-        var body: [String: String] = [
-            "federation_config_id": federationConfigID,
-            "redirect_uri": redirectURI,
-        ]
         // §5.1: one tenant form and one org form, whichever this client was constructed with.
-        if let tenantID = config.tenantID { body["tenant_id"] = tenantID }
-        else if let slug = config.tenantSlug { body["tenant_slug"] = slug }
-        if let orgID = config.orgID { body["org_id"] = orgID }
-        else if let orgSlug = config.orgSlug { body["org_slug"] = orgSlug }
+        let body = ssoStartBody(federationConfigID: federationConfigID, redirectURI: redirectURI)
 
         let wire: SsoStartWire = try await oidcJSONPost(
             "api/v1/auth/federation/oidc/start", body: body, context: "sso start")
@@ -473,15 +480,8 @@ extension AxiamClient {
         redirectURI: String
     ) async throws -> SsoStartResult {
         try ensureOpen()
-        var body: [String: String] = [
-            "federation_config_id": federationConfigID,
-            "redirect_uri": redirectURI,
-        ]
         // §5.1, identical to `ssoStart` — and with no PKCE field anywhere, by note 11.
-        if let tenantID = config.tenantID { body["tenant_id"] = tenantID }
-        else if let slug = config.tenantSlug { body["tenant_slug"] = slug }
-        if let orgID = config.orgID { body["org_id"] = orgID }
-        else if let orgSlug = config.orgSlug { body["org_slug"] = orgSlug }
+        let body = ssoStartBody(federationConfigID: federationConfigID, redirectURI: redirectURI)
 
         let wire: SsoStartWire = try await oidcJSONPost(
             Self.federationOAuth2StartPath, body: body, context: "sso start oauth2")
