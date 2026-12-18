@@ -331,7 +331,8 @@ public struct AxiamConfig: Sendable {
     ///
     /// Strict server verification (`.fullVerification`) is **always** on. A `customCA` adds a
     /// trust root for development self-signed servers; a `clientCertificate` installs the mTLS
-    /// client identity. There is no code path that weakens verification.
+    /// client identity. There is no code path that weakens verification, and none that lowers
+    /// the TLS 1.3 minimum protocol version (§6.3).
     ///
     /// - Throws: ``NetworkError`` if any PEM material fails to parse (§6/§6.1: PEM-only, clear
     ///   error at construction time).
@@ -339,6 +340,12 @@ public struct AxiamConfig: Sendable {
         var tls = TLSConfiguration.makeClientConfiguration()
         // Strict verification is mandatory and immutable (§6). Set explicitly for clarity.
         tls.certificateVerification = .fullVerification
+        // CONTRACT.md §6.3, contract 1.73: TLS 1.3 is the floor, on this client's configuration
+        // only (never a process-wide default) and with no way to lower it. A peer that speaks
+        // only TLS 1.2 or older fails the handshake, surfaced as `AxiamError.network`. This one
+        // configuration backs every connection the SDK opens: REST, the JWKS and discovery
+        // fetches (same transport) and the §6.1 mTLS path (the client identity is added below).
+        tls.minimumTLSVersion = .tlsv13
         // CONTRACT.md §34.15 (e), contract 1.71: an AXIAM listener may present a P-521 leaf,
         // or an Ed25519 one (the server's own default PKI). BoringSSL's default verification
         // list leaves out both `ecdsa_secp521r1_sha512` and `ed25519`, so such a server's
