@@ -43,20 +43,32 @@ extension AxiamClient {
     ///   - response: the platform's own response JSON, **verbatim** (§24.6a rule 2). It
     ///     reaches the wire byte for byte, because re-encoding a signed buffer is three
     ///     chances to corrupt it in service of nothing.
+    ///   - currentPassword: the signed-in user's current password (CONTRACT.md §5.2 rule 4,
+    ///     contract 1.74). The server requires it to register **any** passkey or security key,
+    ///     the first included, so a session alone cannot plant one; only an account whose
+    ///     password a directory holds registers its first factor without it. Sent as
+    ///     `current_password` when given, omitted when `nil`; never cached or replayed. A
+    ///     missing one the server needs is `400` (``AxiamError/network(_:)``), a wrong one `401`
+    ///     (``AxiamError/auth(_:)``), counted against the lockout policy and never re-sent.
     @discardableResult
     public func webauthnRegisterFinish(
         stateToken: Sensitive<String>,
         credentialName: String,
-        response: String
+        response: String,
+        currentPassword: Sensitive<String>? = nil
     ) async throws -> WebauthnCredential {
         try ensureOpen()
         try requireWebauthnSession("webauthnRegisterFinish")
 
+        var extraFields = ["credential_name": credentialName]
+        if let currentPassword {
+            extraFields["current_password"] = currentPassword.wrapped
+        }
         let body = try Self.webauthnFinishBody(
             stateToken: stateToken,
             response: response,
             operation: "webauthnRegisterFinish",
-            extraFields: ["credential_name": credentialName]
+            extraFields: extraFields
         )
         let http = try await webauthnRawSend(path: WebauthnPath.registerFinish, body: body)
         guard http.status == 200 || http.status == 201 else {

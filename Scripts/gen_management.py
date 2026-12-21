@@ -290,6 +290,16 @@ PRECHECKS: dict[str, str] = {
     "saml.parse_sp_metadata": "parseSpMetadataExactlyOne",
 }
 
+# CONTRACT.md §27.16 (d), §5.2 rule 4 (contract 1.74): the step-up body of these two. The
+# registry records it as `untyped` (the spec's body is a NULLABLE `StepUpRequest`), and an
+# `untyped` body is otherwise not modelled here — so without this table both operations would
+# silently send no body at all, and an own-account call could never carry the password the
+# server requires for it. Each gains an optional trailing `currentPassword: Sensitive<String>?`;
+# given, the body is exactly `{"current_password": "…"}`; absent, there is NO body and no
+# `Content-Type` (an administrator acting on another user sends none). A listed operation whose
+# registry entry is no longer `untyped` fails generation rather than being emitted twice over.
+STEP_UP_BODY_OPS: set[str] = {"users.delete_mfa_method", "users.reset_mfa"}
+
 # The wire object a generated request-body fixture is decoded from, where the spec's example
 # shape (every member) would be refused by the operation's PRECHECK.
 FIXTURE_OVERRIDES: dict[str, Any] = {
@@ -975,6 +985,16 @@ def op_params(namespace: str, op: dict[str, Any]) -> list[dict[str, Any]]:
         params.append({"name": "body", "type": model_type(op["request_schema"].lstrip("[]")),
                        "kind": "body", "wire": "", "required": True,
                        "text": "The request body."})
+
+    if op.get("_step_up"):
+        params.append({"name": "currentPassword", "type": "Sensitive<String>?",
+                       "kind": "step_up", "wire": "current_password", "required": False,
+                       "default": "nil",
+                       "text": "The caller's current password, required by the server when "
+                               "the target is the caller's OWN account (CONTRACT.md §5.2 rule "
+                               "4, §27.16 (d)). Given, the body is exactly "
+                               "`{\"current_password\": …}`; `nil` sends no body at all, "
+                               "which is what an administrator acting on another user sends."})
 
     if op["paginated"]:
         params.append({"name": "page", "type": "PageRequest", "kind": "page", "wire": "",
@@ -1666,10 +1686,24 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
             raise SystemExit(f"PRECHECKS names {canonical}, which takes no request body")
         out.extend(comment("A local check, before any I/O (PRECHECKS).", "        "))
         out.append(f"        try ManagementChecks.{PRECHECKS[canonical]}({body_param['name']})")
+    step_up = next((p for p in params if p["kind"] == "step_up"), None)
     if body_param:
         out.append(f"        let payload = try ManagementCodec.encode({body_param['name']})")
+    elif step_up:
+        out.extend(comment(
+            "§27.16 (d): exactly one member when given, and no body at all — so no "
+            "`Content-Type` either — when not.", "        "))
+        out.append(f"        let payload = try ManagementCodec.stepUpBody({step_up['name']})")
     else:
         out.append("        let payload: Data? = nil")
+
+    # §5.2 rule 4: a request that carries the caller's current password is not re-sent by
+    # the §9 guard after its 401 — each wrong attempt counts against the lockout policy.
+    carries_password = None
+    if step_up:
+        carries_password = f"{step_up['name']} != nil"
+    elif body_param and "current_password" in op["sensitive_request_fields"]:
+        carries_password = f"{body_param['name']}.currentPassword != nil"
 
     out.append("        let data = try await client.managementSend(")
     out.append(f'            operation: "{namespace}.{opname}",')
@@ -1679,7 +1713,12 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
     out.append("            query: query,")
     out.append("            body: payload,")
     out.append("            scope: scope,")
-    out.append(f"            implicitTenant: {'true' if 'tenant_id' in implicit else 'false'})")
+    implicit_arg = f"implicitTenant: {'true' if 'tenant_id' in implicit else 'false'}"
+    if carries_password:
+        out.append(f"            {implicit_arg},")
+        out.append(f"            carriesPassword: {carries_password})")
+    else:
+        out.append(f"            {implicit_arg})")
 
     kind = op["response"]["kind"]
     schema = op["response"]["schema"]
@@ -2182,6 +2221,20 @@ def build() -> dict[Path, str]:
     return {ROOT / path: text for path, text in files.items()}
 
 
+def mark_step_up_operations() -> None:
+    """Flag the STEP_UP_BODY_OPS entries, refusing a table that no longer matches the registry."""
+    for canonical in sorted(STEP_UP_BODY_OPS):
+        namespace, opname = canonical.split(".", 1)
+        op = REGISTRY["namespaces"].get(namespace, {}).get("operations", {}).get(opname)
+        if op is None:
+            raise SystemExit(f"STEP_UP_BODY_OPS names {canonical}, which the registry lacks")
+        if op["request_body"] != "untyped" or op["request_schema"]:
+            raise SystemExit(
+                f"STEP_UP_BODY_OPS names {canonical}, whose body is no longer `untyped`; "
+                "drop it from the table and let the registry's schema drive it")
+        op["_step_up"] = True
+
+
 def main() -> int:
     """Write (or, with ``--check``, verify) the generated §27 surface."""
     # Reject an unrecognised flag rather than ignoring it. The failure this guards against
@@ -2195,6 +2248,7 @@ def main() -> int:
         return 2
 
     check = "--check" in sys.argv
+    mark_step_up_operations()
     files = build()
 
     if check:

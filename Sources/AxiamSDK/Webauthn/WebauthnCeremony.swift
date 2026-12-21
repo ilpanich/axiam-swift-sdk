@@ -50,7 +50,7 @@ extension AxiamClient {
     /// between them, in one call.
     ///
     /// **Additive** (§24.6b rule 1): ``webauthnRegisterStart()`` and
-    /// ``webauthnRegisterFinish(stateToken:credentialName:response:)`` stay public, because
+    /// ``webauthnRegisterFinish(stateToken:credentialName:response:currentPassword:)`` stay public, because
     /// a caller running a virtual authenticator in a test, or holding a response produced
     /// on another device, needs the pieces.
     ///
@@ -60,13 +60,18 @@ extension AxiamClient {
     ///   - attachment: which authenticator the user is reaching for (§24.6b rule 4). The
     ///     **one permitted addition** to the server's options, and only from this explicit
     ///     argument — the SDK never infers it and never defaults it.
+    ///   - currentPassword: the signed-in user's current password, passed through to
+    ///     ``webauthnRegisterFinish(stateToken:credentialName:response:currentPassword:)``
+    ///     (CONTRACT.md §5.2 rule 4, contract 1.74). Ask for it **before** the ceremony: the
+    ///     server refuses a registration without it once the account has a password of its own.
     /// - Throws: ``WebauthnCeremonyError`` when the ceremony itself fails, and the ordinary
     ///   §2 taxonomy when the server does.
     @discardableResult
     public func webauthnRegister(
         credentialName: String,
         anchor: WebauthnPresentationAnchorProviding,
-        attachment: WebauthnAttachment? = nil
+        attachment: WebauthnAttachment? = nil,
+        currentPassword: Sensitive<String>? = nil
     ) async throws -> WebauthnCredential {
         let challenge = try await webauthnRegisterStart()
         let response = try await WebauthnCeremony.performRegistration(
@@ -77,12 +82,13 @@ extension AxiamClient {
         return try await webauthnRegisterFinish(
             stateToken: challenge.stateToken,
             credentialName: credentialName,
-            response: response
+            response: response,
+            currentPassword: currentPassword
         )
     }
 
     /// The `setup/register/*` pair with the ceremony between them, in one call — the
-    /// setup-token twin of ``webauthnRegister(credentialName:anchor:attachment:)``
+    /// setup-token twin of ``webauthnRegister(credentialName:anchor:attachment:currentPassword:)``
     /// (contract 1.45).
     ///
     /// **Not one of §24.1's three named composed helpers** (`webauthn_register`,

@@ -83,6 +83,11 @@ final class ManagementGeneratedTests: XCTestCase {
         "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}",
         "CreateFederationConfigRequest")
 
+    static let fixtureCreateFederationLinkInvitationRequest: CreateFederationLinkInvitationRequest = decodeFixture(
+        CreateFederationLinkInvitationRequest.self,
+        "{\"federation_config_id\": \"11111111-1111-4111-8111-111111111111\"}",
+        "CreateFederationLinkInvitationRequest")
+
     static let fixtureCreateGroupRequest: CreateGroupRequest = decodeFixture(
         CreateGroupRequest.self,
         "{\"description\": \"example\", \"metadata\": {}, \"name\": \"example\"}",
@@ -210,7 +215,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     static let fixtureOidcAuthorizeRequest: OidcAuthorizeRequest = decodeFixture(
         OidcAuthorizeRequest.self,
-        "{\"config_id\": \"11111111-1111-4111-8111-111111111111\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}",
+        "{\"config_id\": \"11111111-1111-4111-8111-111111111111\", \"current_password\": \"example\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}",
         "OidcAuthorizeRequest")
 
     static let fixtureOidcCallbackRequest: OidcCallbackRequest = decodeFixture(
@@ -293,6 +298,11 @@ final class ManagementGeneratedTests: XCTestCase {
         "{\"access_token_lifetime_secs\": 1, \"admin_notifications_enabled\": true, \"cimd\": {\"allow_http\": true, \"confidential_only\": true, \"enabled\": true, \"max_cache_secs\": 1, \"max_metadata_bytes\": 1, \"min_cache_secs\": 1, \"restrict_same_domain\": true, \"trusted_client_id_domains\": [\"example\"], \"trusted_redirect_domains\": [\"example\"]}, \"dcr_allowed_redirect_hosts\": [\"example\"], \"dcr_allowed_scopes\": [\"example\"], \"dcr_max_clients\": 1, \"dcr_unused_client_ttl_days\": 1, \"default_cert_validity_days\": 1, \"default_locale\": \"example\", \"deletion_grace_period_days\": 1, \"dynamic_registration\": \"example\", \"email_verification_grace_period_hours\": 1, \"email_verification_required\": true, \"external_client_allowed_resources\": [\"example\"], \"hibp_check_enabled\": true, \"lockout_backoff_multiplier\": 1.5, \"lockout_duration_secs\": 1, \"max_cert_validity_days\": 1, \"max_failed_login_attempts\": 1, \"max_lockout_duration_secs\": 1, \"mfa_challenge_lifetime_secs\": 1, \"mfa_enforced\": true, \"min_length\": 1, \"opaque_ksf\": \"example\", \"opaque_mode\": \"example\", \"opaque_suite\": \"example\", \"password_history_count\": 1, \"refresh_reuse_response\": \"revoke_session\", \"refresh_token_lifetime_secs\": 1, \"require_digits\": true, \"require_lowercase\": true, \"require_symbols\": true, \"require_uppercase\": true, \"saml_idp_enabled\": true, \"sensitive_scopes_enabled\": true, \"server_cert_allowed_names\": [\"example\"], \"ssf_enabled\": true, \"webauthn_user_verification\": \"example\"}",
         "TenantSettingsOverride")
 
+    static let fixtureUnlockRequest: UnlockRequest = decodeFixture(
+        UnlockRequest.self,
+        "{\"outcome\": \"restore_previous\", \"resolution_note\": \"example\"}",
+        "UnlockRequest")
+
     static let fixtureUpdateDirectoryConfig: UpdateDirectoryConfig = decodeFixture(
         UpdateDirectoryConfig.self,
         "{\"base_dn\": \"example\", \"bind_dn\": \"example\", \"bind_secret\": \"example\", \"enabled\": true, \"group_base_dn\": \"example\", \"group_filter\": \"example\", \"group_mappings\": [{\"directory_group_dn\": \"example\", \"group_id\": \"11111111-1111-4111-8111-111111111111\"}], \"group_member_attribute\": \"example\", \"group_nesting_depth\": 1, \"jit_provisioning\": true, \"kind\": \"open_ldap\", \"start_tls\": true, \"sync_interval_secs\": 1, \"trust_anchors_pem\": [\"example\"], \"url\": \"example\", \"user_attribute_map\": {\"display_name\": \"example\", \"email\": \"example\", \"external_id\": \"example\", \"username\": \"example\"}, \"user_filter\": \"example\"}",
@@ -360,7 +370,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     static let fixtureUpdateUserRequest: UpdateUserRequest = decodeFixture(
         UpdateUserRequest.self,
-        "{\"email\": \"example\", \"metadata\": {}, \"status\": \"Active\", \"username\": \"example\"}",
+        "{\"current_password\": \"example\", \"email\": \"example\", \"metadata\": {}, \"status\": \"Active\", \"username\": \"example\"}",
         "UpdateUserRequest")
 
     static let fixtureUpdateWebhookRequest: UpdateWebhookRequest = decodeFixture(
@@ -555,7 +565,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testUsersListRolesReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "[{\"inherit\": true, \"resource_id\": \"11111111-1111-4111-8111-111111111111\", \"role\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_global\": true, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}, \"tenant_scope\": [\"11111111-1111-4111-8111-111111111111\"]}]")])
+            [(status: 200, body: "[{\"inherit\": true, \"resource_id\": \"11111111-1111-4111-8111-111111111111\", \"role\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_global\": true, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}, \"tenant_scope\": [\"11111111-1111-4111-8111-111111111111\"], \"group_id\": \"11111111-1111-4111-8111-111111111111\", \"group_name\": \"example\", \"source\": \"direct\"}]")])
         _ = try await client.users.listRoles(userID: "11111111-1111-4111-8111-111111111111")
 
         XCTAssertEqual(transport.count, 1)
@@ -571,6 +581,46 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertEqual(transport.count, 1)
         XCTAssertEqual(transport.last?.method, "GET")
         XCTAssertEqual(transport.last?.path, "/api/v1/users/11111111-1111-4111-8111-111111111111/sessions")
+    }
+
+    func testUsersListLockReportsReachesItsRoute() async throws {
+        let (client, transport) = try await ManagementFixture.signedIn(
+            [(status: 200, body: "{\"items\": [{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}")])
+        _ = try await client.users.listLockReports()
+
+        XCTAssertEqual(transport.count, 1)
+        XCTAssertEqual(transport.last?.method, "GET")
+        XCTAssertEqual(transport.last?.path, "/api/v1/account-lock-reports")
+    }
+
+    func testUsersGetLockReportReachesItsRoute() async throws {
+        let (client, transport) = try await ManagementFixture.signedIn(
+            [(status: 200, body: "{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}")])
+        _ = try await client.users.getLockReport(reportID: "11111111-1111-4111-8111-111111111111")
+
+        XCTAssertEqual(transport.count, 1)
+        XCTAssertEqual(transport.last?.method, "GET")
+        XCTAssertEqual(transport.last?.path, "/api/v1/account-lock-reports/11111111-1111-4111-8111-111111111111")
+    }
+
+    func testUsersResolveLockReportReachesItsRoute() async throws {
+        let (client, transport) = try await ManagementFixture.signedIn(
+            [(status: 200, body: "{\"account_status\": \"Active\", \"password_reset_sent\": true, \"report\": {\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}}")])
+        _ = try await client.users.resolveLockReport(reportID: "11111111-1111-4111-8111-111111111111", body: Self.fixtureUnlockRequest)
+
+        XCTAssertEqual(transport.count, 1)
+        XCTAssertEqual(transport.last?.method, "POST")
+        XCTAssertEqual(transport.last?.path, "/api/v1/account-lock-reports/11111111-1111-4111-8111-111111111111/unlock")
+    }
+
+    func testUsersInviteProviderLinkReachesItsRoute() async throws {
+        let (client, transport) = try await ManagementFixture.signedIn(
+            [(status: 200, body: "{\"expires_at\": \"2026-08-26T00:00:00Z\", \"federation_config_id\": \"11111111-1111-4111-8111-111111111111\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"mail_sent\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}")])
+        _ = try await client.users.inviteProviderLink(userID: "11111111-1111-4111-8111-111111111111", body: Self.fixtureCreateFederationLinkInvitationRequest)
+
+        XCTAssertEqual(transport.count, 1)
+        XCTAssertEqual(transport.last?.method, "POST")
+        XCTAssertEqual(transport.last?.path, "/api/v1/users/11111111-1111-4111-8111-111111111111/federation-link-invitations")
     }
 
     func testGroupsListReachesItsRoute() async throws {
@@ -1525,7 +1575,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testFederationOidcAuthorizeReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"url\": \"example\"}")])
+            [(status: 200, body: "{\"state\": \"example\", \"url\": \"example\"}")])
         _ = try await client.federation.oidcAuthorize(body: Self.fixtureOidcAuthorizeRequest)
 
         XCTAssertEqual(transport.count, 1)
@@ -1535,7 +1585,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testFederationOidcCallbackReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"federation_link_id\": \"11111111-1111-4111-8111-111111111111\", \"newly_provisioned\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}")])
+            [(status: 200, body: "{\"external_account\": \"example\", \"federation_link_id\": \"11111111-1111-4111-8111-111111111111\", \"newly_provisioned\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}")])
         _ = try await client.federation.oidcCallback(body: Self.fixtureOidcCallbackRequest)
 
         XCTAssertEqual(transport.count, 1)
@@ -2393,6 +2443,32 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertEqual(transport.last?.path, "/api/v1/mds/refresh")
     }
 
+    func testAccountLockReportRoundTripsWithoutLosingAField() throws {
+        let json = "{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}"
+        let wire = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+
+        let value = try JSONDecoder().decode(AccountLockReport.self, from: Data(json.utf8))
+        let encoded = try JSONEncoder().encode(value)
+        let again = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+
+        // Key-for-key, not "the fields I remembered to check". The wire object above carries
+        // every property the spec declares, so a dropped field and an invented one both fail
+        // here.
+        XCTAssertEqual(Set(again.keys), Set(wire.keys))
+        XCTAssertEqual(
+            NSDictionary(dictionary: again), NSDictionary(dictionary: wire))
+
+        // And encoding is a fixed point — a second pass changes nothing.
+        let twice = try JSONEncoder().encode(
+            try JSONDecoder().decode(AccountLockReport.self, from: encoded))
+        let third = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: twice) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: third), NSDictionary(dictionary: again))
+    }
+
     func testAcsEndpointRoundTripsWithoutLosingAField() throws {
         let json = "{\"binding\": \"http_post\", \"index\": 1, \"is_default\": true, \"url\": \"example\"}"
         let wire = try XCTUnwrap(
@@ -2881,6 +2957,32 @@ final class ManagementGeneratedTests: XCTestCase {
         // And encoding is a fixed point — a second pass changes nothing.
         let twice = try JSONEncoder().encode(
             try JSONDecoder().decode(CreateFederationConfigRequest.self, from: encoded))
+        let third = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: twice) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: third), NSDictionary(dictionary: again))
+    }
+
+    func testCreateFederationLinkInvitationRequestRoundTripsWithoutLosingAField() throws {
+        let json = "{\"federation_config_id\": \"11111111-1111-4111-8111-111111111111\"}"
+        let wire = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+
+        let value = try JSONDecoder().decode(CreateFederationLinkInvitationRequest.self, from: Data(json.utf8))
+        let encoded = try JSONEncoder().encode(value)
+        let again = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+
+        // Key-for-key, not "the fields I remembered to check". The wire object above carries
+        // every property the spec declares, so a dropped field and an invented one both fail
+        // here.
+        XCTAssertEqual(Set(again.keys), Set(wire.keys))
+        XCTAssertEqual(
+            NSDictionary(dictionary: again), NSDictionary(dictionary: wire))
+
+        // And encoding is a fixed point — a second pass changes nothing.
+        let twice = try JSONEncoder().encode(
+            try JSONDecoder().decode(CreateFederationLinkInvitationRequest.self, from: encoded))
         let third = try XCTUnwrap(
             JSONSerialization.jsonObject(with: twice) as? [String: Any])
         XCTAssertEqual(
@@ -3661,6 +3763,32 @@ final class ManagementGeneratedTests: XCTestCase {
         // And encoding is a fixed point — a second pass changes nothing.
         let twice = try JSONEncoder().encode(
             try JSONDecoder().decode(FederationConfigResponse.self, from: encoded))
+        let third = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: twice) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: third), NSDictionary(dictionary: again))
+    }
+
+    func testFederationLinkInvitationResponseRoundTripsWithoutLosingAField() throws {
+        let json = "{\"expires_at\": \"2026-08-26T00:00:00Z\", \"federation_config_id\": \"11111111-1111-4111-8111-111111111111\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"mail_sent\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}"
+        let wire = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+
+        let value = try JSONDecoder().decode(FederationLinkInvitationResponse.self, from: Data(json.utf8))
+        let encoded = try JSONEncoder().encode(value)
+        let again = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+
+        // Key-for-key, not "the fields I remembered to check". The wire object above carries
+        // every property the spec declares, so a dropped field and an invented one both fail
+        // here.
+        XCTAssertEqual(Set(again.keys), Set(wire.keys))
+        XCTAssertEqual(
+            NSDictionary(dictionary: again), NSDictionary(dictionary: wire))
+
+        // And encoding is a fixed point — a second pass changes nothing.
+        let twice = try JSONEncoder().encode(
+            try JSONDecoder().decode(FederationLinkInvitationResponse.self, from: encoded))
         let third = try XCTUnwrap(
             JSONSerialization.jsonObject(with: twice) as? [String: Any])
         XCTAssertEqual(
@@ -4474,7 +4602,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testOidcAuthorizeRequestRoundTripsWithoutLosingAField() throws {
-        let json = "{\"config_id\": \"11111111-1111-4111-8111-111111111111\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}"
+        let json = "{\"config_id\": \"11111111-1111-4111-8111-111111111111\", \"current_password\": \"example\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -4500,7 +4628,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testOidcAuthorizeResponseRoundTripsWithoutLosingAField() throws {
-        let json = "{\"url\": \"example\"}"
+        let json = "{\"state\": \"example\", \"url\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -4552,7 +4680,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testOidcCallbackResponseRoundTripsWithoutLosingAField() throws {
-        let json = "{\"federation_link_id\": \"11111111-1111-4111-8111-111111111111\", \"newly_provisioned\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}"
+        let json = "{\"external_account\": \"example\", \"federation_link_id\": \"11111111-1111-4111-8111-111111111111\", \"newly_provisioned\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -6163,6 +6291,58 @@ final class ManagementGeneratedTests: XCTestCase {
             NSDictionary(dictionary: third), NSDictionary(dictionary: again))
     }
 
+    func testUnlockRequestRoundTripsWithoutLosingAField() throws {
+        let json = "{\"outcome\": \"restore_previous\", \"resolution_note\": \"example\"}"
+        let wire = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+
+        let value = try JSONDecoder().decode(UnlockRequest.self, from: Data(json.utf8))
+        let encoded = try JSONEncoder().encode(value)
+        let again = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+
+        // Key-for-key, not "the fields I remembered to check". The wire object above carries
+        // every property the spec declares, so a dropped field and an invented one both fail
+        // here.
+        XCTAssertEqual(Set(again.keys), Set(wire.keys))
+        XCTAssertEqual(
+            NSDictionary(dictionary: again), NSDictionary(dictionary: wire))
+
+        // And encoding is a fixed point — a second pass changes nothing.
+        let twice = try JSONEncoder().encode(
+            try JSONDecoder().decode(UnlockRequest.self, from: encoded))
+        let third = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: twice) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: third), NSDictionary(dictionary: again))
+    }
+
+    func testUnlockResponseRoundTripsWithoutLosingAField() throws {
+        let json = "{\"account_status\": \"Active\", \"password_reset_sent\": true, \"report\": {\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}}"
+        let wire = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+
+        let value = try JSONDecoder().decode(UnlockResponse.self, from: Data(json.utf8))
+        let encoded = try JSONEncoder().encode(value)
+        let again = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+
+        // Key-for-key, not "the fields I remembered to check". The wire object above carries
+        // every property the spec declares, so a dropped field and an invented one both fail
+        // here.
+        XCTAssertEqual(Set(again.keys), Set(wire.keys))
+        XCTAssertEqual(
+            NSDictionary(dictionary: again), NSDictionary(dictionary: wire))
+
+        // And encoding is a fixed point — a second pass changes nothing.
+        let twice = try JSONEncoder().encode(
+            try JSONDecoder().decode(UnlockResponse.self, from: encoded))
+        let third = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: twice) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: third), NSDictionary(dictionary: again))
+    }
+
     func testUpdateDirectoryConfigRoundTripsWithoutLosingAField() throws {
         let json = "{\"base_dn\": \"example\", \"bind_dn\": \"example\", \"bind_secret\": \"example\", \"enabled\": true, \"group_base_dn\": \"example\", \"group_filter\": \"example\", \"group_mappings\": [{\"directory_group_dn\": \"example\", \"group_id\": \"11111111-1111-4111-8111-111111111111\"}], \"group_member_attribute\": \"example\", \"group_nesting_depth\": 1, \"jit_provisioning\": true, \"kind\": \"open_ldap\", \"start_tls\": true, \"sync_interval_secs\": 1, \"trust_anchors_pem\": [\"example\"], \"url\": \"example\", \"user_attribute_map\": {\"display_name\": \"example\", \"email\": \"example\", \"external_id\": \"example\", \"username\": \"example\"}, \"user_filter\": \"example\"}"
         let wire = try XCTUnwrap(
@@ -6502,7 +6682,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testUpdateUserRequestRoundTripsWithoutLosingAField() throws {
-        let json = "{\"email\": \"example\", \"metadata\": {}, \"status\": \"Active\", \"username\": \"example\"}"
+        let json = "{\"current_password\": \"example\", \"email\": \"example\", \"metadata\": {}, \"status\": \"Active\", \"username\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -6605,6 +6785,32 @@ final class ManagementGeneratedTests: XCTestCase {
             NSDictionary(dictionary: third), NSDictionary(dictionary: again))
     }
 
+    func testUserRoleAssignmentRoundTripsWithoutLosingAField() throws {
+        let json = "{\"group_id\": \"11111111-1111-4111-8111-111111111111\", \"group_name\": \"example\", \"inherit\": true, \"resource_id\": \"11111111-1111-4111-8111-111111111111\", \"role\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_global\": true, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}, \"source\": \"direct\", \"tenant_scope\": [\"11111111-1111-4111-8111-111111111111\"]}"
+        let wire = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+
+        let value = try JSONDecoder().decode(UserRoleAssignment.self, from: Data(json.utf8))
+        let encoded = try JSONEncoder().encode(value)
+        let again = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+
+        // Key-for-key, not "the fields I remembered to check". The wire object above carries
+        // every property the spec declares, so a dropped field and an invented one both fail
+        // here.
+        XCTAssertEqual(Set(again.keys), Set(wire.keys))
+        XCTAssertEqual(
+            NSDictionary(dictionary: again), NSDictionary(dictionary: wire))
+
+        // And encoding is a fixed point — a second pass changes nothing.
+        let twice = try JSONEncoder().encode(
+            try JSONDecoder().decode(UserRoleAssignment.self, from: encoded))
+        let third = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: twice) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: third), NSDictionary(dictionary: again))
+    }
+
     func testWebauthnAttestationPolicyRoundTripsWithoutLosingAField() throws {
         let json = "{\"allowed_aaguids\": [\"11111111-1111-4111-8111-111111111111\"], \"block_revoked_status\": true, \"blocked_aaguids\": [\"11111111-1111-4111-8111-111111111111\"], \"min_certification\": \"L1\", \"mode\": \"none\", \"require_fido_certified\": true, \"unknown_aaguid\": \"allow\"}"
         let wire = try XCTUnwrap(
@@ -6681,6 +6887,41 @@ final class ManagementGeneratedTests: XCTestCase {
             JSONSerialization.jsonObject(with: twice) as? [String: Any])
         XCTAssertEqual(
             NSDictionary(dictionary: third), NSDictionary(dictionary: again))
+    }
+
+    func testAccountLockReportMemberwiseInitializerAssignsEveryProperty() throws {
+        let json = "{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}"
+        let decoded = try JSONDecoder().decode(AccountLockReport.self, from: Data(json.utf8))
+
+        // Every property handed straight back through the memberwise initializer. Two
+        // same-typed properties assigned to each other's stored property is a defect a
+        // decode-only test cannot see -- the JSON round trip above would pass, because it never
+        // constructs one by hand.
+        let rebuilt = AccountLockReport(
+            changeID: decoded.changeID,
+            changedAt: decoded.changedAt,
+            currentEmail: decoded.currentEmail,
+            id: decoded.id,
+            lockIncomplete: decoded.lockIncomplete,
+            newEmail: decoded.newEmail,
+            oldEmail: decoded.oldEmail,
+            outcome: decoded.outcome,
+            previousAddressRestored: decoded.previousAddressRestored,
+            reportedAt: decoded.reportedAt,
+            resolutionNote: decoded.resolutionNote,
+            resolvedAt: decoded.resolvedAt,
+            resolvedBy: decoded.resolvedBy,
+            status: decoded.status,
+            tenantID: decoded.tenantID,
+            userID: decoded.userID)
+
+        let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(decoded)) as? [String: Any])
+        let fromRebuilt = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(rebuilt)) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: fromRebuilt),
+            NSDictionary(dictionary: fromDecoded))
     }
 
     func testAcsEndpointMemberwiseInitializerAssignsEveryProperty() throws {
@@ -7160,6 +7401,26 @@ final class ManagementGeneratedTests: XCTestCase {
             tokenEndpoint: decoded.tokenEndpoint,
             tokenExchange: decoded.tokenExchange,
             userinfoEndpoint: decoded.userinfoEndpoint)
+
+        let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(decoded)) as? [String: Any])
+        let fromRebuilt = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(rebuilt)) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: fromRebuilt),
+            NSDictionary(dictionary: fromDecoded))
+    }
+
+    func testCreateFederationLinkInvitationRequestMemberwiseInitializerAssignsEveryProperty() throws {
+        let json = "{\"federation_config_id\": \"11111111-1111-4111-8111-111111111111\"}"
+        let decoded = try JSONDecoder().decode(CreateFederationLinkInvitationRequest.self, from: Data(json.utf8))
+
+        // Every property handed straight back through the memberwise initializer. Two
+        // same-typed properties assigned to each other's stored property is a defect a
+        // decode-only test cannot see -- the JSON round trip above would pass, because it never
+        // constructs one by hand.
+        let rebuilt = CreateFederationLinkInvitationRequest(
+            federationConfigID: decoded.federationConfigID)
 
         let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
             with: try JSONEncoder().encode(decoded)) as? [String: Any])
@@ -7916,6 +8177,30 @@ final class ManagementGeneratedTests: XCTestCase {
             tokenExchange: decoded.tokenExchange,
             updatedAt: decoded.updatedAt,
             userinfoEndpoint: decoded.userinfoEndpoint)
+
+        let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(decoded)) as? [String: Any])
+        let fromRebuilt = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(rebuilt)) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: fromRebuilt),
+            NSDictionary(dictionary: fromDecoded))
+    }
+
+    func testFederationLinkInvitationResponseMemberwiseInitializerAssignsEveryProperty() throws {
+        let json = "{\"expires_at\": \"2026-08-26T00:00:00Z\", \"federation_config_id\": \"11111111-1111-4111-8111-111111111111\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"mail_sent\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}"
+        let decoded = try JSONDecoder().decode(FederationLinkInvitationResponse.self, from: Data(json.utf8))
+
+        // Every property handed straight back through the memberwise initializer. Two
+        // same-typed properties assigned to each other's stored property is a defect a
+        // decode-only test cannot see -- the JSON round trip above would pass, because it never
+        // constructs one by hand.
+        let rebuilt = FederationLinkInvitationResponse(
+            expiresAt: decoded.expiresAt,
+            federationConfigID: decoded.federationConfigID,
+            id: decoded.id,
+            mailSent: decoded.mailSent,
+            userID: decoded.userID)
 
         let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
             with: try JSONEncoder().encode(decoded)) as? [String: Any])
@@ -8718,7 +9003,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testOidcAuthorizeRequestMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"config_id\": \"11111111-1111-4111-8111-111111111111\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}"
+        let json = "{\"config_id\": \"11111111-1111-4111-8111-111111111111\", \"current_password\": \"example\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}"
         let decoded = try JSONDecoder().decode(OidcAuthorizeRequest.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -8727,6 +9012,7 @@ final class ManagementGeneratedTests: XCTestCase {
         // constructs one by hand.
         let rebuilt = OidcAuthorizeRequest(
             configID: decoded.configID,
+            currentPassword: decoded.currentPassword,
             nonce: decoded.nonce,
             redirectURI: decoded.redirectURI,
             state: decoded.state)
@@ -8741,7 +9027,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testOidcAuthorizeResponseMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"url\": \"example\"}"
+        let json = "{\"state\": \"example\", \"url\": \"example\"}"
         let decoded = try JSONDecoder().decode(OidcAuthorizeResponse.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -8749,6 +9035,7 @@ final class ManagementGeneratedTests: XCTestCase {
         // decode-only test cannot see -- the JSON round trip above would pass, because it never
         // constructs one by hand.
         let rebuilt = OidcAuthorizeResponse(
+            state: decoded.state,
             url: decoded.url)
 
         let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
@@ -8785,7 +9072,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testOidcCallbackResponseMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"federation_link_id\": \"11111111-1111-4111-8111-111111111111\", \"newly_provisioned\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}"
+        let json = "{\"external_account\": \"example\", \"federation_link_id\": \"11111111-1111-4111-8111-111111111111\", \"newly_provisioned\": true, \"user_id\": \"11111111-1111-4111-8111-111111111111\"}"
         let decoded = try JSONDecoder().decode(OidcCallbackResponse.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -8793,6 +9080,7 @@ final class ManagementGeneratedTests: XCTestCase {
         // decode-only test cannot see -- the JSON round trip above would pass, because it never
         // constructs one by hand.
         let rebuilt = OidcCallbackResponse(
+            externalAccount: decoded.externalAccount,
             federationLinkID: decoded.federationLinkID,
             newlyProvisioned: decoded.newlyProvisioned,
             userID: decoded.userID)
@@ -10438,6 +10726,49 @@ final class ManagementGeneratedTests: XCTestCase {
             NSDictionary(dictionary: fromDecoded))
     }
 
+    func testUnlockRequestMemberwiseInitializerAssignsEveryProperty() throws {
+        let json = "{\"outcome\": \"restore_previous\", \"resolution_note\": \"example\"}"
+        let decoded = try JSONDecoder().decode(UnlockRequest.self, from: Data(json.utf8))
+
+        // Every property handed straight back through the memberwise initializer. Two
+        // same-typed properties assigned to each other's stored property is a defect a
+        // decode-only test cannot see -- the JSON round trip above would pass, because it never
+        // constructs one by hand.
+        let rebuilt = UnlockRequest(
+            outcome: decoded.outcome,
+            resolutionNote: decoded.resolutionNote)
+
+        let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(decoded)) as? [String: Any])
+        let fromRebuilt = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(rebuilt)) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: fromRebuilt),
+            NSDictionary(dictionary: fromDecoded))
+    }
+
+    func testUnlockResponseMemberwiseInitializerAssignsEveryProperty() throws {
+        let json = "{\"account_status\": \"Active\", \"password_reset_sent\": true, \"report\": {\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}}"
+        let decoded = try JSONDecoder().decode(UnlockResponse.self, from: Data(json.utf8))
+
+        // Every property handed straight back through the memberwise initializer. Two
+        // same-typed properties assigned to each other's stored property is a defect a
+        // decode-only test cannot see -- the JSON round trip above would pass, because it never
+        // constructs one by hand.
+        let rebuilt = UnlockResponse(
+            accountStatus: decoded.accountStatus,
+            passwordResetSent: decoded.passwordResetSent,
+            report: decoded.report)
+
+        let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(decoded)) as? [String: Any])
+        let fromRebuilt = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(rebuilt)) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: fromRebuilt),
+            NSDictionary(dictionary: fromDecoded))
+    }
+
     func testUpdateDirectoryConfigMemberwiseInitializerAssignsEveryProperty() throws {
         let json = "{\"base_dn\": \"example\", \"bind_dn\": \"example\", \"bind_secret\": \"example\", \"enabled\": true, \"group_base_dn\": \"example\", \"group_filter\": \"example\", \"group_mappings\": [{\"directory_group_dn\": \"example\", \"group_id\": \"11111111-1111-4111-8111-111111111111\"}], \"group_member_attribute\": \"example\", \"group_nesting_depth\": 1, \"jit_provisioning\": true, \"kind\": \"open_ldap\", \"start_tls\": true, \"sync_interval_secs\": 1, \"trust_anchors_pem\": [\"example\"], \"url\": \"example\", \"user_attribute_map\": {\"display_name\": \"example\", \"email\": \"example\", \"external_id\": \"example\", \"username\": \"example\"}, \"user_filter\": \"example\"}"
         let decoded = try JSONDecoder().decode(UpdateDirectoryConfig.self, from: Data(json.utf8))
@@ -10790,7 +11121,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testUpdateUserRequestMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"email\": \"example\", \"metadata\": {}, \"status\": \"Active\", \"username\": \"example\"}"
+        let json = "{\"current_password\": \"example\", \"email\": \"example\", \"metadata\": {}, \"status\": \"Active\", \"username\": \"example\"}"
         let decoded = try JSONDecoder().decode(UpdateUserRequest.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -10798,6 +11129,7 @@ final class ManagementGeneratedTests: XCTestCase {
         // decode-only test cannot see -- the JSON round trip above would pass, because it never
         // constructs one by hand.
         let rebuilt = UpdateUserRequest(
+            currentPassword: decoded.currentPassword,
             email: decoded.email,
             metadata: decoded.metadata,
             status: decoded.status,
@@ -10891,6 +11223,32 @@ final class ManagementGeneratedTests: XCTestCase {
             NSDictionary(dictionary: fromDecoded))
     }
 
+    func testUserRoleAssignmentMemberwiseInitializerAssignsEveryProperty() throws {
+        let json = "{\"group_id\": \"11111111-1111-4111-8111-111111111111\", \"group_name\": \"example\", \"inherit\": true, \"resource_id\": \"11111111-1111-4111-8111-111111111111\", \"role\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"description\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"is_global\": true, \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\"}, \"source\": \"direct\", \"tenant_scope\": [\"11111111-1111-4111-8111-111111111111\"]}"
+        let decoded = try JSONDecoder().decode(UserRoleAssignment.self, from: Data(json.utf8))
+
+        // Every property handed straight back through the memberwise initializer. Two
+        // same-typed properties assigned to each other's stored property is a defect a
+        // decode-only test cannot see -- the JSON round trip above would pass, because it never
+        // constructs one by hand.
+        let rebuilt = UserRoleAssignment(
+            inherit: decoded.inherit,
+            resourceID: decoded.resourceID,
+            role: decoded.role,
+            tenantScope: decoded.tenantScope,
+            groupID: decoded.groupID,
+            groupName: decoded.groupName,
+            source: decoded.source)
+
+        let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(decoded)) as? [String: Any])
+        let fromRebuilt = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(rebuilt)) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: fromRebuilt),
+            NSDictionary(dictionary: fromDecoded))
+    }
+
     func testWebauthnAttestationPolicyMemberwiseInitializerAssignsEveryProperty() throws {
         let json = "{\"allowed_aaguids\": [\"11111111-1111-4111-8111-111111111111\"], \"block_revoked_status\": true, \"blocked_aaguids\": [\"11111111-1111-4111-8111-111111111111\"], \"min_certification\": \"L1\", \"mode\": \"none\", \"require_fido_certified\": true, \"unknown_aaguid\": \"allow\"}"
         let decoded = try JSONDecoder().decode(WebauthnAttestationPolicy.self, from: Data(json.utf8))
@@ -10962,6 +11320,44 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertEqual(
             NSDictionary(dictionary: fromRebuilt),
             NSDictionary(dictionary: fromDecoded))
+    }
+
+    func testAccountLockReportStatusMapsEveryValueBothWays() throws {
+        XCTAssertEqual(AccountLockReportStatus.allCases.count, 3)
+        XCTAssertEqual(AccountLockReportStatus.open.rawValue, "open")
+        XCTAssertEqual(AccountLockReportStatus(rawValue: "open"), AccountLockReportStatus.open)
+        XCTAssertEqual(AccountLockReportStatus.resolved.rawValue, "resolved")
+        XCTAssertEqual(AccountLockReportStatus(rawValue: "resolved"), AccountLockReportStatus.resolved)
+
+        // The raw-value initializer stays STRICT: an unrecognised value is nil, never whichever
+        // case happens to be first. Code that parses a raw string keeps its check.
+        XCTAssertNil(AccountLockReportStatus(rawValue: "__not_a_account_lock_report_status__"))
+
+        // DECODING is the lenient direction, and only it (§27.11 rule 1). Throwing here would
+        // fail the whole response the value arrived in, so one field of one record would take
+        // down the page it was on. `.unknown` is a case of its own and is never one of the
+        // known ones.
+        let stranger = try JSONDecoder().decode(
+            [AccountLockReportStatus].self,
+            from: Data("[\"__not_a_account_lock_report_status__\"]".utf8))
+        XCTAssertEqual(stranger, [AccountLockReportStatus.unknown])
+        XCTAssertNotEqual(AccountLockReportStatus.unknown, AccountLockReportStatus.open)
+        XCTAssertNotEqual(AccountLockReportStatus.unknown, AccountLockReportStatus.resolved)
+        XCTAssertEqual(AccountLockReportStatus.unknown.rawValue, "")
+
+        // ENCODING is the strict direction (contract 1.60 A4, §34.2 P12.2): `.unknown` is never
+        // written -- not as `""`, and not left to the server to refuse. It is refused before a
+        // byte is produced, as the validation failure.
+        XCTAssertThrowsError(try JSONEncoder().encode([AccountLockReportStatus.unknown])) { error in
+            guard case AxiamError.network(let refusal) = error else {
+                return XCTFail("a local refusal is the validation failure")
+            }
+            XCTAssertTrue(refusal.isValidation)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let encoded = try encoder.encode([AccountLockReportStatus.open])
+        XCTAssertEqual(String(decoding: encoded, as: UTF8.self), "[\"open\"]")
     }
 
     func testActorTypeMapsEveryValueBothWays() throws {
@@ -12684,6 +13080,44 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertEqual(String(decoding: encoded, as: UTF8.self), "[\"allow\"]")
     }
 
+    func testUnlockOutcomeMapsEveryValueBothWays() throws {
+        XCTAssertEqual(UnlockOutcome.allCases.count, 3)
+        XCTAssertEqual(UnlockOutcome.restorePrevious.rawValue, "restore_previous")
+        XCTAssertEqual(UnlockOutcome(rawValue: "restore_previous"), UnlockOutcome.restorePrevious)
+        XCTAssertEqual(UnlockOutcome.rejectReport.rawValue, "reject_report")
+        XCTAssertEqual(UnlockOutcome(rawValue: "reject_report"), UnlockOutcome.rejectReport)
+
+        // The raw-value initializer stays STRICT: an unrecognised value is nil, never whichever
+        // case happens to be first. Code that parses a raw string keeps its check.
+        XCTAssertNil(UnlockOutcome(rawValue: "__not_a_unlock_outcome__"))
+
+        // DECODING is the lenient direction, and only it (§27.11 rule 1). Throwing here would
+        // fail the whole response the value arrived in, so one field of one record would take
+        // down the page it was on. `.unknown` is a case of its own and is never one of the
+        // known ones.
+        let stranger = try JSONDecoder().decode(
+            [UnlockOutcome].self,
+            from: Data("[\"__not_a_unlock_outcome__\"]".utf8))
+        XCTAssertEqual(stranger, [UnlockOutcome.unknown])
+        XCTAssertNotEqual(UnlockOutcome.unknown, UnlockOutcome.restorePrevious)
+        XCTAssertNotEqual(UnlockOutcome.unknown, UnlockOutcome.rejectReport)
+        XCTAssertEqual(UnlockOutcome.unknown.rawValue, "")
+
+        // ENCODING is the strict direction (contract 1.60 A4, §34.2 P12.2): `.unknown` is never
+        // written -- not as `""`, and not left to the server to refuse. It is refused before a
+        // byte is produced, as the validation failure.
+        XCTAssertThrowsError(try JSONEncoder().encode([UnlockOutcome.unknown])) { error in
+            guard case AxiamError.network(let refusal) = error else {
+                return XCTFail("a local refusal is the validation failure")
+            }
+            XCTAssertTrue(refusal.isValidation)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let encoded = try encoder.encode([UnlockOutcome.restorePrevious])
+        XCTAssertEqual(String(decoding: encoded, as: UTF8.self), "[\"restore_previous\"]")
+    }
+
     func testUserNameSourceMapsEveryValueBothWays() throws {
         XCTAssertEqual(UserNameSource.allCases.count, 3)
         XCTAssertEqual(UserNameSource.username.rawValue, "username")
@@ -12720,6 +13154,44 @@ final class ManagementGeneratedTests: XCTestCase {
         encoder.outputFormatting = [.withoutEscapingSlashes]
         let encoded = try encoder.encode([UserNameSource.username])
         XCTAssertEqual(String(decoding: encoded, as: UTF8.self), "[\"username\"]")
+    }
+
+    func testUserRoleSourceMapsEveryValueBothWays() throws {
+        XCTAssertEqual(UserRoleSource.allCases.count, 3)
+        XCTAssertEqual(UserRoleSource.direct.rawValue, "direct")
+        XCTAssertEqual(UserRoleSource(rawValue: "direct"), UserRoleSource.direct)
+        XCTAssertEqual(UserRoleSource.group.rawValue, "group")
+        XCTAssertEqual(UserRoleSource(rawValue: "group"), UserRoleSource.group)
+
+        // The raw-value initializer stays STRICT: an unrecognised value is nil, never whichever
+        // case happens to be first. Code that parses a raw string keeps its check.
+        XCTAssertNil(UserRoleSource(rawValue: "__not_a_user_role_source__"))
+
+        // DECODING is the lenient direction, and only it (§27.11 rule 1). Throwing here would
+        // fail the whole response the value arrived in, so one field of one record would take
+        // down the page it was on. `.unknown` is a case of its own and is never one of the
+        // known ones.
+        let stranger = try JSONDecoder().decode(
+            [UserRoleSource].self,
+            from: Data("[\"__not_a_user_role_source__\"]".utf8))
+        XCTAssertEqual(stranger, [UserRoleSource.unknown])
+        XCTAssertNotEqual(UserRoleSource.unknown, UserRoleSource.direct)
+        XCTAssertNotEqual(UserRoleSource.unknown, UserRoleSource.group)
+        XCTAssertEqual(UserRoleSource.unknown.rawValue, "")
+
+        // ENCODING is the strict direction (contract 1.60 A4, §34.2 P12.2): `.unknown` is never
+        // written -- not as `""`, and not left to the server to refuse. It is refused before a
+        // byte is produced, as the validation failure.
+        XCTAssertThrowsError(try JSONEncoder().encode([UserRoleSource.unknown])) { error in
+            guard case AxiamError.network(let refusal) = error else {
+                return XCTFail("a local refusal is the validation failure")
+            }
+            XCTAssertTrue(refusal.isValidation)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let encoded = try encoder.encode([UserRoleSource.direct])
+        XCTAssertEqual(String(decoding: encoded, as: UTF8.self), "[\"direct\"]")
     }
 
     func testUserStatusMapsEveryValueBothWays() throws {
@@ -12772,8 +13244,8 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertEqual(String(decoding: encoded, as: UTF8.self), "[\"Active\"]")
     }
 
-    // §27.9: this file covers 202 operations, 165 models (165 of them also through their
-    // memberwise initializer) and 44 enums.
+    // §27.9: this file covers 206 operations, 171 models (171 of them also through their
+    // memberwise initializer) and 47 enums.
     //
     // The counts above are literals THIS generator wrote, so comparing them to each other would
     // be a tautology a bad regeneration still satisfies. They are compared against the vendored
@@ -12794,7 +13266,7 @@ final class ManagementGeneratedTests: XCTestCase {
         let declared = namespaces.values.reduce(into: 0) { total, namespace in
             total += (namespace["operations"] as? [String: Any])?.count ?? 0
         }
-        XCTAssertEqual(declared, 202,
+        XCTAssertEqual(declared, 206,
                        "the registry declares a different number of operations than this file covers — regenerate with Scripts/gen_management.py")
         XCTAssertEqual(namespaces.count, 29)
     }

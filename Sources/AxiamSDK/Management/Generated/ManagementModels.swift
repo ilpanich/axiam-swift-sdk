@@ -13,6 +13,54 @@ import Foundation
 // `Sensitive<T>` this SDK deliberately does not make `Codable` — so those six fields unwrap
 // explicitly, at exactly the point the contract puts the secret on the wire, and nowhere else.
 
+/// Whether a report still waits for a reviewer.
+///
+/// An **open** enum. A value this SDK's copy of the spec does not list decodes to `.unknown`
+/// rather than failing the response it arrived in (CONTRACT.md §27.11 rule 1). Throwing there
+/// fails the WHOLE response, so one field of one record would take down the page it was on,
+/// including the records the caller did ask for.
+///
+/// It is never read as one of the KNOWN cases: reading a new value as whichever case happens to
+/// be first turns a new server state into a wrong one, and on this surface these values gate
+/// access. `.unknown`'s own raw value is the empty string, which no server value is, so
+/// `.unknown` is never written: `encode(to:)` refuses it locally, before any request, as a
+/// validation failure (CONTRACT.md §34.2 P12.2, contract 1.60 A4) — never as `""`, never left
+/// to the server to refuse. A `switch` over these cases needs an `.unknown` arm.
+public enum AccountLockReportStatus: String, Codable, Sendable, CaseIterable {
+    case open = "open"
+    case resolved = "resolved"
+    /// A value this SDK's copy of the spec does not list; see the type's summary.
+    case unknown = ""
+
+    /// Decodes an unrecognised value to `.unknown` instead of throwing.
+    ///
+    /// The synthesised `RawRepresentable` initializer stays strict — `init(rawValue:)` is still
+    /// `nil` for a value that is not a case — so code that deliberately parses a raw string
+    /// keeps its check. Only DECODING, where the alternative is failing a whole response, is
+    /// lenient.
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = AccountLockReportStatus(rawValue: raw) ?? .unknown
+    }
+
+    /// Refuses `.unknown`: a value this SDK could not name is never sent.
+    ///
+    /// Decoding is lenient so one unrecognised value does not fail a whole response; writing is
+    /// not, because the only spelling `.unknown` has is the empty string. A read-modify-write
+    /// of a record that carries one raises before any request (CONTRACT.md §34.2 P12.2,
+    /// contract 1.60 A4).
+    public func encode(to encoder: any Encoder) throws {
+        guard self != .unknown else {
+            throw AxiamError.network(NetworkError(
+                "AccountLockReportStatus: a value this SDK does not know is never sent "
+                    + "(CONTRACT.md §34.2 P12.2)",
+                statusCode: 400, isValidation: true))
+        }
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 /// The `ActorType` enumeration, as the server spells it.
 ///
 /// An **open** enum. A value this SDK's copy of the spec does not list decodes to `.unknown`
@@ -2173,6 +2221,55 @@ public enum UnknownAaguidAction: String, Codable, Sendable, CaseIterable {
     }
 }
 
+/// Where the unlock's password-reset mail goes: the reviewer's decision (O-7b, maintainer
+/// decision D-b), recorded on the report.
+///
+/// An **open** enum. A value this SDK's copy of the spec does not list decodes to `.unknown`
+/// rather than failing the response it arrived in (CONTRACT.md §27.11 rule 1). Throwing there
+/// fails the WHOLE response, so one field of one record would take down the page it was on,
+/// including the records the caller did ask for.
+///
+/// It is never read as one of the KNOWN cases: reading a new value as whichever case happens to
+/// be first turns a new server state into a wrong one, and on this surface these values gate
+/// access. `.unknown`'s own raw value is the empty string, which no server value is, so
+/// `.unknown` is never written: `encode(to:)` refuses it locally, before any request, as a
+/// validation failure (CONTRACT.md §34.2 P12.2, contract 1.60 A4) — never as `""`, never left
+/// to the server to refuse. A `switch` over these cases needs an `.unknown` arm.
+public enum UnlockOutcome: String, Codable, Sendable, CaseIterable {
+    case restorePrevious = "restore_previous"
+    case rejectReport = "reject_report"
+    /// A value this SDK's copy of the spec does not list; see the type's summary.
+    case unknown = ""
+
+    /// Decodes an unrecognised value to `.unknown` instead of throwing.
+    ///
+    /// The synthesised `RawRepresentable` initializer stays strict — `init(rawValue:)` is still
+    /// `nil` for a value that is not a case — so code that deliberately parses a raw string
+    /// keeps its check. Only DECODING, where the alternative is failing a whole response, is
+    /// lenient.
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = UnlockOutcome(rawValue: raw) ?? .unknown
+    }
+
+    /// Refuses `.unknown`: a value this SDK could not name is never sent.
+    ///
+    /// Decoding is lenient so one unrecognised value does not fail a whole response; writing is
+    /// not, because the only spelling `.unknown` has is the empty string. A read-modify-write
+    /// of a record that carries one raises before any request (CONTRACT.md §34.2 P12.2,
+    /// contract 1.60 A4).
+    public func encode(to encoder: any Encoder) throws {
+        guard self != .unknown else {
+            throw AxiamError.network(NetworkError(
+                "UnlockOutcome: a value this SDK does not know is never sent "
+                    + "(CONTRACT.md §34.2 P12.2)",
+                statusCode: 400, isValidation: true))
+        }
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 /// Which AXIAM attribute becomes the downstream `userName`. The mapping is a fixed attribute
 /// set, not a mapping language (D-57).
 ///
@@ -2214,6 +2311,54 @@ public enum UserNameSource: String, Codable, Sendable, CaseIterable {
         guard self != .unknown else {
             throw AxiamError.network(NetworkError(
                 "UserNameSource: a value this SDK does not know is never sent "
+                    + "(CONTRACT.md §34.2 P12.2)",
+                statusCode: 400, isValidation: true))
+        }
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// Where a user's role assignment comes from.
+///
+/// An **open** enum. A value this SDK's copy of the spec does not list decodes to `.unknown`
+/// rather than failing the response it arrived in (CONTRACT.md §27.11 rule 1). Throwing there
+/// fails the WHOLE response, so one field of one record would take down the page it was on,
+/// including the records the caller did ask for.
+///
+/// It is never read as one of the KNOWN cases: reading a new value as whichever case happens to
+/// be first turns a new server state into a wrong one, and on this surface these values gate
+/// access. `.unknown`'s own raw value is the empty string, which no server value is, so
+/// `.unknown` is never written: `encode(to:)` refuses it locally, before any request, as a
+/// validation failure (CONTRACT.md §34.2 P12.2, contract 1.60 A4) — never as `""`, never left
+/// to the server to refuse. A `switch` over these cases needs an `.unknown` arm.
+public enum UserRoleSource: String, Codable, Sendable, CaseIterable {
+    case direct = "direct"
+    case group = "group"
+    /// A value this SDK's copy of the spec does not list; see the type's summary.
+    case unknown = ""
+
+    /// Decodes an unrecognised value to `.unknown` instead of throwing.
+    ///
+    /// The synthesised `RawRepresentable` initializer stays strict — `init(rawValue:)` is still
+    /// `nil` for a value that is not a case — so code that deliberately parses a raw string
+    /// keeps its check. Only DECODING, where the alternative is failing a whole response, is
+    /// lenient.
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = UserRoleSource(rawValue: raw) ?? .unknown
+    }
+
+    /// Refuses `.unknown`: a value this SDK could not name is never sent.
+    ///
+    /// Decoding is lenient so one unrecognised value does not fail a whole response; writing is
+    /// not, because the only spelling `.unknown` has is the empty string. A read-modify-write
+    /// of a record that carries one raises before any request (CONTRACT.md §34.2 P12.2,
+    /// contract 1.60 A4).
+    public func encode(to encoder: any Encoder) throws {
+        guard self != .unknown else {
+            throw AxiamError.network(NetworkError(
+                "UserRoleSource: a value this SDK does not know is never sent "
                     + "(CONTRACT.md §34.2 P12.2)",
                 statusCode: 400, isValidation: true))
         }
@@ -2315,6 +2460,160 @@ public enum SubjectAltName: Codable, Sendable, Equatable {
         case let .ip(value):
             try container.encode(value, forKey: .ip)
         }
+    }
+}
+
+/// A report filed by the owner of an old address through an email-change notice: "this change
+/// was not me, lock the account".
+public struct AccountLockReport: Codable, Sendable {
+    /// The email change the report is about.
+    public let changeID: String
+
+    /// When the email change was made.
+    public let changedAt: String
+
+    /// The account's address once the lock was done: `old_email` when it was restored, the
+    /// address the account had otherwise.
+    public let currentEmail: String?
+
+    /// The report id.
+    public let id: String
+
+    /// `true` until every step of the lock finished: the password scramble, the removal of
+    /// every TOTP secret and WebAuthn credential, and the revocation of every session and
+    /// refresh token (O-7b, L2). The redemption files the report with it set; the handler
+    /// clears it only once all of those succeeded, so a crash or a failure part-way leaves it
+    /// set, and the unlock completes the wipe before anything else.
+    public let lockIncomplete: Bool
+
+    /// The address the change wrote.
+    public let newEmail: String
+
+    /// The address before the change; the account was put back on it.
+    public let oldEmail: String
+
+    /// The server's `outcome` field.
+    public let outcome: UnlockOutcome?
+
+    /// Whether the lock put the account back on `old_email` (O-7b, H2b). `false` when that
+    /// address belonged to another account of the tenant: the account then kept
+    /// `current_email`, which the lock marked unverified.
+    public let previousAddressRestored: Bool
+
+    /// When the report was filed (the link was used).
+    public let reportedAt: String
+
+    /// The reviewer's note.
+    public let resolutionNote: String?
+
+    /// When a reviewer resolved it.
+    public let resolvedAt: String?
+
+    /// The reviewer who resolved it.
+    public let resolvedBy: String?
+
+    /// `open` until a reviewer resolves it.
+    public let status: AccountLockReportStatus
+
+    /// The tenant of the account.
+    public let tenantID: String
+
+    /// The locked account.
+    public let userID: String
+
+    public init(
+        changeID: String,
+        changedAt: String,
+        currentEmail: String? = nil,
+        id: String,
+        lockIncomplete: Bool,
+        newEmail: String,
+        oldEmail: String,
+        outcome: UnlockOutcome? = nil,
+        previousAddressRestored: Bool,
+        reportedAt: String,
+        resolutionNote: String? = nil,
+        resolvedAt: String? = nil,
+        resolvedBy: String? = nil,
+        status: AccountLockReportStatus,
+        tenantID: String,
+        userID: String
+    ) {
+        self.changeID = changeID
+        self.changedAt = changedAt
+        self.currentEmail = currentEmail
+        self.id = id
+        self.lockIncomplete = lockIncomplete
+        self.newEmail = newEmail
+        self.oldEmail = oldEmail
+        self.outcome = outcome
+        self.previousAddressRestored = previousAddressRestored
+        self.reportedAt = reportedAt
+        self.resolutionNote = resolutionNote
+        self.resolvedAt = resolvedAt
+        self.resolvedBy = resolvedBy
+        self.status = status
+        self.tenantID = tenantID
+        self.userID = userID
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case changeID = "change_id"
+        case changedAt = "changed_at"
+        case currentEmail = "current_email"
+        case id = "id"
+        case lockIncomplete = "lock_incomplete"
+        case newEmail = "new_email"
+        case oldEmail = "old_email"
+        case outcome = "outcome"
+        case previousAddressRestored = "previous_address_restored"
+        case reportedAt = "reported_at"
+        case resolutionNote = "resolution_note"
+        case resolvedAt = "resolved_at"
+        case resolvedBy = "resolved_by"
+        case status = "status"
+        case tenantID = "tenant_id"
+        case userID = "user_id"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.changeID = try container.decode(String.self, forKey: .changeID)
+        self.changedAt = try container.decode(String.self, forKey: .changedAt)
+        self.currentEmail = try container.decodeIfPresent(String.self, forKey: .currentEmail)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.lockIncomplete = try container.decode(Bool.self, forKey: .lockIncomplete)
+        self.newEmail = try container.decode(String.self, forKey: .newEmail)
+        self.oldEmail = try container.decode(String.self, forKey: .oldEmail)
+        self.outcome = try container.decodeIfPresent(UnlockOutcome.self, forKey: .outcome)
+        self.previousAddressRestored = try container.decode(Bool.self, forKey: .previousAddressRestored)
+        self.reportedAt = try container.decode(String.self, forKey: .reportedAt)
+        self.resolutionNote = try container.decodeIfPresent(String.self, forKey: .resolutionNote)
+        self.resolvedAt = try container.decodeIfPresent(String.self, forKey: .resolvedAt)
+        self.resolvedBy = try container.decodeIfPresent(String.self, forKey: .resolvedBy)
+        self.status = try container.decode(AccountLockReportStatus.self, forKey: .status)
+        self.tenantID = try container.decode(String.self, forKey: .tenantID)
+        self.userID = try container.decode(String.self, forKey: .userID)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(changeID, forKey: .changeID)
+        try container.encode(changedAt, forKey: .changedAt)
+        try container.encodeIfPresent(currentEmail, forKey: .currentEmail)
+        try container.encode(id, forKey: .id)
+        try container.encode(lockIncomplete, forKey: .lockIncomplete)
+        try container.encode(newEmail, forKey: .newEmail)
+        try container.encode(oldEmail, forKey: .oldEmail)
+        try container.encodeIfPresent(outcome, forKey: .outcome)
+        try container.encode(previousAddressRestored, forKey: .previousAddressRestored)
+        try container.encode(reportedAt, forKey: .reportedAt)
+        try container.encodeIfPresent(resolutionNote, forKey: .resolutionNote)
+        try container.encodeIfPresent(resolvedAt, forKey: .resolvedAt)
+        try container.encodeIfPresent(resolvedBy, forKey: .resolvedBy)
+        try container.encode(status, forKey: .status)
+        try container.encode(tenantID, forKey: .tenantID)
+        try container.encode(userID, forKey: .userID)
     }
 }
 
@@ -3891,6 +4190,32 @@ public struct CreateFederationConfigRequest: Codable, Sendable {
         try container.encodeIfPresent(tokenEndpoint, forKey: .tokenEndpoint)
         try container.encodeIfPresent(tokenExchange, forKey: .tokenExchange)
         try container.encodeIfPresent(userinfoEndpoint, forKey: .userinfoEndpoint)
+    }
+}
+
+/// `POST /api/v1/users/{user_id}/federation-link-invitations`.
+public struct CreateFederationLinkInvitationRequest: Codable, Sendable {
+    /// The provider the user is invited to link.
+    public let federationConfigID: String
+
+    public init(
+        federationConfigID: String
+    ) {
+        self.federationConfigID = federationConfigID
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case federationConfigID = "federation_config_id"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.federationConfigID = try container.decode(String.self, forKey: .federationConfigID)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(federationConfigID, forKey: .federationConfigID)
     }
 }
 
@@ -6019,6 +6344,64 @@ public struct FederationConfigResponse: Codable, Sendable {
         try container.encode(tokenExchange, forKey: .tokenExchange)
         try container.encode(updatedAt, forKey: .updatedAt)
         try container.encodeIfPresent(userinfoEndpoint, forKey: .userinfoEndpoint)
+    }
+}
+
+/// An invitation that was mailed. The secret is never returned.
+public struct FederationLinkInvitationResponse: Codable, Sendable {
+    /// When the mailed link stops working.
+    public let expiresAt: String
+
+    /// The provider.
+    public let federationConfigID: String
+
+    /// Invitation id.
+    public let id: String
+
+    /// Whether the mail was enqueued.
+    public let mailSent: Bool
+
+    /// The invited user.
+    public let userID: String
+
+    public init(
+        expiresAt: String,
+        federationConfigID: String,
+        id: String,
+        mailSent: Bool,
+        userID: String
+    ) {
+        self.expiresAt = expiresAt
+        self.federationConfigID = federationConfigID
+        self.id = id
+        self.mailSent = mailSent
+        self.userID = userID
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case expiresAt = "expires_at"
+        case federationConfigID = "federation_config_id"
+        case id = "id"
+        case mailSent = "mail_sent"
+        case userID = "user_id"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.expiresAt = try container.decode(String.self, forKey: .expiresAt)
+        self.federationConfigID = try container.decode(String.self, forKey: .federationConfigID)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.mailSent = try container.decode(Bool.self, forKey: .mailSent)
+        self.userID = try container.decode(String.self, forKey: .userID)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(expiresAt, forKey: .expiresAt)
+        try container.encode(federationConfigID, forKey: .federationConfigID)
+        try container.encode(id, forKey: .id)
+        try container.encode(mailSent, forKey: .mailSent)
+        try container.encode(userID, forKey: .userID)
     }
 }
 
@@ -8361,22 +8744,33 @@ public struct OidcAuthorizeRequest: Codable, Sendable {
     /// ID of the federation config to use.
     public let configID: String
 
-    /// Nonce for replay protection (generated by the caller).
+    /// U-2b — the caller's current password (step-up). Required: linking a provider adds a way
+    /// to sign in to the caller's account.
+    public let currentPassword: Sensitive<String>?
+
+    /// Nonce for replay protection (generated by the caller). Ignored: the server generates and
+    /// keeps its own.
     public let nonce: String
 
-    /// Redirect URI the external IdP should return the user to.
+    /// Redirect URI the external IdP should return the user to: an origin this deployment's
+    /// console is served from (U-bundle review L4), as for `/users/me/federation-links/start`.
     public let redirectURI: String
 
-    /// CSRF state value (generated by the caller).
-    public let state: String
+    /// Accepted for compatibility and **ignored** (U-bundle review L4): the server generates
+    /// the `state`, writes it into the authorization URL and returns it in the response. A
+    /// caller-chosen value would let whoever chose it plant a link attempt another session
+    /// completes.
+    public let state: String?
 
     public init(
         configID: String,
+        currentPassword: Sensitive<String>? = nil,
         nonce: String,
         redirectURI: String,
-        state: String
+        state: String? = nil
     ) {
         self.configID = configID
+        self.currentPassword = currentPassword
         self.nonce = nonce
         self.redirectURI = redirectURI
         self.state = state
@@ -8384,6 +8778,7 @@ public struct OidcAuthorizeRequest: Codable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case configID = "config_id"
+        case currentPassword = "current_password"
         case nonce = "nonce"
         case redirectURI = "redirect_uri"
         case state = "state"
@@ -8392,42 +8787,57 @@ public struct OidcAuthorizeRequest: Codable, Sendable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.configID = try container.decode(String.self, forKey: .configID)
+        if let raw = try container.decodeIfPresent(String.self, forKey: .currentPassword) {
+            self.currentPassword = Sensitive(raw)
+        } else {
+            self.currentPassword = nil
+        }
         self.nonce = try container.decode(String.self, forKey: .nonce)
         self.redirectURI = try container.decode(String.self, forKey: .redirectURI)
-        self.state = try container.decode(String.self, forKey: .state)
+        self.state = try container.decodeIfPresent(String.self, forKey: .state)
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(configID, forKey: .configID)
+        try container.encodeIfPresent(currentPassword?.expose(), forKey: .currentPassword)
         try container.encode(nonce, forKey: .nonce)
         try container.encode(redirectURI, forKey: .redirectURI)
-        try container.encode(state, forKey: .state)
+        try container.encodeIfPresent(state, forKey: .state)
     }
 }
 
 /// The `OidcAuthorizeResponse` schema.
 public struct OidcAuthorizeResponse: Codable, Sendable {
+    /// The `state` the server generated and put in `url` (U-bundle review L4). The provider
+    /// returns it; pass it to `oidc/callback`.
+    public let state: String
+
     /// The full authorization URL to redirect the user to.
     public let url: String
 
     public init(
+        state: String,
         url: String
     ) {
+        self.state = state
         self.url = url
     }
 
     enum CodingKeys: String, CodingKey {
+        case state = "state"
         case url = "url"
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.state = try container.decode(String.self, forKey: .state)
         self.url = try container.decode(String.self, forKey: .url)
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(state, forKey: .state)
         try container.encode(url, forKey: .url)
     }
 }
@@ -8496,26 +8906,34 @@ public struct OidcCallbackRequest: Codable, Sendable {
 
 /// The `OidcCallbackResponse` schema.
 public struct OidcCallbackResponse: Codable, Sendable {
+    /// The provider account that was linked, as its owner can recognise it: the email the
+    /// provider reported, or its subject masked to the last four characters (U-bundle review
+    /// M2).
+    public let externalAccount: String
+
     /// The server's `federation_link_id` field.
     public let federationLinkID: String
 
     /// The server's `newly_provisioned` field.
     public let newlyProvisioned: Bool
 
-    /// The server's `user_id` field.
+    /// The caller, to whose account the identity is linked (U-2b).
     public let userID: String
 
     public init(
+        externalAccount: String,
         federationLinkID: String,
         newlyProvisioned: Bool,
         userID: String
     ) {
+        self.externalAccount = externalAccount
         self.federationLinkID = federationLinkID
         self.newlyProvisioned = newlyProvisioned
         self.userID = userID
     }
 
     enum CodingKeys: String, CodingKey {
+        case externalAccount = "external_account"
         case federationLinkID = "federation_link_id"
         case newlyProvisioned = "newly_provisioned"
         case userID = "user_id"
@@ -8523,6 +8941,7 @@ public struct OidcCallbackResponse: Codable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.externalAccount = try container.decode(String.self, forKey: .externalAccount)
         self.federationLinkID = try container.decode(String.self, forKey: .federationLinkID)
         self.newlyProvisioned = try container.decode(Bool.self, forKey: .newlyProvisioned)
         self.userID = try container.decode(String.self, forKey: .userID)
@@ -8530,6 +8949,7 @@ public struct OidcCallbackResponse: Codable, Sendable {
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(externalAccount, forKey: .externalAccount)
         try container.encode(federationLinkID, forKey: .federationLinkID)
         try container.encode(newlyProvisioned, forKey: .newlyProvisioned)
         try container.encode(userID, forKey: .userID)
@@ -13818,6 +14238,89 @@ public struct TokenPolicy: Codable, Sendable {
     }
 }
 
+/// Body of `POST /api/v1/account-lock-reports/{report_id}/unlock`.
+public struct UnlockRequest: Codable, Sendable {
+    /// Where the password-reset mail goes, and so which address the account is put on,
+    /// verified: `restore_previous` (the report's `old_email`; the report is genuine) or
+    /// `reject_report` (the report's `new_email`; the change was genuine). Required. Verify the
+    /// person out of band, never through either mailbox.
+    public let outcome: UnlockOutcome
+
+    /// The reviewer's note: how the request was checked. Recorded on the report; at most 2000
+    /// characters.
+    public let resolutionNote: String?
+
+    public init(
+        outcome: UnlockOutcome,
+        resolutionNote: String? = nil
+    ) {
+        self.outcome = outcome
+        self.resolutionNote = resolutionNote
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case outcome = "outcome"
+        case resolutionNote = "resolution_note"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.outcome = try container.decode(UnlockOutcome.self, forKey: .outcome)
+        self.resolutionNote = try container.decodeIfPresent(String.self, forKey: .resolutionNote)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(outcome, forKey: .outcome)
+        try container.encodeIfPresent(resolutionNote, forKey: .resolutionNote)
+    }
+}
+
+/// What the unlock did.
+public struct UnlockResponse: Codable, Sendable {
+    /// The account's status after the unlock (`Active` unless it was in a state other than
+    /// `Locked`, which the unlock leaves alone).
+    public let accountStatus: UserStatus
+
+    /// Whether a password-reset mail was enqueued to the address `outcome` chose. `false` for
+    /// an account whose password is not AXIAM's (directory or federated) and when the daily
+    /// reset limit refused it.
+    public let passwordResetSent: Bool
+
+    /// The resolved report.
+    public let report: AccountLockReport
+
+    public init(
+        accountStatus: UserStatus,
+        passwordResetSent: Bool,
+        report: AccountLockReport
+    ) {
+        self.accountStatus = accountStatus
+        self.passwordResetSent = passwordResetSent
+        self.report = report
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case accountStatus = "account_status"
+        case passwordResetSent = "password_reset_sent"
+        case report = "report"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.accountStatus = try container.decode(UserStatus.self, forKey: .accountStatus)
+        self.passwordResetSent = try container.decode(Bool.self, forKey: .passwordResetSent)
+        self.report = try container.decode(AccountLockReport.self, forKey: .report)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(accountStatus, forKey: .accountStatus)
+        try container.encode(passwordResetSent, forKey: .passwordResetSent)
+        try container.encode(report, forKey: .report)
+    }
+}
+
 /// `PATCH /api/v1/tenants/{tenant_id}/directory` — a **sparse** update. Every member optional:
 /// absent leaves the stored value, and for the two nullable members an explicit `null` clears
 /// it.
@@ -15078,6 +15581,12 @@ public struct UpdateTenant: Codable, Sendable {
 
 /// The `UpdateUserRequest` schema.
 public struct UpdateUserRequest: Codable, Sendable {
+    /// The caller's current password. Required when a user changes their OWN email address —
+    /// the address a password reset is mailed to — as `POST /api/v1/auth/password/change`
+    /// requires it (SB-08). Ignored on every other update, and on an administrator's update of
+    /// another user.
+    public let currentPassword: Sensitive<String>?
+
     /// The server's `email` field.
     public let email: String?
 
@@ -15091,11 +15600,13 @@ public struct UpdateUserRequest: Codable, Sendable {
     public let username: String?
 
     public init(
+        currentPassword: Sensitive<String>? = nil,
         email: String? = nil,
         metadata: ManagementJSON? = nil,
         status: UserStatus? = nil,
         username: String? = nil
     ) {
+        self.currentPassword = currentPassword
         self.email = email
         self.metadata = metadata
         self.status = status
@@ -15103,6 +15614,7 @@ public struct UpdateUserRequest: Codable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case currentPassword = "current_password"
         case email = "email"
         case metadata = "metadata"
         case status = "status"
@@ -15111,6 +15623,11 @@ public struct UpdateUserRequest: Codable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let raw = try container.decodeIfPresent(String.self, forKey: .currentPassword) {
+            self.currentPassword = Sensitive(raw)
+        } else {
+            self.currentPassword = nil
+        }
         self.email = try container.decodeIfPresent(String.self, forKey: .email)
         self.metadata = try container.decodeIfPresent(ManagementJSON.self, forKey: .metadata)
         self.status = try container.decodeIfPresent(UserStatus.self, forKey: .status)
@@ -15119,6 +15636,7 @@ public struct UpdateUserRequest: Codable, Sendable {
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(currentPassword?.expose(), forKey: .currentPassword)
         try container.encodeIfPresent(email, forKey: .email)
         try container.encodeIfPresent(metadata, forKey: .metadata)
         try container.encodeIfPresent(status, forKey: .status)
@@ -15359,6 +15877,90 @@ public struct UserResponse: Codable, Sendable {
         try container.encode(tenantID, forKey: .tenantID)
         try container.encode(updatedAt, forKey: .updatedAt)
         try container.encode(username, forKey: .username)
+    }
+}
+
+/// One row of `GET /users/{user_id}/roles`: the assignment plus its origin.
+public struct UserRoleAssignment: Codable, Sendable {
+    /// Whether the assignment reaches the descendants of `resource_id` as well as the resource
+    /// itself (`true`, the default, and the value of every assignment written before the field
+    /// existed) or applies at that resource only (`false`).
+    public let inherit: Bool?
+
+    /// `None` means the role was assigned globally (no resource scope).
+    public let resourceID: String?
+
+    /// The server's `role` field.
+    public let role: Role
+
+    /// The tenants this assignment reaches. See [`TenantScope`].
+    public let tenantScope: [String]?
+
+    /// The group the role comes from; present only for `source: "group"`, and only when the
+    /// caller also holds `groups:get` (U-bundle review L2).
+    public let groupID: String?
+
+    /// Name of that group, under the same condition as `group_id`.
+    public let groupName: String?
+
+    /// Whether the role was assigned to the user or inherited from a group. A role held both
+    /// ways is listed twice, once per source.
+    public let source: UserRoleSource
+
+    /// `inherit`, read the way the server means it: absent means `true` (CONTRACT.md §27.13
+    /// S-10 rule 3), never `false`. Prefer this over `inherit` directly.
+    public var inherits: Bool { inherit ?? true }
+
+    public init(
+        inherit: Bool? = nil,
+        resourceID: String? = nil,
+        role: Role,
+        tenantScope: [String]? = nil,
+        groupID: String? = nil,
+        groupName: String? = nil,
+        source: UserRoleSource
+    ) {
+        self.inherit = inherit
+        self.resourceID = resourceID
+        self.role = role
+        self.tenantScope = tenantScope
+        self.groupID = groupID
+        self.groupName = groupName
+        self.source = source
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case inherit = "inherit"
+        case resourceID = "resource_id"
+        case role = "role"
+        case tenantScope = "tenant_scope"
+        case groupID = "group_id"
+        case groupName = "group_name"
+        case source = "source"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.inherit = try container.decodeIfPresent(Bool.self, forKey: .inherit)
+        self.resourceID = try container.decodeIfPresent(String.self, forKey: .resourceID)
+        self.role = try container.decode(Role.self, forKey: .role)
+        self.tenantScope = try container.decodeIfPresent([String].self, forKey: .tenantScope)
+        self.groupID = try container.decodeIfPresent(String.self, forKey: .groupID)
+        self.groupName = try container.decodeIfPresent(String.self, forKey: .groupName)
+        self.source = try container.decode(UserRoleSource.self, forKey: .source)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(inherit, forKey: .inherit)
+        try container.encodeIfPresent(resourceID, forKey: .resourceID)
+        try container.encode(role, forKey: .role)
+        if let tenantScope, !tenantScope.isEmpty {
+            try container.encode(tenantScope, forKey: .tenantScope)
+        }
+        try container.encodeIfPresent(groupID, forKey: .groupID)
+        try container.encodeIfPresent(groupName, forKey: .groupName)
+        try container.encode(source, forKey: .source)
     }
 }
 
