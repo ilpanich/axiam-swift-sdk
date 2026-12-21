@@ -23,6 +23,11 @@ extension AxiamClient {
     ///   - scope: Per-call overrides for the implicit identifiers (rule 3).
     ///   - implicitTenant: Whether `{tenant_id}` on this route names the CONTEXT (and so
     ///     defaults from the client) rather than the object being acted on.
+    ///   - carriesPassword: Whether the body carries the caller's `current_password`
+    ///     (CONTRACT.md §5.2 rule 4, contract 1.74). Such a request's `401` is a wrong
+    ///     password, which a refresh does not cure and which counts against the tenant's
+    ///     lockout policy, so the §9 refresh-then-retry is skipped for it and the `401` is
+    ///     surfaced after exactly one request.
     func managementSend(
         operation: String,
         method: HTTPRequestMethod,
@@ -31,7 +36,8 @@ extension AxiamClient {
         query: [(String, String)] = [],
         body: Data? = nil,
         scope: CallScope,
-        implicitTenant: Bool
+        implicitTenant: Bool,
+        carriesPassword: Bool = false
     ) async throws -> Data {
         try ensureOpen()
 
@@ -98,7 +104,7 @@ extension AxiamClient {
             // The §9 refresh-then-retry-once path. §16.2: the two mechanisms compose in one
             // direction only — a refresh does NOT reset the §16 budget, so this is exactly
             // one further attempt.
-            if response.status == 401, managementCanRefresh() {
+            if response.status == 401, managementCanRefresh(), !carriesPassword {
                 try await managementRefreshOnce()
                 telemetry.emit(.requestStart(
                     operation: operation, method: method.rawValue,

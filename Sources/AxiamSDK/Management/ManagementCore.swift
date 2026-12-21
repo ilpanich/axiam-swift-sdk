@@ -2,7 +2,7 @@ import Foundation
 
 // CONTRACT.md §27 — the hand-written half of the management API.
 //
-// §27.8 divides this section in two. The 202 operations (29 namespaces) and their model types are
+// §27.8 divides this section in two. The 206 operations (29 namespaces) and their model types are
 // GENERATED from `management-registry.json` (see `Scripts/gen_management.py`, and the
 // files under `Generated/`). Everything in this file is the part that is written once:
 // paging, per-call scope, the error sub-types, and the JSON value the spec's free-form
@@ -348,6 +348,20 @@ enum ManagementCodec {
             throw AxiamError.network(
                 NetworkError("Failed to decode a management response body", cause: error))
         }
+    }
+
+    /// The optional step-up body of `users.delete_mfa_method` and `users.reset_mfa`
+    /// (CONTRACT.md §27.16 (d), §5.2 rule 4): exactly `{"current_password": "…"}` when a
+    /// password is given, and `nil` — no body, so no `Content-Type` — when it is not.
+    ///
+    /// The password is exposed only here, into the request bytes; nothing keeps it.
+    static func stepUpBody(_ currentPassword: Sensitive<String>?) throws -> Data? {
+        guard let currentPassword else { return nil }
+        return try encode(StepUpBody(current_password: currentPassword.wrapped))
+    }
+
+    private struct StepUpBody: Encodable {
+        let current_password: String
     }
 
     /// A `{"items": [...], "total": n}` envelope (§27.4 rule 4).

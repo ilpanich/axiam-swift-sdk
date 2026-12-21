@@ -26,7 +26,7 @@ extension AxiamClient {
     /// (§25.2 rule 3).
     ///
     /// Enrolment is two calls and this is only the first: the factor is not active until
-    /// ``mfaConfirm(_:)`` accepts a code derived from the returned secret. §25.2 rule 4
+    /// ``mfaConfirm(_:currentPassword:)`` accepts a code derived from the returned secret. §25.2 rule 4
     /// forbids a composed one-call helper here, because the human step in the middle —
     /// scanning the URI, reading a code — is not something a helper can wait for.
     public func mfaEnroll() async throws -> MfaEnrollment {
@@ -37,10 +37,29 @@ extension AxiamClient {
 
     /// `POST /api/v1/auth/mfa/confirm` (CONTRACT.md §25.1) — activate the factor
     /// ``mfaEnroll()`` offered. Returns whether MFA is now enabled.
+    ///
+    /// - Parameters:
+    ///   - totpCode: a code derived from the secret ``mfaEnroll()`` returned.
+    ///   - currentPassword: the signed-in user's current password (CONTRACT.md §5.2 rule 4,
+    ///     contract 1.74). The server requires it to enrol **any** factor, the first included,
+    ///     so a session alone cannot plant one; only an account whose password a directory
+    ///     holds enrols its first factor without it. Sent as `current_password` when given and
+    ///     omitted from the body when `nil`. Never cached or replayed by this SDK.
+    ///
+    /// A missing password the server needs is `400 validation_error`
+    /// (``AxiamError/network(_:)``); a wrong one is `401` (``AxiamError/auth(_:)``), which counts
+    /// against the tenant's lockout policy. This call is one request: it is never retried and
+    /// never re-sent after a refresh.
     @discardableResult
-    public func mfaConfirm(_ totpCode: String) async throws -> Bool {
+    public func mfaConfirm(
+        _ totpCode: String,
+        currentPassword: Sensitive<String>? = nil
+    ) async throws -> Bool {
         try ensureOpen()
-        let body = try accountEncode(MfaConfirmRequestBody(totp_code: totpCode))
+        let body = try accountEncode(MfaConfirmRequestBody(
+            totp_code: totpCode,
+            current_password: currentPassword?.wrapped
+        ))
         let http = try await webauthnRawSend(path: AccountPath.mfaConfirm, body: body)
         guard http.status == 200 else { throw webauthnMapError(http, "mfaConfirm failed") }
         return (try? JSONDecoder().decode(MfaConfirmResponseBody.self, from: http.body))?
@@ -314,6 +333,9 @@ struct MfaEnrollResponseBody: Decodable {
 
 struct MfaConfirmRequestBody: Encodable {
     let totp_code: String
+    /// Omitted from the JSON when `nil` (synthesised `encodeIfPresent`), so the account's
+    /// first factor and a directory account send exactly what they sent before 1.74.
+    let current_password: String?
 }
 
 struct MfaConfirmResponseBody: Decodable {

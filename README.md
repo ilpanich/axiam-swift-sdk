@@ -15,8 +15,9 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > **This SDK conforms to contract 1.69 §1–§7, §9–§13, §14,
 > §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33,
 > §36 and §37, with §32.7 and §33.2 signed, to contract 1.70 §6.2 (post-quantum key exchange,
-> REST), to contract 1.71 §34.15, and to contract 1.73 §6.3 (TLS 1.3 minimum) — the CONTRACT.md
-> vendored here is 1.73 — (including §6.1 mTLS —
+> REST), to contract 1.71 §34.15, to contract 1.73 §6.3 (TLS 1.3 minimum), and to contract 1.74
+> §34.18 (a), (b), (d) and (e) with §38 rows 1, 2 and 3 — the CONTRACT.md vendored here is 1.74 —
+> (including §6.1 mTLS —
 > now including rules 6–10, the mTLS device login `authenticateDevice()` — §5.2 rule 1's
 > acting tenant, §12.7 logout, the §11 rule 9 decision reason codes, the §23 OPAQUE login
 > path — which needs `libaxiam_opaque_ffi` installed, see below — and §28's REST surface:
@@ -105,6 +106,23 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > connection's TLS handle, so the SDK cannot read which group a connection negotiated. Against
 > AXIAM 1.5.0 or later, whose listeners take the client's first supported group, it is
 > `X25519MLKEM768` whenever `rest` reads `true`.
+>
+> **Contract 1.74 (§34.18, security audit 2026-12-16 remediation): implemented.** (a) own-account
+> step-up: `UpdateUserRequest.currentPassword` (`Sensitive`), an optional `currentPassword:` on
+> `users.deleteMFAMethod` / `users.resetMFA` (body exactly `{"current_password": …}` when given,
+> no body and no `Content-Type` when not), and on `mfaConfirm(_:currentPassword:)` and
+> `webauthnRegisterFinish(…currentPassword:)` (omitted from the body when `nil`); a request that
+> carries the password is never re-sent by the §9 guard after its `401`. (b) account-lock reports:
+> `users.listLockReports` / `getLockReport` / `resolveLockReport` with `AccountLockReport`,
+> `UnlockRequest`, `UnlockOutcome`, `UnlockResponse` (open enumerations). (d) `users.listRoles`
+> answers `[UserRoleAssignment]` (`source`, `groupID`, `groupName`). (e) `OidcAuthorizeRequest`
+> gains `currentPassword`, `OidcAuthorizeResponse` the server's `state`, `OidcCallbackResponse`
+> `externalAccount`. §38 provider linking: see [Linking a sign-in provider](#linking-a-sign-in-provider-to-an-existing-account-38-contract-174).
+> (f)–(i) change no SDK code. The registry is 206 operations in 29 namespaces.
+>
+> | SDK | Row 1 (browser link) | Row 3 (native link) | Row 2 (`users.invite_provider_link`) |
+> |---|---|---|---|
+> | Swift | MUST — implemented | MUST — implemented | MUST — implemented |
 >
 > **Contract 1.73 §6.3 (TLS 1.3 minimum): implemented.** The `TLSConfiguration` the SDK builds
 > sets `minimumTLSVersion = .tlsv13`, so TLS 1.2 and older are never offered. That one
@@ -218,7 +236,7 @@ mutual TLS work on **Linux** as well as Apple platforms) and
 | §24 WebAuthn / passkeys | ✅ implemented (contract 1.45) — the eight relying-party operations (register, authenticate, discoverable, and the setup-token pair added at 1.45 for forced first-login enrolment) and §24.6a's JSON bridge on **every** target, plus §24.6b's linked-API ceremony helpers on iOS 16+ and macOS 13+, including the setup-token composed helper. The Linux build keeps the RP layer and the bridge; `webauthnCeremonySupported` answers `false` there rather than throwing |
 | §25 account lifecycle & MFA enrolment | ✅ implemented (contract 1.45) — voluntary and forced TOTP enrolment, a passkey or security key as the first factor at forced enrolment (contract 1.45), email verification, and the password-reset triple |
 | §26 Pushed Authorization Requests (RFC 9126) | ✅ implemented (contract 1.28) — required for a FAPI 2.0 client, which cannot authorize any other way (§21.1) |
-| §27 management API | ✅ implemented — 202 operations across 29 namespaces (contract 1.62 adds `network`, §36), generated from the vendored `management-registry.json` (every paginated list with its auto-paging `…All(page:)` form, contract 1.59), plus the §27.6/§27.7 declarative manifest with a `@resultBuilder` DSL, and `network` as a manifest namespace (§27.6.2, contract 1.62). §27.6.1's three additions (contract 1.51) — `resources[].metadata`, resource-scoped role bindings with `inherit`, and `service_accounts` (with role bindings) — are implemented at the **flat-entity tier**: no `users`, no `scopes` (§27.10, unchanged tier gap) |
+| §27 management API | ✅ implemented — 206 operations across 29 namespaces (contract 1.62 adds `network`, §36), generated from the vendored `management-registry.json` (every paginated list with its auto-paging `…All(page:)` form, contract 1.59), plus the §27.6/§27.7 declarative manifest with a `@resultBuilder` DSL, and `network` as a manifest namespace (§27.6.2, contract 1.62). §27.6.1's three additions (contract 1.51) — `resources[].metadata`, resource-scoped role bindings with `inherit`, and `service_accounts` (with role bindings) — are implemented at the **flat-entity tier**: no `users`, no `scopes` (§27.10, unchanged tier gap) |
 | §28.12 RFC 7592 client configuration | ✅ implemented (contract 1.53) — `readClientRegistration` / `updateClientRegistration` / `deleteClientRegistration`, origin-pinned, bearer-only, no SDK session, writes never retried |
 | §29 `saml`, §30 `directory`, §31 `scim_targets`, §32 `ssf` | ✅ implemented (contracts 1.54–1.57) — generated namespaces plus explicit-null members, call-site notes, `ParseSamlSpMetadata.fromURL`/`.fromXML` and the `init(copying:)` read-modify-write helpers |
 | §32.7 SSF receiver helper | ✅ implemented (contract 1.56, MAY for Swift) — `SsfReceiver.verifySet` / `poll`; at contract 1.59 `poll` returns what it judged and lists the rest in `unjudged` (§34.2 P1) and the replay store fails closed by throwing (P4); at contract 1.60 the key cache expires after five minutes, a failed key fetch counts toward the once-a-minute limit (P6), and `poll` emits `ssfUnjudged` (§19.1) |
@@ -2009,6 +2027,57 @@ still fail at the provider.
 
 Worked end to end in [`Examples/AccountLifecycle`](Examples/AccountLifecycle).
 
+## Linking a sign-in provider to an existing account (§38, contract 1.74)
+
+Five operations on the client, beside the §25 ones, for a person who is **already signed in**
+and wants to add "Sign in with Google/Apple/GitHub" to their account. An administrator's
+invitation to do so is the generated `client.users.inviteProviderLink(userID:body:)`.
+
+```swift
+_ = try await client.login(email: email, password: password)       // a console sign-in
+let mine = try await client.listMyProviderLinks()                    // links + linkable providers
+
+// Browser providers (linkableInBrowser): this SDK does not open the URL.
+let start = try await client.startProviderLink(
+    federationConfigID: google.id, redirectURI: "https://console.example/federation/callback",
+    currentPassword: Sensitive(password))
+// … run start.authorizeURL in ASWebAuthenticationSession, read state + code at the callback …
+let result = try await client.completeProviderLink(state: state, code: Sensitive(code))
+show(result.link.externalAccount)          // alreadyLinked == true is a success too
+
+// Sign in with Apple (linkableInBrowser == false, linkableWithNativeToken == true):
+let nonce = client.nativeNonce()           // nonce.hashed → ASAuthorizationAppleIDRequest.nonce
+let linked = try await client.linkProviderIdToken(
+    provider: apple.id, idToken: Sensitive(appleIDToken), nonce: nonce.raw,
+    currentPassword: Sensitive(password))
+
+try await client.unlinkProvider(linkID: linked.link.id, currentPassword: Sensitive(password))
+```
+
+- **A console sign-in, and nothing else** (§38.1 rule 9). The calls ride this client's session
+  from `login` (or another first-party sign-in). A token minted for an OAuth2 client — including
+  the token set `loginWithProviderIdToken` (§37) returns, which this client does not adopt — is
+  refused `403`, and the SDK never retries with another credential. An app that signs its users
+  in only with §37 cannot link through these calls; send the person to the AXIAM console.
+- **Same client from start to completion** (rule 10). `startProviderLink` sets the
+  `__Host-axiam_fed_bind` cookie in this client's jar and `completeProviderLink` presents it;
+  completing on another client is refused `401`.
+- **The SDK does not run the browser leg** (rule 11): no URL opened, no redirect followed, no
+  PKCE or nonce made; `redirectURI` is sent verbatim and must be on the deployment's SPA origin
+  list.
+- **One request each, never retried** (rule 12) — no §16 retry, no §9 refresh-and-re-send. A
+  `409` (identity linked elsewhere, or the last way into the account) is surfaced, never turned
+  into an unlink and re-link.
+- **Step-up.** Start, native link and unlink take the current password; an account with no
+  password of its own is refused `403` and must set one first.
+- `currentPassword`, `invitationToken`, `code`, `idToken` and `nonce` are `Sensitive`; `state`,
+  `authorizeURL` and `externalAccount` are not secret.
+
+Errors (§38.2): `400` → validation `NetworkError` (one generic answer for a refused native ID
+token); `401` → `AuthError`; `403` → `AuthzError`; `404` → `AuthzError` with
+`managementFailure == .notFound`; `409` → `AuthzError` with `.conflict`; `429` → `NetworkError`
+with `statusCode == 429`.
+
 ## Pushed Authorization Requests (§26, RFC 9126)
 
 PAR moves the authorization request off the browser. Instead of putting `scope`,
@@ -2151,7 +2220,7 @@ including a transport skeleton: [`Examples/Reactor`](Examples/Reactor/main.swift
 
 ## Management API (§27)
 
-202 operations across 29 namespaces, reached through namespace handles that sit directly on
+206 operations across 29 namespaces, reached through namespace handles that sit directly on
 the client — the form §27.3's Swift row specifies (property, camelCase, `async`):
 
 ```swift

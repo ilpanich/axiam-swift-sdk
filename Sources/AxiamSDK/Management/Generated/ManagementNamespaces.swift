@@ -4,7 +4,7 @@
 
 import Foundation
 
-// CONTRACT.md §27 namespace handles — 202 operations across 29 of them.
+// CONTRACT.md §27 namespace handles — 206 operations across 29 of them.
 //
 // §27.2 rule 1: a handle is cheap and stateless. It holds the client and a scope of two
 // optional strings, acquiring one performs no I/O, and every accessor below builds a fresh one
@@ -404,7 +404,8 @@ public struct UsersApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
+            implicitTenant: false,
+            carriesPassword: body.currentPassword != nil)
         return try ManagementCodec.decode(UserResponse.self, from: data)
     }
 
@@ -452,10 +453,20 @@ public struct UsersApi: Sendable {
     ///
     /// - Parameter userID: The `{user_id}` path parameter.
     /// - Parameter methodID: The `{method_id}` path parameter.
-    public func deleteMFAMethod(userID: String, methodID: String) async throws {
+    /// - Parameter currentPassword: The caller's current password, required by the server when
+    /// the target is the caller's OWN account (CONTRACT.md §5.2 rule 4, §27.16 (d)). Given, the
+    /// body is exactly `{"current_password": …}`; `nil` sends no body at all, which is what an
+    /// administrator acting on another user sends.
+    public func deleteMFAMethod(
+        userID: String,
+        methodID: String,
+        currentPassword: Sensitive<String>? = nil
+    ) async throws {
         let pathParameters = ["user_id": userID, "method_id": methodID]
         let query: [(String, String)] = []
-        let payload: Data? = nil
+        // §27.16 (d): exactly one member when given, and no body at all — so no `Content-Type`
+        // either — when not.
+        let payload = try ManagementCodec.stepUpBody(currentPassword)
         let data = try await client.managementSend(
             operation: "users.delete_mfa_method",
             method: .delete,
@@ -464,7 +475,8 @@ public struct UsersApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
+            implicitTenant: false,
+            carriesPassword: currentPassword != nil)
         // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
         // server that started sending one does not silently change what this returns.
         _ = data
@@ -473,10 +485,16 @@ public struct UsersApi: Sendable {
     /// `POST /api/v1/users/{user_id}/reset-mfa`
     ///
     /// - Parameter userID: The `{user_id}` path parameter.
-    public func resetMFA(userID: String) async throws {
+    /// - Parameter currentPassword: The caller's current password, required by the server when
+    /// the target is the caller's OWN account (CONTRACT.md §5.2 rule 4, §27.16 (d)). Given, the
+    /// body is exactly `{"current_password": …}`; `nil` sends no body at all, which is what an
+    /// administrator acting on another user sends.
+    public func resetMFA(userID: String, currentPassword: Sensitive<String>? = nil) async throws {
         let pathParameters = ["user_id": userID]
         let query: [(String, String)] = []
-        let payload: Data? = nil
+        // §27.16 (d): exactly one member when given, and no body at all — so no `Content-Type`
+        // either — when not.
+        let payload = try ManagementCodec.stepUpBody(currentPassword)
         let data = try await client.managementSend(
             operation: "users.reset_mfa",
             method: .post,
@@ -485,7 +503,8 @@ public struct UsersApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
+            implicitTenant: false,
+            carriesPassword: currentPassword != nil)
         // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
         // server that started sending one does not silently change what this returns.
         _ = data
@@ -513,7 +532,7 @@ public struct UsersApi: Sendable {
     /// `GET /api/v1/users/{user_id}/roles`
     ///
     /// - Parameter userID: The `{user_id}` path parameter.
-    public func listRoles(userID: String) async throws -> [RoleAssignment] {
+    public func listRoles(userID: String) async throws -> [UserRoleAssignment] {
         let pathParameters = ["user_id": userID]
         let query: [(String, String)] = []
         let payload: Data? = nil
@@ -526,7 +545,7 @@ public struct UsersApi: Sendable {
             body: payload,
             scope: scope,
             implicitTenant: false)
-        return try ManagementCodec.decode([RoleAssignment].self, from: data)
+        return try ManagementCodec.decode([UserRoleAssignment].self, from: data)
     }
 
     /// `GET /api/v1/users/{user_id}/sessions`
@@ -546,6 +565,120 @@ public struct UsersApi: Sendable {
             scope: scope,
             implicitTenant: false)
         return try ManagementCodec.decode([SessionResponse].self, from: data)
+    }
+
+    /// `GET /api/v1/account-lock-reports`
+    ///
+    /// Returns ONE page. `Page.total` is the server's count across every page and is not
+    /// `items.count`. To walk every page, use `listLockReportsAll(page:)` — §27.4 rule 4's
+    /// auto-paging form.
+    ///
+    /// - Parameter page: Which page to fetch; defaults to the first.
+    /// - Parameter status: The optional `status` query parameter.
+    public func listLockReports(
+        page: PageRequest = PageRequest(),
+        status: String? = nil
+    ) async throws -> Page<AccountLockReport> {
+        let pathParameters: [String: String] = [:]
+        var query: [(String, String)] = page.queryPairs
+        if let status = status {
+            query.append(("status", status))
+        }
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "users.list_lock_reports",
+            method: .get,
+            template: "/api/v1/account-lock-reports",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        return try ManagementCodec.decodePage(AccountLockReport.self, from: data, request: page)
+    }
+
+    /// Every item of `GET /api/v1/account-lock-reports`, across every page — §27.4 rule 4's
+    /// auto-paging form.
+    ///
+    /// A `ManagementPager` over `listLockReports(page:)`: iterating fetches page after page
+    /// from `page`, carrying its `limit` and `search` on every request, until a page comes back
+    /// empty. Building it performs no I/O.
+    ///
+    /// - Parameter page: The first page to fetch; its `limit` and `search` are kept for the
+    /// whole walk.
+    /// - Parameter status: The optional `status` query parameter.
+    public func listLockReportsAll(
+        page: PageRequest = PageRequest(),
+        status: String? = nil
+    ) -> ManagementPager<AccountLockReport> {
+        ManagementPager(start: page) { request in
+            try await self.listLockReports(page: request, status: status)
+        }
+    }
+
+    /// `GET /api/v1/account-lock-reports/{report_id}`
+    ///
+    /// - Parameter reportID: The `{report_id}` path parameter.
+    public func getLockReport(reportID: String) async throws -> AccountLockReport {
+        let pathParameters = ["report_id": reportID]
+        let query: [(String, String)] = []
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "users.get_lock_report",
+            method: .get,
+            template: "/api/v1/account-lock-reports/{report_id}",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        return try ManagementCodec.decode(AccountLockReport.self, from: data)
+    }
+
+    /// `POST /api/v1/account-lock-reports/{report_id}/unlock`
+    ///
+    /// - Parameter reportID: The `{report_id}` path parameter.
+    /// - Parameter body: The request body.
+    public func resolveLockReport(
+        reportID: String,
+        body: UnlockRequest
+    ) async throws -> UnlockResponse {
+        let pathParameters = ["report_id": reportID]
+        let query: [(String, String)] = []
+        let payload = try ManagementCodec.encode(body)
+        let data = try await client.managementSend(
+            operation: "users.resolve_lock_report",
+            method: .post,
+            template: "/api/v1/account-lock-reports/{report_id}/unlock",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        return try ManagementCodec.decode(UnlockResponse.self, from: data)
+    }
+
+    /// `POST /api/v1/users/{user_id}/federation-link-invitations`
+    ///
+    /// - Parameter userID: The `{user_id}` path parameter.
+    /// - Parameter body: The request body.
+    public func inviteProviderLink(
+        userID: String,
+        body: CreateFederationLinkInvitationRequest
+    ) async throws -> FederationLinkInvitationResponse {
+        let pathParameters = ["user_id": userID]
+        let query: [(String, String)] = []
+        let payload = try ManagementCodec.encode(body)
+        let data = try await client.managementSend(
+            operation: "users.invite_provider_link",
+            method: .post,
+            template: "/api/v1/users/{user_id}/federation-link-invitations",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        return try ManagementCodec.decode(FederationLinkInvitationResponse.self, from: data)
     }
 
 }
@@ -3197,7 +3330,8 @@ public struct FederationApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
+            implicitTenant: false,
+            carriesPassword: body.currentPassword != nil)
         return try ManagementCodec.decode(OidcAuthorizeResponse.self, from: data)
     }
 

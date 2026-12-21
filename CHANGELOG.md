@@ -7,7 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking
+
+- **`users.listRoles(userID:)` now returns `[UserRoleAssignment]`** instead of `[RoleAssignment]`
+  (CONTRACT.md §27.16 (a), contract 1.74). The new type keeps every `RoleAssignment` member and
+  adds `source` (`.direct`, `.group`, or `.unknown` for a value this SDK does not know),
+  `groupID` and `groupName`. Code that named `RoleAssignment` for this result must change the
+  type name; code that read its members keeps compiling. A role held directly and through a
+  group is now listed twice.
+- **`OidcAuthorizeResponse.state` and `OidcCallbackResponse.externalAccount` are required**
+  (§27.16 (f)): decoding a response from a server older than contract 1.74 fails.
+
+### Added
+
+- **Contract 1.74 (§34.18).** Re-vendored `CONTRACT.md`, `openapi.json` and
+  `management-registry.json` (206 operations in 29 namespaces); `proto/` unchanged.
+- **§38 provider linking** on the client: `listMyProviderLinks()`, `startProviderLink(…)`,
+  `completeProviderLink(state:code:)`, `unlinkProvider(linkID:currentPassword:)` (browser link)
+  and `linkProviderIdToken(provider:idToken:nonce:currentPassword:)` (native link, takes
+  `nativeNonce().raw`), with `MyProviderLinks`, `LinkedProvider`, `LinkableProvider`,
+  `ProviderLinkProtocol` (open), `ProviderLinkStart` and `ProviderLinkResult`. Console sign-in
+  only; never retried; start and completion share the client's cookie jar.
+- `users.inviteProviderLink`, `users.listLockReports` (+ `listLockReportsAll`),
+  `users.getLockReport`, `users.resolveLockReport`, and the `AccountLockReport`,
+  `AccountLockReportStatus`, `UnlockRequest`, `UnlockOutcome`, `UnlockResponse`,
+  `CreateFederationLinkInvitationRequest`, `FederationLinkInvitationResponse` models.
+- **Own-account step-up (§5.2 rule 4):** `UpdateUserRequest.currentPassword` and
+  `OidcAuthorizeRequest.currentPassword` (`Sensitive<String>?`); an optional
+  `currentPassword:` on `users.deleteMFAMethod`, `users.resetMFA`, `mfaConfirm`,
+  `webauthnRegisterFinish` and `webauthnRegister` — sent only when given. Source-compatible
+  (defaulted).
+
 ### Changed
+
+- A management request carrying `current_password` is no longer re-sent by the §9
+  refresh-then-retry after a `401` (§5.2 rule 4): a wrong password is one request and one
+  lockout count.
+- `Scripts/gen_management.py`: `STEP_UP_BODY_OPS` gives the two `untyped`-body MFA operations
+  their optional step-up body (the generator otherwise emits no body for `untyped`).
+- Documentation only (contract 1.74 (f)–(i)): a sign-in refused for any account status is
+  `401` "invalid credentials" — do not infer an account's status from a sign-in error.
 
 - CI: the docs workflow now publishes to `gh-pages` from a job under the `docs` environment, so required reviewers and a `v*` deployment-tag rule configured in repository settings gate the force-push (O-6).
 - Contract 1.72: re-vendored `CONTRACT.md`. §12.8 now binds the Go SDK's login glue; no new rule, no

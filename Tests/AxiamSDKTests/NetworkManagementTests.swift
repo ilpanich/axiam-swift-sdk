@@ -180,7 +180,7 @@ final class NetworkManagementTests: XCTestCase {
             let path = try XCTUnwrap(operation["path"] as? String)
             XCTAssertFalse(path.hasSuffix("/decide"), "\(name) must not be the decision route")
         }
-        XCTAssertEqual(registry["operation_count"] as? Int, 202)
+        XCTAssertEqual(registry["operation_count"] as? Int, 206)
         XCTAssertEqual(registry["namespace_count"] as? Int, 29)
 
         let generated = try String(
