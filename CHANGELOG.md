@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- OPAQUE: a password holding a NUL character is refused before the native library is called, which would
+  otherwise use only the part before it. **Upgrade note:** an account enrolled with such a password was enrolled
+  with the truncated value.
+
 ## [1.7.1] - 2026-12-22
 
 ### Changed

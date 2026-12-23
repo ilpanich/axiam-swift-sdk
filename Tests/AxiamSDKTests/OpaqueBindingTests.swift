@@ -92,6 +92,50 @@ final class OpaqueBindingTests: XCTestCase {
     }
 
     // -----------------------------------------------------------------
+    // Embedded NUL -- the C ABI would truncate the password there
+    // -----------------------------------------------------------------
+
+    private func assertRefusedWithoutEcho(
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ body: () throws -> Void
+    ) {
+        do {
+            try body()
+            XCTFail("a password with an embedded NUL was accepted", file: file, line: line)
+        } catch let AxiamError.network(error) {
+            XCTAssertTrue(error.message.contains("NUL"), file: file, line: line)
+            XCTAssertFalse("\(error)".contains("before-part"), file: file, line: line)
+            XCTAssertFalse("\(error)".contains("after-part"), file: file, line: line)
+        } catch {
+            XCTFail("expected a network error, got \(error)", file: file, line: line)
+        }
+    }
+
+    func testAPasswordWithAnEmbeddedNulIsRefusedBeforeTheLibraryIsCalled() {
+        let withNul = "before-part\0after-part"
+
+        assertRefusedWithoutEcho { _ = try Opaque.startRegistration(password: withNul) }
+        assertRefusedWithoutEcho { _ = try Opaque.startLogin(password: withNul) }
+
+        XCTAssertEqual(lib.statesAlive, 0)
+    }
+
+    func testFinishRefusesAnEmbeddedNulWithoutSpendingTheExchangeOrLeakingTheKsf() throws {
+        let withNul = "before-part\0after-part"
+        let registration = try Opaque.startRegistration(password: password)
+        let login = try Opaque.startLogin(password: password)
+
+        assertRefusedWithoutEcho {
+            _ = try registration.finish(password: withNul, registrationResponse: "resp", ksf: argon2id())
+        }
+        assertRefusedWithoutEcho { _ = try login.finish(password: withNul, ke2: "ke2", ksf: argon2id()) }
+
+        XCTAssertEqual(lib.statesAlive, 2)
+        XCTAssertEqual(lib.ksfAlive, 0)
+    }
+
+    // -----------------------------------------------------------------
     // Availability (§23.2) -- reporting, never throwing
     // -----------------------------------------------------------------
 

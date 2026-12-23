@@ -88,8 +88,9 @@ public final class RegistrationExchange: OpaqueExchange {
     /// Seals the envelope under the server's oblivious PRF, returning the hex
     /// `RegistrationRecord`.
     ///
-    /// - Throws: ``AxiamError/network(_:)`` if the exchange is already spent, the key-stretching
-    ///   function is one this SDK cannot ask for, or the library refuses the response.
+    /// - Throws: ``AxiamError/network(_:)`` if the password holds a NUL character, the exchange is
+    ///   already spent, the key-stretching function is one this SDK cannot ask for, or the
+    ///   library refuses the response.
     public func finish(
         password: String,
         registrationResponse: String,
@@ -103,6 +104,7 @@ public final class RegistrationExchange: OpaqueExchange {
         // misconfigured tenant. Built first, a refusal leaves the exchange
         // intact: `close()` still releases it, and a caller who fixes the
         // parameters can retry.
+        try Opaque.requireNoNul(password)
         let ksfHandle = try ksf.build(lib)
         defer { lib.ksfFree(ksfHandle) }
 
@@ -156,10 +158,11 @@ public final class LoginExchange: OpaqueExchange {
     /// place.
     ///
     /// - Throws: ``AxiamError/auth(_:)`` when the envelope does not open or `KE2` does not verify.
-    /// - Throws: ``AxiamError/network(_:)`` if the exchange is already spent, or the
-    ///   key-stretching function is one this SDK cannot ask for.
+    /// - Throws: ``AxiamError/network(_:)`` if the password holds a NUL character, the exchange is
+    ///   already spent, or the key-stretching function is one this SDK cannot ask for.
     public func finish(password: String, ke2: String, ksf: KsfParams) throws -> String {
         // Built before the state is spent -- see RegistrationExchange.finish for why.
+        try Opaque.requireNoNul(password)
         let ksfHandle = try ksf.build(lib)
         defer { lib.ksfFree(ksfHandle) }
 
