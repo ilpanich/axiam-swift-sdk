@@ -579,8 +579,7 @@ public actor AxiamClient {
     public nonisolated func makeAuthenticator() -> AxiamRequestAuthenticator {
         AxiamRequestAuthenticator(
             jwks: jwks,
-            tenantID: config.tenantHeaderValue,
-            tenantSlug: config.tenantSlug,
+            tenantID: config.tenantID ?? "",
             expectedIssuer: config.expectedIssuer,
             expectedAudience: config.expectedAudience,
             revocationFeed: revocationFeed,

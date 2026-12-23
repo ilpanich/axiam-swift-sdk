@@ -758,7 +758,7 @@ a guard.
 | 1 | signature | Against the org JWKS (`GET /oauth2/jwks`, cached 300s, fetched single-flight), with `alg` pinned to **EdDSA before key lookup** — `alg: none` and HS-family confusion never reach a key. |
 | 2 | `exp` | **Required.** Absent or non-numeric ⇒ reject. An absent `exp` is a permanent credential, not "no expiry constraint". |
 | 3 | `nbf` | Honoured when present; a future `nbf` rejects. Absent `nbf` is fine. |
-| 4 | `tenant_id` | **Required** and matched against the configured tenant. |
+| 4 | `tenant_id` | **Required** and matched against the configured `tenantID` (never the slug). |
 | 5 | `iss` | Checked only when `AxiamConfig.expectedIssuer` is set. |
 | 6 | `aud` | Checked only when `AxiamConfig.expectedAudience` is set (string and array forms both honoured). |
 | 7 | clock skew | One named 60s constant, `AxiamRequestAuthenticator.clockSkewTolerance`, on rules 2 and 3. Not settable. |

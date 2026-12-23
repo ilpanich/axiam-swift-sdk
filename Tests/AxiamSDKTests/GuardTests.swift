@@ -337,12 +337,32 @@ final class GuardTests: XCTestCase {
     /// Unit-level coverage of the assertion itself, independent of the HTTP/JWKS plumbing.
     func testAssertTenantSemantics() throws {
         XCTAssertNoThrow(try AxiamRequestAuthenticator.assertTenant(tokenTenant: "t-1", configured: ["t-1"]))
-        // Either configured identifier (UUID or slug) may match.
-        XCTAssertNoThrow(try AxiamRequestAuthenticator.assertTenant(tokenTenant: "acme", configured: ["t-1", "acme"]))
         XCTAssertThrowsError(try AxiamRequestAuthenticator.assertTenant(tokenTenant: "t-2", configured: ["t-1"]))
         XCTAssertThrowsError(try AxiamRequestAuthenticator.assertTenant(tokenTenant: nil, configured: ["t-1"]))
         XCTAssertThrowsError(try AxiamRequestAuthenticator.assertTenant(tokenTenant: "", configured: ["t-1"]))
-        XCTAssertThrowsError(try AxiamRequestAuthenticator.assertTenant(tokenTenant: "t-1", configured: []))
+        XCTAssertThrowsError(try AxiamRequestAuthenticator.assertTenant(tokenTenant: "t-1", configured: [""]))
+    }
+
+    /// `tenant_id` is compared with the configured tenant id only, never with the slug
+    /// (CONTRACT.md §10.1 rule 4), whether or not an id is configured beside it.
+    func testTheTenantSlugIsNotAComparandForTenantID() async throws {
+        var claims = futureClaims()
+        claims["tenant_id"] = "acme"
+        let jwt = signer.makeJWT(claims: claims)
+        let context = AxiamRequestContext(headers: ["Authorization": "Bearer \(jwt)"])
+        for tenantID in [GuardTests.tenantUUID, nil] {
+            try await withClient(
+                makeConfig: { try TestKit.makeConfig(port: $0, tenantSlug: "acme", tenantID: tenantID) },
+                router: makeRouter()
+            ) { client, _ in
+                do {
+                    _ = try await client.makeAuthenticator().authenticate(context)
+                    XCTFail("the slug matched tenant_id (configured tenantID: \(tenantID ?? "none"))")
+                } catch let error as AuthError {
+                    XCTAssertTrue(error.message.contains("tenant"))
+                }
+            }
+        }
     }
 
     // MARK: - JWKS single-flight fetch

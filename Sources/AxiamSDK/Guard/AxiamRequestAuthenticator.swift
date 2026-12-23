@@ -54,13 +54,12 @@ public struct AxiamRequestAuthenticator: Sendable {
     /// (contract 1.44). `nil` — the default — is the feature off: nothing is fetched, and
     /// this guard behaves byte-for-byte as it did before contract 1.44.
     let revocationFeed: RevocationFeed?
-    /// The configured tenant identifiers a verified session must belong to (§5/§10).
+    /// The configured tenant id a verified session must belong to (§5, §10.1 rule 4), as the one
+    /// comparand; empty when none is configured.
     ///
-    /// The client may be configured with a tenant UUID, a tenant slug, or both, so the assertion
-    /// accepts a match against any of the configured values. AXIAM access tokens carry the tenant
-    /// **UUID** in `tenant_id`, so a resource server that guards requests with this type should
-    /// configure ``AxiamConfig/tenantID``; a slug-only configuration cannot bind a session and
-    /// will (by design, fail-closed) reject every token.
+    /// The tenant **slug** is never a comparand: `tenant_id` carries the tenant UUID. A resource
+    /// server that guards requests with this type must configure ``AxiamConfig/tenantID``; a
+    /// slug-only configuration cannot bind a session and rejects every token.
     let configuredTenants: [String]
 
     /// The `iss` an inbound token must carry, or `nil` to skip the check (§10.1 rule 5).
@@ -84,7 +83,6 @@ public struct AxiamRequestAuthenticator: Sendable {
     init(
         jwks: JwksVerifier,
         tenantID: String,
-        tenantSlug: String? = nil,
         expectedIssuer: String? = nil,
         expectedAudience: String? = nil,
         revocationFeed: RevocationFeed? = nil,
@@ -92,10 +90,7 @@ public struct AxiamRequestAuthenticator: Sendable {
     ) {
         self.jwks = jwks
         self.revocationFeed = revocationFeed
-        var tenants: [String] = []
-        if !tenantID.isEmpty { tenants.append(tenantID) }
-        if let tenantSlug, !tenantSlug.isEmpty, !tenants.contains(tenantSlug) { tenants.append(tenantSlug) }
-        self.configuredTenants = tenants
+        self.configuredTenants = tenantID.isEmpty ? [] : [tenantID]
         self.expectedIssuer = expectedIssuer
         self.expectedAudience = expectedAudience
         // Not `throws`: `resourceMetadataUrl`, when non-`nil`, has already passed §28.4/§28.5's
@@ -103,7 +98,7 @@ public struct AxiamRequestAuthenticator: Sendable {
         self.mcpChallenges = resourceMetadataUrl.map { McpChallenges(resourceMetadataUrl: $0) }
     }
 
-    /// The primary configured tenant identifier (the UUID form when one was configured).
+    /// The configured tenant id.
     var tenantID: String { configuredTenants.first ?? "" }
 
     /// Names of the access-token cookie and bearer scheme.
@@ -503,7 +498,7 @@ public struct AxiamRequestAuthenticator: Sendable {
         guard let tokenTenant, !tokenTenant.isEmpty else {
             throw AuthError("AXIAM token has no tenant_id claim; refusing to bind it to the configured tenant.")
         }
-        guard !configured.isEmpty else {
+        guard configured.contains(where: { !$0.isEmpty }) else {
             throw AuthError("AxiamRequestAuthenticator has no configured tenant to bind the session to.")
         }
         guard configured.contains(tokenTenant) else {
