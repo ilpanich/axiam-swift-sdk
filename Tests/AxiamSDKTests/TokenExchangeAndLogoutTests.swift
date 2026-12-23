@@ -485,6 +485,31 @@ final class TokenExchangeAndLogoutTests: XCTestCase {
         }
     }
 
+    /// §12.7.3 rule 6: `exp` must be in the future, so a token without one is refused.
+    func testVerifyLogoutTokenRequiresExp() async throws {
+        var claims = logoutClaims()
+        claims.removeValue(forKey: "exp")
+        try await withServiceClient(router: makeRouter()) { client, _ in
+            let token = self.signer.makeLogoutToken(claims: claims)
+            do {
+                _ = try await client.verifyLogoutToken(token)
+                XCTFail("expected a logout token with no `exp` to be refused")
+            } catch let AxiamError.auth(error) {
+                XCTAssertTrue(error.message.contains("`exp`"))
+                XCTAssertEqual(error.oauthError, "token_expired")
+            }
+        }
+    }
+
+    /// A NaN skew makes every time comparison false, which is the opposite of a bound.
+    func testTheClockSkewIsAlwaysClamped() throws {
+        let url = URL(string: "https://id.example.com")!
+        for (given, expected) in [(-5.0, 0.0), (3600, 60), (.infinity, 60), (.nan, 60), (30, 30)] {
+            let config = try AxiamConfig(baseURL: url, tenantSlug: "acme", oidcClockSkew: given)
+            XCTAssertEqual(config.oidcClockSkew, expected, "skew \(given)")
+        }
+    }
+
     func testVerifyLogoutTokenRejectsTheReplayedIdTokenShapes() async throws {
         // The two checks that distinguish a logout token from an ID token, and the four that
         // keep another RP's token or a stale one from ending a session here.

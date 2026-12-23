@@ -130,7 +130,7 @@ public struct AxiamConfig: Sendable {
     ///
     /// Clamped **down** to 60 s — the rule permits at most that in either direction and requires
     /// a larger configured value to be clamped rather than rejected. A negative value clamps to
-    /// zero.
+    /// zero, and a NaN is read as the default.
     public let oidcClockSkew: TimeInterval
 
     /// Whether to poll the CONTRACT.md §10.4 session-revocation feed (contract 1.44).
@@ -273,7 +273,8 @@ public struct AxiamConfig: Sendable {
         // Both clamps are applied here rather than at use: unlike the §17 memo TTL, neither is
         // reported through a §19 event, so there is nothing to preserve the original value for.
         self.oidcDiscoveryTTL = max(oidcDiscoveryTTL, 300)
-        self.oidcClockSkew = min(max(oidcClockSkew, 0), 60)
+        // NaN passes through `min`/`max` and would make every time comparison false.
+        self.oidcClockSkew = oidcClockSkew.isNaN ? 60 : min(max(oidcClockSkew, 0), 60)
         self.revocationFeedEnabled = revocationFeedEnabled
         self.revocationPollInterval = revocationPollInterval
     }

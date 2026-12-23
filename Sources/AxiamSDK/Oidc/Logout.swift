@@ -88,7 +88,7 @@ extension AxiamClient {
     /// 4. `nonce` is **absent**. Back-Channel Logout 1.0 §2.4 forbids it, and its presence is
     ///    the documented signature of an ID token being replayed — rejected, not ignored.
     /// 5. At least one of `sid` and `sub` is present. A token naming neither identifies nothing.
-    /// 6. `exp` is in the future and `iat` recent.
+    /// 6. `exp` is present and in the future, and `iat` recent.
     ///
     /// **When ``VerifiedLogoutToken/sid`` is present, end that session only.** Falling back to
     /// "every session for `sub`" when a `sid` was supplied is the same over-reach the server
@@ -163,7 +163,10 @@ extension AxiamClient {
         guard let iat = wire.iat else {
             throw AxiamError.auth(AuthError("logout token carries no `iat`", oauthError: "token_expired"))
         }
-        if let exp = wire.exp, Date(timeIntervalSince1970: exp) <= now.addingTimeInterval(-skew) {
+        guard let exp = wire.exp else {
+            throw AxiamError.auth(AuthError("logout token carries no `exp`", oauthError: "token_expired"))
+        }
+        if Date(timeIntervalSince1970: exp) <= now.addingTimeInterval(-skew) {
             throw AxiamError.auth(AuthError("logout token has expired", oauthError: "token_expired"))
         }
         let issuedAt = Date(timeIntervalSince1970: iat)

@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   computed by anybody.
 - The route guard compares `tenant_id` with the configured `tenantID` only, never with `tenantSlug`
   (CONTRACT.md §10.1 rule 4). **Upgrade note:** a slug-only guard rejects every token.
+- `verifyLogoutToken` refuses a logout token without `exp`, and a NaN `oidcClockSkew` is read as the default
+  instead of disabling the time checks.
 
 ## [1.7.1] - 2026-12-22
 
