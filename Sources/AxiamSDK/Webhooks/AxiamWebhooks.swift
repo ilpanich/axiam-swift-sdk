@@ -114,7 +114,7 @@ public enum AxiamWebhooks {
     ///
     /// - Parameters:
     ///   - secret: the webhook's plaintext secret, wrapped per §7. Its raw UTF-8 bytes are the
-    ///     HMAC key.
+    ///     HMAC key. An empty secret is refused with ``AxiamWebhookError/signatureMismatch``.
     ///   - signatureHeader: the raw `X-Axiam-Signature` value.
     ///   - body: the **raw request body bytes**, exactly as received. See the type's discussion.
     ///   - timestampHeader: the optional `X-Axiam-Timestamp` value. When supplied it MUST equal
@@ -137,6 +137,8 @@ public enum AxiamWebhooks {
         now: Date = Date()
     ) throws -> AxiamWebhookEvent {
         guard tolerance >= 0 else { throw AxiamWebhookError.invalidTolerance }
+        // A MAC under the empty key can be computed by anybody: with no secret, nothing matches.
+        guard !secret.wrapped.isEmpty else { throw AxiamWebhookError.signatureMismatch }
 
         // 1. Parse the header into its `t` field and its (hex-decoded) `v1` candidates.
         let parsed = try parseSignatureHeader(signatureHeader)

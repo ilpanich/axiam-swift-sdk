@@ -54,6 +54,20 @@ final class WebhookTests: XCTestCase {
         }
     }
 
+    // MARK: - empty secret
+
+    /// A MAC under the empty key can be computed by anybody, so it authenticates nothing.
+    func testAnEmptySecretIsRefused() {
+        let forged = header(secret: "")
+        expectFailure(.signatureMismatch) {
+            try AxiamWebhooks.verify(secret: "", signatureHeader: forged, body: body, now: now)
+        }
+        expectFailure(.signatureMismatch) {
+            try AxiamWebhooks.verify(
+                secret: Sensitive(""), headers: ["X-Axiam-Signature": forged], body: body, now: now)
+        }
+    }
+
     // MARK: - 1. valid + fresh
 
     func testValidSignatureAccepted() throws {
