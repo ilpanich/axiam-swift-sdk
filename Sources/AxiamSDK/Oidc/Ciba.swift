@@ -459,7 +459,8 @@ extension AxiamClient {
         tenantID: String?,
         configuration: OidcConfiguration?,
         deadline: Date? = nil,
-        now: @Sendable () -> Date = { Date() }
+        now: @Sendable () -> Date = { Date() },
+        under mark: SessionMark? = nil
     ) async throws -> OidcTokenSet {
         try ensureOpen()
         var form = try cibaClientAuthentication("cibaPoll")
@@ -483,7 +484,9 @@ extension AxiamClient {
             retry: .section16UnlessOAuthError,
             // §34.2 P10: under `cibaAwait` a §16 wait never carries a request past the deadline.
             deadline: deadline,
-            now: now)
+            now: now,
+            session: mark)
+        if let mark { try ensurePollCurrent(mark) }
         guard (200..<300).contains(response.status) else {
             // §34.2 P8: a 5xx is never the answer, whatever its body — it stays transient.
             let error: AxiamError = response.status >= 500
@@ -528,6 +531,9 @@ extension AxiamClient {
     /// - Polling stops at `receivedAt + expiresIn`, even if the server has not said
     ///   `expired_token`; the same `expired_token` outcome is then raised locally.
     ///
+    /// The loop belongs to the session in effect when it was started: a sign-in, logout, close
+    /// or tenant switch on this client abandons it with the authentication error.
+    ///
     /// Returns the token set **without adopting it** as this client's credential — the
     /// posture of `deviceLogin` and `loginClientCredentials`.
     ///
@@ -541,6 +547,7 @@ extension AxiamClient {
         configuration: OidcConfiguration? = nil,
         clock: any CibaClock = SystemCibaClock()
     ) async throws -> OidcTokenSet {
+        let mark = sessionMark()
         let document = try await oidcConfiguration(configuration)
         let deadline = initiated.receivedAt.addingTimeInterval(TimeInterval(initiated.expiresIn))
         var interval = SaneInterval.seconds(initiated.interval, otherwise: Self.cibaDefaultIntervalSeconds)
@@ -560,15 +567,19 @@ extension AxiamClient {
                     oauthError: "expired_token"))
             }
             try await clock.sleep(seconds: wait)
-            try ensureNotClosedWhileWaiting()
+            try ensurePollCurrent(mark)
             do {
-                return try await cibaPollOnce(
+                let tokens = try await cibaPollOnce(
                     authReqID: initiated.authReqID, tenantID: tenantID, configuration: document,
-                    deadline: deadline, now: { clock.now() })
+                    deadline: deadline, now: { clock.now() }, under: mark)
+                try ensurePollCurrent(mark)
+                return tokens
             } catch let failure as CibaRedeemedFailure {
+                try ensurePollCurrent(mark)
                 // §34.2 P9: after the 2xx, terminal — never another poll.
                 throw failure.error
             } catch let deferred as CibaPollDeferred {
+                try ensurePollCurrent(mark)
                 if let hint = deferred.retryAfter { retryAfter = Int(min(hint.rounded(.up), TimeInterval(SaneInterval.maxPollSeconds))) }
                 switch Self.cibaStep(deferred.error) {
                 case .pending, .transient:
@@ -579,6 +590,7 @@ extension AxiamClient {
                     throw deferred.error
                 }
             } catch let error as AxiamError {
+                try ensurePollCurrent(mark)
                 switch Self.cibaStep(error) {
                 case .pending, .transient:
                     continue

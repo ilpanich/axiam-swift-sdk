@@ -146,7 +146,8 @@ extension AxiamClient {
         deviceCode: Sensitive<String>,
         tenantID: String?,
         document: OidcConfiguration,
-        deadline: Date?
+        deadline: Date?,
+        under mark: SessionMark? = nil
     ) async throws -> OidcTokenSet {
         var form = [
             "grant_type": Self.deviceCodeGrantType,
@@ -174,7 +175,10 @@ extension AxiamClient {
             ],
             body: Data(Self.oidcFormEncode(form).utf8),
             retry: .section16TransportOnly,
-            deadline: deadline)
+            deadline: deadline,
+            session: mark)
+        // An abandoned poll goes no further: no key fetch for its answer.
+        if let mark { try ensurePollCurrent(mark) }
         guard (200..<300).contains(response.status) else {
             // §14.2 rule 6 (contract 1.64, amended): a `5xx` is a transport failure whatever its
             // body. The status is read BEFORE the body — AXIAM answers an internal failure
@@ -232,15 +236,21 @@ extension AxiamClient {
     /// `slow_down`: the next wait is the longer of the interval and `Retry-After`, it stands in
     /// for that one interval, the interval itself is unchanged, and when the wait would pass the
     /// deadline the loop raises `expired_token` at once and sends nothing after it.
+    /// The loop belongs to the session in effect when it was started: a sign-in, logout, close or
+    /// tenant switch on this client abandons it with the authentication error.
     public func deviceLogin(
         scope: String? = nil,
         tenantID: String? = nil,
         configuration: OidcConfiguration? = nil,
         onAuthorization: @Sendable (DeviceAuthorization) -> Void
     ) async throws -> OidcTokenSet {
+        let mark = sessionMark()
         let document = try await oidcConfiguration(configuration)
+        try ensurePollCurrent(mark)
         let authorization = try await deviceAuthorize(
             scope: scope, tenantID: tenantID, configuration: document)
+
+        try ensurePollCurrent(mark)
 
         // Rule 2: the caller gets the codes before the first poll, always.
         onAuthorization(authorization)
@@ -268,18 +278,22 @@ extension AxiamClient {
                     oauthError: "expired_token"))
             }
             try await _sleep(wait)
-            try ensureNotClosedWhileWaiting()
+            try ensurePollCurrent(mark)
 
             do {
-                return try await devicePollOnce(
+                let tokens = try await devicePollOnce(
                     deviceCode: authorization.deviceCode, tenantID: tenantID, document: document,
-                    deadline: deadline)
+                    deadline: deadline, under: mark)
+                try ensurePollCurrent(mark)
+                return tokens
             } catch let limited as DevicePollDeferred {
+                try ensurePollCurrent(mark)
                 // Rule 9 (a 429) and rule 6 (a 5xx left after §16): not terminal, never the
                 // polling signal, and its `Retry-After` is the floor of the next wait.
                 retryAfter = limited.retryAfter ?? 0
                 continue
             } catch let error as AxiamError {
+                try ensurePollCurrent(mark)
                 guard case let .auth(authError) = error, let code = authError.oauthError else {
                     // §14.2 rule 6: a 5xx (whatever its body) or a transport failure is not
                     // terminal. It already went through the §16 bounded retry inside the poll;

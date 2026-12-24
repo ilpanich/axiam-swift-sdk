@@ -755,8 +755,8 @@ final class SessionMatrixTests: XCTestCase {
         return (AxiamClient(config: config, transport: transport), configuration)
     }
 
-    /// The polling loops act for no session of this client (they adopt nothing and carry none of
-    /// its credentials), so only `close` ends them: with an error, before another request.
+    /// `close` ends a polling loop with an error, before another request. The other session
+    /// changes are in `PollSessionTests`.
     func testRow18ACloseEndsAPollingLoop() async throws {
         let device = GateTransport()
         let (client, configuration) = try pollingClient(device)

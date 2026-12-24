@@ -112,6 +112,10 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
 
 ### Fixed
 
+- `deviceLogin` and `cibaAwait` belong to the session in effect when they are called. A sign-in,
+  logout, close or tenant switch now abandons them with the authentication error (before, only
+  close did), and their tokens are not returned. Upgrade: sign in first, then start polling; an
+  application that signs a user in while a poll runs must start the poll on a separate client.
 - A `401` that arrives after another call has already refreshed is answered by sending the request
   again with the new token; it no longer starts a second refresh.
 - Sign-ins are ordered by when they started. The later-started one wins even if the earlier one

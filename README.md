@@ -1352,6 +1352,11 @@ Polling follows §14.2 exactly, and four of its rules are the ones implementatio
   body as the `rate_limit_exceeded` `AuthError` (a `429` without one as the `NetworkError`); the
   loop is what waits.
 
+A polling loop (`deviceLogin`, `cibaAwait`) belongs to the session in effect when it was called,
+though it adopts nothing: a sign-in, logout, `close` or tenant switch on the same client abandons
+it with an `AuthError`, and nothing more is sent. An application that signs users in while a device
+grant waits gives the grant a client of its own.
+
 Runnable: [`Examples/DeviceLogin`](Examples/DeviceLogin/main.swift).
 
 ## Token exchange (§15)

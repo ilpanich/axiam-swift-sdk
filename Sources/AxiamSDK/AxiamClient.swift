@@ -885,6 +885,16 @@ public actor AxiamClient {
         }
     }
 
+    /// §9 rule 10: a polling loop belongs to the session in effect when it was started.
+    func ensurePollCurrent(_ mark: SessionMark) throws {
+        try ensureNotClosedWhileWaiting()
+        guard mark == sessionMark() else {
+            throw AxiamError.auth(AuthError(
+                "The session or acting tenant changed while this call was polling; it was "
+                + "abandoned."))
+        }
+    }
+
     /// The §9 refresh for a request sent under `mark` with the token of refresh number
     /// `carried`; `mark` still holds when this returns. No refresh if one has replaced that
     /// token since (rule 6(d)).
