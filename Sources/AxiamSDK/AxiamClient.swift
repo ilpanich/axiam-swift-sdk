@@ -40,6 +40,9 @@ public actor AxiamClient {
     /// outcome has settled and before ``vacate(_:)`` clears it — so a non-`nil` value does *not*
     /// by itself mean a refresh is on the wire (§9 rule 6b). See ``refreshOnce()``.
     private var refreshTask: Task<Void, Error>?
+    /// Successful refreshes so far: a request notes it when sent, so that a `401` arriving
+    /// after another refresh is replayed instead of refreshed for.
+    private(set) var refreshCount = 0
     /// The session generation, advanced by every sign-in, logout and close. A response commits
     /// cookies or tokens only if it still holds the value it was sent under (§9 rule 8).
     private var generation = 0
@@ -882,10 +885,12 @@ public actor AxiamClient {
         }
     }
 
-    /// The §9 refresh for a request sent under `mark`, which still holds when this returns.
-    func refreshForReplay(_ mark: SessionMark) async throws {
+    /// The §9 refresh for a request sent under `mark` with the token of refresh number
+    /// `carried`; `mark` still holds when this returns. No refresh if one has replaced that
+    /// token since (rule 6(d)).
+    func refreshForReplay(_ mark: SessionMark, carried: Int) async throws {
         try ensureSameSession(mark)
-        try await refreshOnce()
+        if carried == refreshCount { try await refreshOnce() }
         try ensureSameSession(mark)
     }
 
@@ -938,6 +943,7 @@ public actor AxiamClient {
             if response.status == 401 { session.active = false } // must re-authenticate (§9.3)
             throw mapError(response)
         }
+        refreshCount &+= 1
         memo.clear() // §17.1 rule 9
     }
 
@@ -1250,6 +1256,7 @@ public actor AxiamClient {
             var status: Int?
             var thrown: Error?
             var response: HTTPResponseData?
+            let carried = refreshCount
             do {
                 response = try await rawSend(method: .post, path: path, body: body)
                 status = response?.status
@@ -1281,7 +1288,7 @@ public actor AxiamClient {
             // direction only — the §16 budget is NOT reset by a §9 refresh occurring
             // mid-operation, so the post-refresh call below is exactly one attempt.
             if response.status == 401, canRefresh {
-                try await refreshForReplay(mark)
+                try await refreshForReplay(mark, carried: carried)
                 telemetry.emit(.requestStart(
                     operation: operation, method: "POST", pathTemplate: template,
                     attempt: attempt + 1))
@@ -1687,7 +1694,9 @@ extension AxiamClient {
 
     /// The §9 single-flight refresh. Reached rather than reimplemented: a management layer
     /// with its own refresh would put 147 endpoints outside this client's one guard.
-    func managementRefresh(_ mark: SessionMark) async throws { try await refreshForReplay(mark) }
+    func managementRefresh(_ mark: SessionMark, carried: Int) async throws {
+        try await refreshForReplay(mark, carried: carried)
+    }
 }
 
 // MARK: - Internal test seams

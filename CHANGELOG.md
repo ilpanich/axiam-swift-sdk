@@ -112,6 +112,8 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
 
 ### Fixed
 
+- A `401` that arrives after another call has already refreshed is answered by sending the request
+  again with the new token; it no longer starts a second refresh.
 - Sign-ins are ordered by when they started. The later-started one wins even if the earlier one
   completed first; one that completes after a later-started one was adopted fails with the
   authentication error.

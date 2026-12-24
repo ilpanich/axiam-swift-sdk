@@ -76,6 +76,7 @@ extension AxiamClient {
             var status: Int?
             var thrown: Error?
             var response: HTTPResponseData?
+            let carried = refreshCount
             do {
                 response = try await managementRawSend(
                     method: method, path: path, query: query, body: body, under: mark)
@@ -108,7 +109,7 @@ extension AxiamClient {
             // direction only — a refresh does NOT reset the §16 budget, so this is exactly
             // one further attempt.
             if response.status == 401, managementCanRefresh(), !carriesPassword {
-                try await managementRefresh(mark)
+                try await managementRefresh(mark, carried: carried)
                 telemetry.emit(.requestStart(
                     operation: operation, method: method.rawValue,
                     pathTemplate: template, attempt: attempt + 1))
