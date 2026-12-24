@@ -64,7 +64,8 @@ extension AxiamClient {
         let retryable = method == .get && config.retryEnabled
         let budget = retryable ? Retry.maxAttempts : 1
 
-        let mark = sessionMark()
+        let now = sessionMark()
+        let mark = SessionPin.current?.mark(for: self, now: now) ?? now
         for attempt in 1...budget {
             try ensureSameSession(mark)
             telemetry.emit(.requestStart(

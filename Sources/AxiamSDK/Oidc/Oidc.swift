@@ -542,21 +542,17 @@ extension AxiamClient {
         let payload = try JSONSerialization.data(withJSONObject: body)
         // §12.1 note 8: these endpoints are unauthenticated, so on a first call no `axiam_csrf`
         // cookie exists yet and no `X-CSRF-Token` header is sent. §3 step 3 governs, and
-        // `federationSessionPost` follows it — it never invents a value.
-        let response = try await federationSessionPost(path: path, body: payload)
+        // `completionSend` follows it — it never invents a value.
+        let answer = try await completionSend(path: path, body: payload)
+        let response = try completionResponse(answer)
         guard (200..<300).contains(response.status) else { throw oidcMapError(response) }
         let wire: SsoCompleteWire = try oidcDecode(SsoCompleteWire.self, response.body, context)
 
         // §17.1 rule 9 / §5.2 rule 1: this completes a NEW session — the subject may be a
-        // different principal than whatever this client held before, so the decision memo
-        // is cleared and the acting-tenant gate is reset. `SsoCompleteWire` carries no
-        // `LoginUserInfo` (§12.1 note 6: only `user_id`/`session_id`/`expires_in`/
-        // `redirect_uri`), so `adoptSessionAfterCeremony()` with no user is the SAFE
-        // reading: the gate becomes "unknown" rather than carrying forward whatever a
-        // PREVIOUS session's principal was. A refused completion (the guard above) never
-        // reaches here, so the gate is left exactly as it was on failure.
-        clearDecisionMemo()
-        adoptSessionAfterCeremony()
+        // different principal than whatever this client held before. `SsoCompleteWire` carries
+        // no `LoginUserInfo` (§12.1 note 6), so the acting-tenant gate becomes "unknown". A
+        // refused completion (the guard above) never reaches here.
+        try adoptCompletion(answer)
 
         return SsoCompleteResult(
             userID: wire.user_id, sessionID: wire.session_id, expiresIn: wire.expires_in,

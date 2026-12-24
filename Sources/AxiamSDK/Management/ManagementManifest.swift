@@ -659,6 +659,13 @@ public struct ManifestApi: Sendable {
     /// Validates the manifest before the first read, so an incoherent one is refused up front
     /// rather than halfway through.
     public func plan(_ manifest: Manifest) async throws -> ManagementPlan {
+        // One session and acting tenant from the first read to the last.
+        try await SessionPin.$current.withValue(SessionPin.current ?? SessionPin()) {
+            try await computePlan(manifest)
+        }
+    }
+
+    private func computePlan(_ manifest: Manifest) async throws -> ManagementPlan {
         let entities = try Self.ordered(manifest)
         var cache: [ManifestKind: [String: Existing]] = [:]
         var changes: [PlannedChange] = []
@@ -869,6 +876,12 @@ public struct ManifestApi: Sendable {
     /// run only afterward, because a binding names a role and a subject that this same
     /// apply may just have created.
     public func apply(_ manifest: Manifest) async throws -> ApplyReport {
+        try await SessionPin.$current.withValue(SessionPin.current ?? SessionPin()) {
+            try await computeAndApply(manifest)
+        }
+    }
+
+    private func computeAndApply(_ manifest: Manifest) async throws -> ApplyReport {
         // `self.` and a distinct local name on purpose: `let plan = try await plan(...)`
         // reads as a shadowing puzzle even where the compiler accepts it.
         let computed = try await self.plan(manifest)

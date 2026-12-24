@@ -168,6 +168,7 @@ public struct ManagementPager<Item: Sendable>: AsyncSequence, Sendable {
         private let fetch: @Sendable (PageRequest) async throws -> Page<Item>
         private var buffer: [Item] = []
         private var index = 0
+        private let pin = SessionPin()
 
         init(request: PageRequest, fetch: @escaping @Sendable (PageRequest) async throws -> Page<Item>) {
             self.request = request
@@ -177,7 +178,11 @@ public struct ManagementPager<Item: Sendable>: AsyncSequence, Sendable {
         public mutating func next() async throws -> Item? {
             while index >= buffer.count {
                 guard let current = request else { return nil }
-                let page = try await fetch(current)
+                let fetch = self.fetch
+                // Every page of one walk, under one session and acting tenant.
+                let page = try await SessionPin.$current.withValue(SessionPin.current ?? pin) {
+                    try await fetch(current)
+                }
                 if page.isEmpty {
                     request = nil
                     buffer = []

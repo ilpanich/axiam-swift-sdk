@@ -96,12 +96,13 @@ extension AxiamClient {
             setup_token: setupToken.expose(),
             totp_code: totpCode
         ))
-        let http = try await webauthnRawSend(path: AccountPath.mfaSetupConfirm, body: body)
+        let answer = try await completionSend(path: AccountPath.mfaSetupConfirm, body: body)
+        let http = try completionResponse(answer)
         guard http.status == 200 else { throw webauthnMapError(http, "mfaSetupConfirm failed") }
 
         let success = try accountDecode(LoginSuccessResponse.self, http)
         let user = success.toUser()
-        adoptSessionAfterCeremony(user: user)
+        try adoptCompletion(answer, user: user)
         return user
     }
 

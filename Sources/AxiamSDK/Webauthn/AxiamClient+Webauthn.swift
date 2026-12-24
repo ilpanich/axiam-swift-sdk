@@ -211,14 +211,15 @@ extension AxiamClient {
                 "credential_name": credentialName,
             ]
         )
-        let http = try await setupTokenRawSend(path: WebauthnPath.setupRegisterFinish, body: body)
+        let answer = try await setupTokenCompletionSend(path: WebauthnPath.setupRegisterFinish, body: body)
+        let http = try completionResponse(answer)
         guard http.status == 200 else {
             throw webauthnFinishErrorSurfacingPolicyMessage(http, operation: "webauthnSetupRegisterFinish")
         }
 
         let success = try webauthnDecode(LoginSuccessResponse.self, http)
         let user = success.toUser()
-        adoptSessionAfterCeremony(user: user)
+        try adoptCompletion(answer, user: user)
         return user
     }
 
@@ -275,11 +276,12 @@ extension AxiamClient {
             response: response,
             operation: operation
         )
-        let http = try await webauthnRawSend(path: path, body: body)
+        let answer = try await completionSend(path: path, body: body)
+        let http = try completionResponse(answer)
         guard http.status == 200 else { throw webauthnMapError(http, "\(operation) failed") }
 
         let wire = try webauthnDecode(WebauthnLoginResponse.self, http)
-        adoptSessionAfterCeremony()
+        try adoptCompletion(answer, accessToken: wire.access_token)
         return WebauthnLoginResult(
             accessToken: Sensitive(wire.access_token),
             refreshToken: Sensitive(wire.refresh_token),
