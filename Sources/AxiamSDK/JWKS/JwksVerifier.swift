@@ -8,11 +8,52 @@ struct Jwk: Decodable, Sendable {
     let x: String?
     let kid: String?
     let use: String?
+    /// The key's `alg`: `nil` only when the member is absent. A member that is present and is not
+    /// a string (`null` included) is kept as `""`, so it is never read as absent.
     let alg: String?
+
+    /// Whether this key may verify an EdDSA signature (CONTRACT.md §12.4 rule 1): an Ed25519 OKP
+    /// key whose `alg` is `EdDSA`, or absent, which the key type then implies.
+    var verifiesEdDSA: Bool {
+        kty == "OKP" && crv == "Ed25519" && (alg ?? "EdDSA") == "EdDSA"
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kty, crv, x, kid, use, alg
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        kty = try container.decode(String.self, forKey: .kty)
+        crv = try container.decodeIfPresent(String.self, forKey: .crv)
+        x = try container.decodeIfPresent(String.self, forKey: .x)
+        kid = try container.decodeIfPresent(String.self, forKey: .kid)
+        use = try container.decodeIfPresent(String.self, forKey: .use)
+        alg = container.contains(.alg) ? (try? container.decode(String.self, forKey: .alg)) ?? "" : nil
+    }
 }
 
+/// A JWKS, decoded entry by entry: an entry this SDK cannot read is skipped and the rest of the
+/// set still loads.
 struct JwksDocument: Decodable, Sendable {
     let keys: [Jwk]
+
+    private enum CodingKeys: String, CodingKey {
+        case keys
+    }
+
+    private struct Entry: Decodable {
+        let key: Jwk?
+
+        init(from decoder: any Decoder) {
+            key = try? Jwk(from: decoder)
+        }
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        keys = try container.decode([Entry].self, forKey: .keys).compactMap(\.key)
+    }
 }
 
 /// The header of a JWS/JWT (`alg`, `kid`, `typ`).
@@ -299,7 +340,7 @@ actor JwksVerifier {
         guard let jwk = selected else {
             throw AuthError("No matching EdDSA key in the JWKS for the token's 'kid'.", oauthError: "unknown_kid")
         }
-        guard jwk.kty == "OKP", jwk.crv == "Ed25519", let x = jwk.x, let rawKey = Base64URL.decode(x) else {
+        guard jwk.verifiesEdDSA, let x = jwk.x, let rawKey = Base64URL.decode(x) else {
             throw AuthError("JWKS key is not a usable Ed25519 (OKP) key.")
         }
 
@@ -342,7 +383,7 @@ actor JwksVerifier {
     /// invitation to guess.
     private func selectKey(from keys: [Jwk], kid: String?) -> Jwk? {
         guard let kid else { return nil }
-        return keys.first { $0.kid == kid && $0.kty == "OKP" && $0.crv == "Ed25519" }
+        return keys.first { $0.kid == kid && $0.verifiesEdDSA }
     }
 
     /// Seconds since `instant`, or `nil` when the clock reads earlier than it (it was stepped

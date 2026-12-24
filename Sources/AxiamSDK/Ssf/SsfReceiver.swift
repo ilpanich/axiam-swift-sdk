@@ -465,7 +465,8 @@ public actor SsfReceiver {
         }
 
         // 5.
-        guard jwk.kty == "OKP", jwk.crv == "Ed25519",
+        // The key decides the algorithm, not the header (§12.4 rule 1).
+        guard jwk.verifiesEdDSA,
               let x = jwk.x, let raw = Base64URL.decode(x),
               let publicKey = try? Curve25519.Signing.PublicKey(rawRepresentation: raw)
         else {

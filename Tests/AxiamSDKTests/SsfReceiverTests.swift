@@ -214,6 +214,19 @@ final class SsfReceiverTests: XCTestCase {
         XCTAssertEqual(tampered, .invalidKey)
     }
 
+    func testAKeyWhoseAlgIsNotEdDSAVerifiesNoSET() async throws {
+        let key = SetKey.generate()
+        for alg in ["ES256", "", NSNull(), 7] as [Any] {
+            var jwk = key.jwk
+            jwk["alg"] = alg
+            let transport = RoutedTransport()
+            transport.route("GET", "/oauth2/jwks", [.json(200, object: ["keys": [["kid": "odd"], jwk]])])
+            let receiver = try await makeReceiver(transport)
+            let refused = await reason(receiver, key.signSet(Self.claims()))
+            XCTAssertEqual(refused, .invalidKey, "alg \(alg)")
+        }
+    }
+
     // MARK: - 4. iss, aud
 
     func testAnotherIssuerOrAudienceIsRefused() async throws {
