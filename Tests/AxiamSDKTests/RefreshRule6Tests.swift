@@ -58,9 +58,22 @@ final class RefreshRule6Tests: XCTestCase {
         }
     }
 
+    /// The logout waits for the refresh (rule 9), so the refresh is released once the client has
+    /// been cleared, not after the logout has returned.
     func testARefreshOvertakenByALogoutIsDiscarded() async throws {
-        let (client, _, refused) = try await overtakenRefresh { try await $0.logout() }
-        XCTAssertTrue(refused)
+        let transport = RefreshProbeTransport(parkFirstRefresh: true)
+        let client = AxiamClient(config: try TestKit.makeConfig(port: 0), transport: transport)
+        _ = try await client.login(email: "a@b.c", password: "pw")
+        let caller = Task { try await client.refresh() }
+        await transport.awaitRefreshStarted()
+        let logout = Task { try await client.logout() }
+        while await client._cookieCount() != 0 { await Task.yield() }
+        transport.release()
+        try await logout.value
+        do {
+            try await caller.value
+            XCTFail("the overtaken refresh must fail its caller")
+        } catch AxiamError.auth {}
         let cookies = await client._cookieCount()
         XCTAssertEqual(cookies, 0)
         let signedIn = await client._hasSession()

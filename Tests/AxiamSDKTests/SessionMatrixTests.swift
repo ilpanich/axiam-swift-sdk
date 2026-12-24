@@ -115,8 +115,12 @@ final class SessionMatrixTests: XCTestCase {
             let gate = transport.hold("/auth/refresh")
             let pending = Task { try await client.refresh() }
             await gate.arrived.wait()
-            if close { try await client.close() } else { try await client.logout() }
+            // A logout waits for the refresh (rule 9), so it is released before the logout ends.
+            let logout = Task { if !close { try await client.logout() } }
+            if close { try await client.close() }
+            while await client._cookieCount() != 0 { await Task.yield() }
             gate.release.signal()
+            try await logout.value
             await assertAuthError("in flight, close \(close)") { try await pending.value }
             let cookies = await client._cookieCount()
             XCTAssertEqual(cookies, 0)
@@ -127,8 +131,12 @@ final class SessionMatrixTests: XCTestCase {
             let second = GateTransport()
             let other = try makeClient(second)
             try await login(other)
+            // The hook runs inside the refresh, which the logout waits for: start it, do not await.
+            let started = ProbeBox<Task<Void, Error>?>(nil)
             await other._setRefreshStartHook { [other] in
-                if close { try? await other.close() } else { try? await other.logout() }
+                if close { try? await other.close(); return }
+                started.value = Task { try await other.logout() }
+                while await other._cookieCount() != 0 { await Task.yield() }
             }
             do {
                 try await other.refresh()
@@ -137,6 +145,7 @@ final class SessionMatrixTests: XCTestCase {
             } catch {
                 XCTFail("created, close \(close): \(error)")
             }
+            try await started.value?.value
             XCTAssertEqual(second.count("/auth/refresh"), 0, "close \(close)")
         }
     }
