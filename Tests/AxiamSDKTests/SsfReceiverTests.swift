@@ -338,6 +338,19 @@ final class SsfReceiverTests: XCTestCase {
         XCTAssertEqual(fractional.iat, Int(now))
     }
 
+    func testANbfMoreThanTheLeadAheadIsRefused() async throws {
+        let key = SetKey.generate()
+        let transport = RoutedTransport()
+        transport.route("GET", "/oauth2/jwks", [Self.jwksReply([key])])
+        let receiver = try await makeReceiver(transport)
+        let now = 1_791_500_000.0
+        for nbf: Any in [now + 301, now + 3600, "soon", NSNull(), -1] {
+            let refused = await reason(receiver, key.signSet(Self.with(Self.claims(), "nbf", nbf)))
+            XCTAssertEqual(refused, .invalidRequest, "nbf \(nbf)")
+        }
+        _ = try await receiver.verifySet(key.signSet(Self.with(Self.claims(), "nbf", now + 300)))
+    }
+
     func testARecordedJtiOutlivesTheWindowItsSetIsAcceptedIn() async throws {
         let key = SetKey.generate()
         let transport = RoutedTransport()

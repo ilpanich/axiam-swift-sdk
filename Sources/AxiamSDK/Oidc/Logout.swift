@@ -181,6 +181,11 @@ extension AxiamClient {
         if Date(timeIntervalSince1970: exp) <= now.addingTimeInterval(-skew) {
             throw AxiamError.auth(AuthError("logout token has expired", oauthError: "token_expired"))
         }
+        // The skew is already at most 60 s. AXIAM's own logout tokens carry no `nbf`.
+        if let notBefore = NumericDate.seconds(claims["nbf"]),
+           Date(timeIntervalSince1970: notBefore) > now.addingTimeInterval(skew) {
+            throw AxiamError.auth(AuthError("logout token is not yet valid", oauthError: "token_expired"))
+        }
         let issuedAt = Date(timeIntervalSince1970: iat)
         guard issuedAt <= now.addingTimeInterval(skew) else {
             throw AxiamError.auth(AuthError("logout token `iat` is in the future", oauthError: "token_expired"))

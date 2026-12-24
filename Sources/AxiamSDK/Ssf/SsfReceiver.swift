@@ -523,6 +523,12 @@ public actor SsfReceiver {
         guard issuedAt >= current - replayWindow, issuedAt <= current + Self.maximumIssuedAtLead else {
             throw Self.refuse(.invalidRequest, "iat is outside the accepted window")
         }
+        if claims["nbf"] != nil {
+            guard let notBefore = NumericDate.seconds(claims["nbf"]),
+                  notBefore <= now().timeIntervalSince1970 + Self.maximumIssuedAtLead else {
+                throw Self.refuse(.invalidRequest, "nbf is not a time, or is in the future")
+            }
+        }
         guard let subID = claims["sub_id"], case .object = subID else {
             throw Self.refuse(.invalidRequest, "no sub_id object")
         }

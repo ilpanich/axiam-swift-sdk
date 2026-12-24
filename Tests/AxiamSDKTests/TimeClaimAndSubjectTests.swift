@@ -112,6 +112,10 @@ final class TimeClaimAndSubjectTests: XCTestCase {
                     XCTAssertFalse(accepted, "\(name) \(value)")
                 }
             }
+            let future = await accepts(claims.merging(["nbf": now + 3600]) { $1 })
+            XCTAssertFalse(future, "a nbf an hour ahead")
+            let past = await accepts(claims.merging(["nbf": now - 10]) { $1 })
+            XCTAssertTrue(past)
             for name in ["sub", "sid"] {
                 for value: Any in ["", 7, NSNull()] {
                     let accepted = await accepts(claims.merging([name: value]) { $1 })
