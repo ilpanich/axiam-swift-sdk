@@ -112,6 +112,9 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
 
 ### Fixed
 
+- Sign-ins are ordered by when they started. The later-started one wins even if the earlier one
+  completed first; one that completes after a later-started one was adopted fails with the
+  authentication error.
 - `logout` waits for a running refresh also when the access token is still valid, and ends the
   session with what the refresh returned. If that refresh fails, the logout is still sent once.
 - **A walk with a limit above 200 no longer skips rows.** The server returns at most 200 rows

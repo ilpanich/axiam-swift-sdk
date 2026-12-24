@@ -43,6 +43,11 @@ public actor AxiamClient {
     /// The session generation, advanced by every sign-in, logout and close. A response commits
     /// cookies or tokens only if it still holds the value it was sent under (§9 rule 8).
     private var generation = 0
+    /// Sign-ins are ordered by start: the number of the latest one started and of the latest
+    /// one adopted, and the logouts so far.
+    private var signInsStarted = 0
+    private var adoptedSignIn = 0
+    private var logouts = 0
     /// Set by ``logout()`` and cleared by the next session: until then an authenticated call
     /// makes no request (§9 rule 9).
     private var signedOut = false
@@ -218,7 +223,13 @@ public actor AxiamClient {
         // answer. Entries are keyed by subject rather than session, so a login that failed still
         // means this caller is done with the principal whose decisions are cached.
         memo.clear()
-        let started = generation
+        return try await passwordSignIn(email: email, password: password, ticket: startSignIn())
+    }
+
+    /// `POST /api/v1/auth/login` for the sign-in `ticket` stands for.
+    private func passwordSignIn(
+        email: String, password: String, ticket: SignInTicket
+    ) async throws -> LoginResult {
         let request = LoginRequest(
             username_or_email: email,
             password: password,
@@ -228,7 +239,7 @@ public actor AxiamClient {
             org_slug: config.orgSlug
         )
         let body = try encode(request)
-        let answer = try await signInSend(path: "api/v1/auth/login", body: body, startedUnder: started)
+        let answer = try await signInSend(path: "api/v1/auth/login", body: body, ticket: ticket)
         return try loginOutcome(answer)
     }
 
@@ -245,7 +256,7 @@ public actor AxiamClient {
             return .authenticated(user)
         case 202:
             let mfa = try decode(MfaRequiredResponse.self, response.body)
-            try ensureSignInCurrent(answer.startedUnder)
+            try ensureSignInCurrent(answer.ticket)
             session.challengeToken = Sensitive(mfa.challenge_token)
             return .mfaRequired(availableMethods: mfa.available_methods)
         case 403:
@@ -258,7 +269,7 @@ public actor AxiamClient {
             // gap needs the token in hand.
             if let setup = try? JSONDecoder().decode(MfaSetupRequiredResponse.self, from: response.body),
                setup.mfa_setup_required, !setup.setup_token.isEmpty {
-                try ensureSignInCurrent(answer.startedUnder)
+                try ensureSignInCurrent(answer.ticket)
                 return .mfaSetupRequired(setupToken: Sensitive(setup.setup_token))
             }
             throw mapError(response)
@@ -273,13 +284,13 @@ public actor AxiamClient {
     public func verifyMfa(_ code: String) async throws {
         try ensureOpen()
         memo.clear() // §17.1 rule 9
-        let started = generation
+        let ticket = startSignIn()
         guard let challenge = session.challengeToken else {
             throw AxiamError.auth(AuthError("No MFA challenge in progress; call login first."))
         }
         let request = MfaVerifyRequest(challenge_token: challenge.wrapped, totp_code: code)
         let body = try encode(request)
-        let answer = try await signInSend(path: "api/v1/auth/mfa/verify", body: body, startedUnder: started)
+        let answer = try await signInSend(path: "api/v1/auth/mfa/verify", body: body, ticket: ticket)
         let response = try completionResponse(answer)
         guard response.status == 200 else { throw mapError(response) }
         let success = try decode(LoginSuccessResponse.self, response.body)
@@ -313,6 +324,7 @@ public actor AxiamClient {
         try ensureOpen()
         // A sign-in still on the wire is overtaken, also when there is nothing else to end.
         generation &+= 1
+        logouts &+= 1
         try ensureSignedIn()
         // The credentials this needs are detached; the client keeps none.
         let held = session
@@ -498,7 +510,7 @@ public actor AxiamClient {
                 + "configure AxiamConfig.clientCertificate. No request was sent."))
         }
         memo.clear() // §17.1 rule 9: this is a login.
-        let started = generation
+        let ticket = startSignIn()
         let response = try await deviceRawSend()
         guard response.status == 200 else {
             // §6.1 rule 8: every refusal is a 401 (-> AuthError). A 429 (-> NetworkError)
@@ -514,7 +526,7 @@ public actor AxiamClient {
         // header as asked and lets the server's 403 answer). No cookie of this response
         // is kept.
         try adopt(
-            SignInAnswer(response: nil, url: config.baseURL, startedUnder: started),
+            SignInAnswer(response: nil, url: config.baseURL, ticket: ticket),
             deviceToken: token)
 
         return DeviceLoginResult(accessToken: token, tokenType: wire.token_type, expiresIn: wire.expires_in)
@@ -776,12 +788,19 @@ public actor AxiamClient {
         }
     }
 
-    /// Refuses a sign-in that a logout, a close or another sign-in has overtaken.
-    private func ensureSignInCurrent(_ startedUnder: Int) throws {
-        guard startedUnder == generation, !closed else {
+    /// Taken when a sign-in starts.
+    private func startSignIn() -> SignInTicket {
+        signInsStarted &+= 1
+        return SignInTicket(number: signInsStarted, logouts: logouts)
+    }
+
+    /// Refuses a sign-in overtaken by a logout, a close, or the adoption of a sign-in that
+    /// started after it. One that started later and failed does not count.
+    private func ensureSignInCurrent(_ ticket: SignInTicket) throws {
+        guard ticket.logouts == logouts, ticket.number > adoptedSignIn, !closed else {
             throw AxiamError.auth(AuthError(
-                "A logout, a close or another sign-in completed while this sign-in was in flight; "
-                + "nothing of it was kept."))
+                "A logout or a close completed, or a sign-in started after this one did, while "
+                + "this sign-in was in flight; nothing of it was kept."))
         }
     }
 
@@ -794,7 +813,8 @@ public actor AxiamClient {
         deviceToken: Sensitive<String>? = nil,
         accessToken: String? = nil
     ) throws {
-        try ensureSignInCurrent(answer.startedUnder)
+        try ensureSignInCurrent(answer.ticket)
+        adoptedSignIn = answer.ticket.number
         var next = SessionState()
         // Nothing of the previous session survives; other cookies (a load balancer's) do.
         next.cookies = session.cookies
@@ -1005,7 +1025,7 @@ public actor AxiamClient {
         try ensureOpen()
         // §17.1 rule 9: cleared on the CALLER'S INTENT to change credentials.
         memo.clear()
-        let signIn = generation
+        let signIn = startSignIn()
 
         let exchange = try Opaque.startLogin(password: password)
         // A no-op once finish() has spent the handle; the point is the paths where
@@ -1051,7 +1071,7 @@ public actor AxiamClient {
             // the ones a caller already gets, and this call's outcome IS the outcome: its success
             // on success, its error on failure.
             try ensureSignInCurrent(signIn)
-            return try await login(email: usernameOrEmail, password: password)
+            return try await passwordSignIn(email: usernameOrEmail, password: password, ticket: signIn)
         }
 
         let body = try encode(
@@ -1061,7 +1081,7 @@ public actor AxiamClient {
         // are too. An application must be able to keep one result handler when a
         // tenant moves to OPAQUE, which it cannot if a branch is missing here.
         return try loginOutcome(try await signInSend(
-            path: "api/v1/auth/opaque/login/finish", body: body, startedUnder: signIn))
+            path: "api/v1/auth/opaque/login/finish", body: body, ticket: signIn))
     }
 
     /// Builds a registration record for `password`, to send with any request that sets one:
@@ -1347,11 +1367,11 @@ public actor AxiamClient {
     }
 
     /// Send a sign-in request. Its response is stored by nothing but ``adopt``.
-    private func signInSend(path: String, body: Data, startedUnder: Int) async throws -> SignInAnswer {
+    private func signInSend(path: String, body: Data, ticket: SignInTicket) async throws -> SignInAnswer {
         let url = config.baseURL.appendingPathComponent(path)
         let response = try await transport.execute(
             requestSpec(method: .post, url: url, body: body), timeout: config.requestTimeout)
-        return SignInAnswer(response: response, url: url, startedUnder: startedUnder)
+        return SignInAnswer(response: response, url: url, ticket: ticket)
     }
 
     /// Close one §16/§19 attempt: emit its `requestEnd`, and — when another attempt is
@@ -1507,13 +1527,13 @@ extension AxiamClient {
     var configuredOrgSlug: String? { config.orgSlug }
 
     /// The §24.3 / §25.2 rule 2 and §12.1 completions: the JSON POST that answers with a session,
-    /// and its adoption. `startedUnder` is read before the request is sent.
+    /// and its adoption. The sign-in's ticket is taken before the request is sent.
     ///
     /// `user` is `nil` when the completion's response carries no `LoginUserInfo` (a plain WebAuthn
     /// authentication, an SSO/federation completion). That resets the §5.2 acting-tenant gate to
     /// "unknown" rather than leaving a previous principal's `organizationLevel` in place.
     func completionSend(path: String, body: Data) async throws -> SignInAnswer {
-        try await signInSend(path: path, body: body, startedUnder: generation)
+        try await signInSend(path: path, body: body, ticket: startSignIn())
     }
 
     nonisolated func completionResponse(_ answer: SignInAnswer) throws -> HTTPResponseData {
@@ -1548,10 +1568,10 @@ extension AxiamClient {
     /// `setup/register/finish` completes a login (§24.3 rule 2): as ``setupTokenRawSend``, its
     /// response stored by nothing but ``adoptCompletion(_:user:accessToken:)``.
     func setupTokenCompletionSend(path: String, body: Data) async throws -> SignInAnswer {
-        let started = generation
+        let ticket = startSignIn()
         let spec = setupTokenSpec(path: path, body: body)
         let response = try await transport.execute(spec, timeout: config.requestTimeout)
-        return SignInAnswer(response: response, url: spec.url, startedUnder: started)
+        return SignInAnswer(response: response, url: spec.url, ticket: ticket)
     }
 
     private func setupTokenSpec(path: String, body: Data) -> HTTPRequestSpec {
@@ -1754,8 +1774,13 @@ extension LoginSuccessResponse {
 struct SignInAnswer: Sendable {
     let response: HTTPResponseData?
     let url: URL
-    /// The session generation when the sign-in started.
-    let startedUnder: Int
+    let ticket: SignInTicket
+}
+
+/// When a sign-in started: its place among the sign-ins, and the logouts seen by then.
+struct SignInTicket: Sendable {
+    let number: Int
+    let logouts: Int
 }
 
 /// Everything that belongs to one signed-in session, replaced or dropped as a whole.
