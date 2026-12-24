@@ -2325,9 +2325,15 @@ while true {
     let batch = try await client.roles.list(page: request)
     if batch.isEmpty { break }        // NOT `batch.count < request.limit`
     process(batch.items)
+    if batch.total > 0, request.offset + batch.count >= batch.total { break }
     request = batch.nextRequest
 }
 ```
+
+The server returns at most 200 rows a page, whatever `limit` asks for. `nextRequest` advances by
+the rows received; `PageRequest.next()` advances by `limit` and is right only up to 200.
+Stop on an empty page or once `total` has arrived: the organization list ignores `offset`, so it
+never answers an empty one.
 
 A bare JSON array response is not a page and is never modelled as one; those operations return
 an `Array`.
@@ -2348,6 +2354,7 @@ while true {
     let batch = try await client.users.list(page: request)
     if batch.isEmpty { break }
     process(batch.items)
+    if batch.total > 0, request.offset + batch.count >= batch.total { break }
     request = batch.nextRequest            // …so the whole walk stays filtered
 }
 ```

@@ -112,6 +112,12 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
 
 ### Fixed
 
+- **A walk with a limit above 200 no longer skips rows.** The server returns at most 200 rows
+  a page; `…All(page:)` and `Page.nextRequest` now continue at the offset plus the rows received.
+  `PageRequest.next()` sees no page and still advances by `limit`: use it only up to 200.
+- **A walk also ends once the page's `total` has arrived**, not only on an empty page, so
+  `organizations.listAll()` ends although that route ignores `offset`. A loop of your own over
+  `nextRequest` needs the same check.
 - Cookies honour `Max-Age` and `Expires`.
 - After an SSO or WebAuthn sign-in, a client configured with slugs can refresh.
 - `manifest.plan` reads every page, not only the first 200 entries.

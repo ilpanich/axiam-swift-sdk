@@ -399,13 +399,11 @@ final class NetworkManagementTests: XCTestCase {
     func testTheListsReturnPagesAndTheWalkCarriesSearchAndSiteOnEveryRequest() async throws {
         let first = Self.page([Self.segmentObject()], total: 2, offset: 0, limit: 1)
         let second = Self.page([Self.segmentObject()], total: 2, offset: 1, limit: 1)
-        let empty = Self.page([], total: 2, offset: 2, limit: 1)
         let (client, transport) = try await ManagementFixture.signedIn([
             (status: 200, body: first),
-            (status: 200, body: first), (status: 200, body: second), (status: 200, body: empty),
+            (status: 200, body: first), (status: 200, body: second),
             (status: 200, body: Self.page([Self.profileObject()], total: 1, offset: 0, limit: 1)),
             (status: 200, body: Self.page([Self.profileObject()], total: 1, offset: 0, limit: 1)),
-            (status: 200, body: Self.page([], total: 1, offset: 1, limit: 1)),
         ])
 
         let request = PageRequest(offset: 0, limit: 1, search: "lab")
@@ -421,7 +419,6 @@ final class NetworkManagementTests: XCTestCase {
         XCTAssertEqual(transport.requests.dropFirst().map(\.query), [
             "offset=0&limit=1&search=lab&site=default",
             "offset=1&limit=1&search=lab&site=default",
-            "offset=2&limit=1&search=lab&site=default",
         ], "every page of the walk carries the search and the site")
 
         let profiles = try await client.network.listProfiles(page: PageRequest(offset: 0, limit: 1, search: "corp"))
@@ -431,10 +428,9 @@ final class NetworkManagementTests: XCTestCase {
             walked.append(item)
         }
         XCTAssertEqual(walked.count, 1)
-        XCTAssertEqual(transport.requests.suffix(3).map(\.query), [
+        XCTAssertEqual(transport.requests.suffix(2).map(\.query), [
             "offset=0&limit=1&search=corp",
             "offset=0&limit=1&search=corp",
-            "offset=1&limit=1&search=corp",
         ])
     }
 

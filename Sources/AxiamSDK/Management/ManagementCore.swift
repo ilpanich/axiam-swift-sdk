@@ -42,11 +42,11 @@ public struct PageRequest: Sendable, Equatable {
         self.search = search
     }
 
-    /// The page after this one — same size and same term, advanced by exactly `limit`.
+    /// The request after this one — same size and same term, advanced by exactly `limit`.
     ///
-    /// By the REQUESTED limit, not by how many items came back: rule 4 stops auto-paging on
-    /// an EMPTY page, not a short one, and advancing by a short count would re-request rows
-    /// the caller has already seen.
+    /// **Right only for a `limit` of at most 200.** The AXIAM server clamps every page to 200
+    /// rows, and a request alone cannot know how many came back, so with a larger limit this
+    /// skips rows. To walk a list use ``Page/nextRequest``, which advances by the rows received.
     public func next() -> PageRequest {
         PageRequest(offset: offset + limit, limit: limit, search: search)
     }
@@ -117,10 +117,14 @@ public struct Page<Item: Sendable>: Sendable {
 
     /// The request that would fetch the page after this one.
     ///
-    /// Carries this page's `search` term forward with it (§27.4 rule 4) — that is
-    /// `PageRequest.next()`'s job, so a walk written against `nextRequest` filters every
-    /// request of the walk rather than only its first.
-    public var nextRequest: PageRequest { request.next() }
+    /// It starts at this page's offset plus the number of rows received, so a server that
+    /// returns fewer rows than `limit` asked for (AXIAM returns at most 200) skips none. It
+    /// keeps the `limit` and the `search` term (§27.4 rule 4). Stop on an empty page, or once
+    /// this page's offset plus its rows reaches `total`: a route that ignores `offset` (the
+    /// organization list does) never answers an empty page.
+    public var nextRequest: PageRequest {
+        PageRequest(offset: request.offset + items.count, limit: request.limit, search: request.search)
+    }
 }
 
 extension Page: Sequence {
@@ -135,8 +139,8 @@ extension Page: Sequence {
 /// `list…(page:)` operation has an `…All(page:)` twin returning one of these. Building it
 /// performs no I/O; iterating fetches one page at a time, starting at the given request and
 /// following ``Page/nextRequest`` — the same `limit` and the same `search` on **every**
-/// request, advanced by the requested limit — until a page comes back **empty** (a short page
-/// does not end the walk). An error on any page is thrown from the iteration; the items
+/// request, advanced by the number of rows received — until a page comes back **empty**, or the
+/// offset plus the rows received reaches the page's `total` (a short page alone does not end it). An error on any page is thrown from the iteration; the items
 /// already yielded stay yielded.
 public struct ManagementPager<Item: Sendable>: AsyncSequence, Sendable {
     public typealias Element = Item
@@ -191,7 +195,10 @@ public struct ManagementPager<Item: Sendable>: AsyncSequence, Sendable {
                 }
                 buffer = page.items
                 index = 0
-                request = page.nextRequest
+                // Also over once `total` has arrived: a route that ignores `offset` (the
+                // organization list does) never answers an empty page.
+                let reached = page.total > 0 && current.offset + page.count >= page.total
+                request = reached ? nil : page.nextRequest
             }
             let item = buffer[index]
             index += 1

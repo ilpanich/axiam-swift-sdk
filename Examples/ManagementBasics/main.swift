@@ -73,6 +73,7 @@ do {
             break  // The stop condition. NOT `batch.count < request.limit`.
         }
         walked += batch.count
+        if batch.total > 0, request.offset + batch.count >= batch.total { break }
         request = batch.nextRequest
     }
     print("walked \(walked) roles across every page")
@@ -105,6 +106,7 @@ do {
         let batch = try await client.roles.list(page: filtered)
         if batch.isEmpty { break }
         matched += batch.count
+        if batch.total > 0, filtered.offset + batch.count >= batch.total { break }
         filtered = batch.nextRequest
     }
     print("walked \(matched) matching roles")

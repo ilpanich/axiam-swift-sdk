@@ -202,10 +202,9 @@ final class SsfManagementTests: XCTestCase {
     func testListStreamsPagesAndTheWalkCarriesSearch() async throws {
         let page1 = Self.json(["items": [Self.streamObject()], "total": 2, "offset": 0, "limit": 1])
         let page2 = Self.json(["items": [Self.streamObject()], "total": 2, "offset": 1, "limit": 1])
-        let empty = Self.json(["items": [Any](), "total": 2, "offset": 2, "limit": 1])
         let (client, transport) = try await ManagementFixture.signedIn([
             (status: 200, body: page1),
-            (status: 200, body: page1), (status: 200, body: page2), (status: 200, body: empty),
+            (status: 200, body: page1), (status: 200, body: page2),
         ])
 
         let request = PageRequest(offset: 0, limit: 1, search: "rp.example")
@@ -218,11 +217,10 @@ final class SsfManagementTests: XCTestCase {
             all.append(stream)
         }
         XCTAssertEqual(all.count, 2)
-        XCTAssertEqual(transport.count, 4)
+        XCTAssertEqual(transport.count, 3)
         XCTAssertEqual(transport.requests.dropFirst().map(\.query), [
             "offset=0&limit=1&search=rp.example",
             "offset=1&limit=1&search=rp.example",
-            "offset=2&limit=1&search=rp.example",
         ], "every page of the walk carries the search")
     }
 
