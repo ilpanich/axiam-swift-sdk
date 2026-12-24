@@ -89,12 +89,15 @@ final class SsfReceiverTests: XCTestCase {
         return client
     }
 
+    /// The fixture SETs carry a fixed `iat`, and a SET's age is bounded.
+    private static let fixtureNow: @Sendable () -> Date = { Date(timeIntervalSince1970: 1_791_500_000) }
+
     private func makeReceiver(
         _ transport: RoutedTransport,
         keySource: SsfKeySource? = nil,
         issuer: String = SsfReceiverTests.issuer,
         token: String? = "cc-\(SecretKit.random())",
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = SsfReceiverTests.fixtureNow
     ) async throws -> SsfReceiver {
         let client = try await makeClient(transport)
         var configuration = SsfReceiverConfiguration(
@@ -306,6 +309,68 @@ final class SsfReceiverTests: XCTestCase {
         clock.advance(61)
         let afterTheWindow = await store.checkAndRecord(jti: "a", window: 60)
         XCTAssertTrue(afterTheWindow, "expired, so new again")
+    }
+
+    // MARK: - 6a. The age of a SET (§32.7 step 8, H-116)
+
+    func testASetOutsideTheAgeWindowIsRefusedAndNotRecorded() async throws {
+        let key = SetKey.generate()
+        let transport = RoutedTransport()
+        transport.route("GET", "/oauth2/jwks", [Self.jwksReply([key])])
+        let receiver = try await makeReceiver(transport)
+        let now = 1_791_500_000.0
+        let window = SsfReceiver.minimumReplayWindow
+
+        for iat in [now - window - 1, now + 301, -1, 1e300, 253_402_300_800, 9.3e18] {
+            let claims = Self.with(Self.claims(), "iat", iat)
+            let refused = await reason(receiver, key.signSet(claims))
+            XCTAssertEqual(refused, .invalidRequest, "iat \(iat)")
+            // The jti was not recorded: the same one is still new.
+            _ = try await receiver.verifySet(key.signSet(Self.with(claims, "iat", now)))
+        }
+        for iat: Any in ["1791500000", NSNull(), true] {
+            let refused = await reason(receiver, key.signSet(Self.with(Self.claims(), "iat", iat)))
+            XCTAssertEqual(refused, .invalidRequest, "iat \(iat)")
+        }
+        _ = try await receiver.verifySet(key.signSet(Self.with(Self.claims(), "iat", now - window)))
+        _ = try await receiver.verifySet(key.signSet(Self.with(Self.claims(), "iat", now + 300)))
+        let fractional = try await receiver.verifySet(key.signSet(Self.with(Self.claims(), "iat", now - 0.5)))
+        XCTAssertEqual(fractional.iat, Int(now))
+    }
+
+    func testARecordedJtiOutlivesTheWindowItsSetIsAcceptedIn() async throws {
+        let key = SetKey.generate()
+        let transport = RoutedTransport()
+        transport.route("GET", "/oauth2/jwks", [Self.jwksReply([key])])
+        let clock = TestNow()
+        let client = try await makeClient(transport)
+        let configuration = SsfReceiverConfiguration(
+            issuer: Self.issuer, audience: Self.audience, keySource: .jwksURI(Self.jwksURI),
+            replayStore: InMemorySsfReplayStore(now: { clock.now }))
+        let receiver = try SsfReceiver(client: client, configuration: configuration, now: { clock.now })
+        let window = SsfReceiver.minimumReplayWindow
+        // Issued as far ahead as is accepted, so it stays acceptable for `window + 300`.
+        let set = key.signSet(Self.with(Self.claims(), "iat", 1_791_500_300))
+        _ = try await receiver.verifySet(set)
+
+        for step in [1, window - 1, 300] {
+            clock.advance(step)
+            let again = await reason(receiver, set)
+            XCTAssertEqual(again, .replayed, "after \(step) more seconds")
+        }
+        clock.advance(1)
+        let tooOld = await reason(receiver, set)
+        XCTAssertEqual(tooOld, .invalidRequest)
+    }
+
+    func testANonFiniteReplayWindowIsRefused() async throws {
+        let client = try await makeClient(RoutedTransport())
+        for window in [TimeInterval.infinity, .nan, -.infinity] {
+            let configuration = SsfReceiverConfiguration(
+                issuer: Self.issuer, audience: Self.audience, keySource: .jwksURI(Self.jwksURI),
+                replayWindow: window)
+            XCTAssertThrowsError(try SsfReceiver(client: client, configuration: configuration), "\(window)")
+        }
     }
 
     // MARK: - 7. One refetch per unknown kid, at most once a minute
@@ -561,7 +626,7 @@ final class SsfReceiverTests: XCTestCase {
             issuer: Self.issuer, audience: Self.audience, keySource: .jwksURI(Self.jwksURI))
         configuration.accessTokenProvider = { Sensitive("cc-\(SecretKit.random())") }
         configuration.replayStore = store
-        let receiver = try SsfReceiver(client: client, configuration: configuration)
+        let receiver = try SsfReceiver(client: client, configuration: configuration, now: Self.fixtureNow)
 
         do {
             _ = try await receiver.verifySet(
@@ -627,14 +692,14 @@ final class SsfReceiverTests: XCTestCase {
             issuer: Self.issuer, audience: Self.audience, keySource: .jwksURI(Self.jwksURI))
         configuration.accessTokenProvider = { Sensitive("cc-\(SecretKit.random())") }
         configuration.replayStore = FailingReplayStore(failingOn: [jtis[1]])
-        let storeReceiver = try SsfReceiver(client: client, configuration: configuration)
+        let storeReceiver = try SsfReceiver(client: client, configuration: configuration, now: Self.fixtureNow)
         let first = try await storeReceiver.poll(streamID: storeStream)
         XCTAssertEqual(first.unjudged, [jtis[1], jtis[2]])
 
         // The second SET names an unknown kid whose one refetch fails: one SET unjudged.
         transport.route("GET", "/oauth2/jwks", [Self.jwksReply([key]), .empty(503)])
         configuration.replayStore = InMemorySsfReplayStore()
-        let keyReceiver = try SsfReceiver(client: client, configuration: configuration)
+        let keyReceiver = try SsfReceiver(client: client, configuration: configuration, now: Self.fixtureNow)
         let second = try await keyReceiver.poll(streamID: keyStream)
         XCTAssertEqual(second.unjudged, [jtis[1]])
 
@@ -772,7 +837,7 @@ actor FailingReplayStore: SsfReplayStore {
 /// A settable clock, readable from `@Sendable` closures.
 final class TestNow: @unchecked Sendable {
     private let lock = NSLock()
-    private var current = Date(timeIntervalSince1970: 1_800_000_000)
+    private var current = Date(timeIntervalSince1970: 1_791_500_000)
 
     var now: Date { lock.locked { current } }
 
