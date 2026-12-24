@@ -103,7 +103,7 @@ extension AxiamClient {
             URLQueryItem(name: "response_type", value: "code"),
             URLQueryItem(name: "client_id", value: clientID),
             URLQueryItem(name: "redirect_uri", value: redirectURI),
-            URLQueryItem(name: "scope", value: scope),
+            URLQueryItem(name: "scope", value: Self.requestedScope(scope)),
             URLQueryItem(name: "state", value: state),
             URLQueryItem(name: "nonce", value: nonce),
             URLQueryItem(name: "code_challenge", value: OidcPkce.challenge(for: verifier)),
@@ -116,6 +116,12 @@ extension AxiamClient {
         }
         return AuthorizationRequest(
             url: url.absoluteString, state: state, nonce: nonce, codeVerifier: Sensitive(verifier))
+    }
+
+    /// §12.1 rule 4: the requested scope contains `openid`, added when the caller omits it.
+    private static func requestedScope(_ scope: String) -> String {
+        if scope.split(separator: " ").contains("openid") { return scope }
+        return scope.isEmpty ? "openid" : "openid " + scope
     }
 
     /// ``oidcBegin(redirectURI:scope:idpHint:configuration:)`` fetching the discovery document itself.
