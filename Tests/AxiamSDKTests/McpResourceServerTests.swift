@@ -283,7 +283,7 @@ final class McpResourceServerTests: XCTestCase {
 
     func testNoCredentialCarriesVectorOneWithNoErrorParameter() async throws {
         try await withMcpGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(AxiamRequestContext())
                 XCTFail("expected rejection")
@@ -303,7 +303,7 @@ final class McpResourceServerTests: XCTestCase {
         claims["exp"] = Date().addingTimeInterval(-3600).timeIntervalSince1970
         let jwt = signer.makeJWT(claims: claims)
         try await withMcpGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection")
@@ -320,7 +320,7 @@ final class McpResourceServerTests: XCTestCase {
 
     func testMetadataDocumentPathIsExemptedAndServesTheDocumentUnauthenticated() async throws {
         try await withMcpGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             // The exemption a global-middleware integrator relies on (§28.3 rule 2): this is what
             // the README's Vapor `AsyncMiddleware` checks before extracting a credential, so a
             // guard mounted globally still serves the document unauthenticated.
@@ -343,7 +343,7 @@ final class McpResourceServerTests: XCTestCase {
     func testNoGrantDenialWithScopeCarriesVectorThreeAndUnchangedBody() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withMcpGuardClient { client, _ in
-            let guards = client.makeGuards()
+            let guards = try client.makeGuards()
             let handler = guards.requireAccess("grant-no_grant", resource: "res-1", scope: "mcp:tools")
             do {
                 _ = try await handler(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
@@ -377,7 +377,7 @@ final class McpResourceServerTests: XCTestCase {
     ) async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withMcpGuardClient { client, _ in
-            let guards = client.makeGuards()
+            let guards = try client.makeGuards()
             let handler = guards.requireAccess(action, resource: "res-1", scope: scope)
             do {
                 _ = try await handler(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
@@ -393,7 +393,7 @@ final class McpResourceServerTests: XCTestCase {
     func testTokenAudNotTheResourceRefused() async throws {
         let jwt = signer.makeJWT(claims: futureClaims(aud: "https://other.example.com/mcp"))
         try await withMcpGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection")
@@ -408,7 +408,7 @@ final class McpResourceServerTests: XCTestCase {
         // A general-purpose AXIAM user token — not minted for this resource server.
         let jwt = signer.makeJWT(claims: futureClaims(aud: "axiam:user"))
         try await withMcpGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection")
@@ -422,7 +422,7 @@ final class McpResourceServerTests: XCTestCase {
     func testMatchingAudienceAdmitted() async throws {
         let jwt = signer.makeJWT(claims: futureClaims(aud: Self.expectedAudience))
         try await withMcpGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42")
         }
@@ -470,7 +470,7 @@ final class McpResourceServerTests: XCTestCase {
                 return .json(404, [:])
             }
         ) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
 
             do {
                 _ = try await auth.authenticate(AxiamRequestContext())
@@ -482,7 +482,7 @@ final class McpResourceServerTests: XCTestCase {
             let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42")
 
-            let guards = client.makeGuards()
+            let guards = try client.makeGuards()
             let handler = guards.requireAccess("read", resource: "res-1", scope: "mcp:tools")
             do {
                 _ = try await handler(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))

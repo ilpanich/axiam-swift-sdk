@@ -53,6 +53,7 @@ final class TokenExchangeAndLogoutTests: XCTestCase {
                     baseURL: URL(string: "http://127.0.0.1:\(port)")!,
                     tenantID: TokenExchangeAndLogoutTests.tenantUUID,
                     requestTimeout: 10,
+                    acceptAnyTenantAudience: true,
                     oidcClientID: TokenExchangeAndLogoutTests.clientID,
                     oidcClientSecret: Sensitive("service-secret"))
             },

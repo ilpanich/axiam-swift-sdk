@@ -142,41 +142,35 @@ struct VerifiedToken: Sendable {
     let claims: JwtClaims
     /// The JOSE header `typ`, verbatim (`nil` when absent) — for §10.1 rule 10.
     let typ: String?
-    /// Whether the verified payload carries a `purpose` member **at all** — whatever its value,
-    /// `null` included (§10.1 rule 11: presence is read from the payload, not from a claims
-    /// model whose optional decodes `null` as absent).
-    let carriesPurpose: Bool
+    /// The verified payload itself. The §10.1 / §11.2 rules that turn on a member's presence or
+    /// JSON type read it here, where `null` is not the same as absent.
+    let payload: [String: ManagementJSON]
+
+    /// Whether the payload carries a `purpose` member **at all**, `null` included (rule 11).
+    var carriesPurpose: Bool { payload["purpose"] != nil }
+    /// The `permissions` member, which marks a UMA permission token whatever it holds (rule 14).
+    var permissions: ManagementJSON? { payload["permissions"] }
     /// The `roles` claim (§11.2 rule 11): `nil` when the member is absent, is `null`, or is not
     /// a JSON array of strings; an empty array stays `[]`. The two are told apart by
     /// ``rolesClaimPresent``.
-    let roles: [String]?
+    var roles: [String]? { payload["roles"]?.stringArray }
     /// Whether the token carries a well-formed `roles` array (empty or not).
     var rolesClaimPresent: Bool { roles != nil }
     /// The `scope` claim split on single spaces (RFC 6749 §3.3; §11.2 rule 11(d)). `nil` when the
     /// member is absent or not a string.
-    let scopes: [String]?
+    var scopes: [String]? {
+        payload["scope"]?.stringValue?.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+    }
 
-    /// Reads the §10.1 / §11.2 members straight from the verified payload's JSON object.
     init(claims: JwtClaims, typ: String?, payload: Data) throws {
         self.claims = claims
         self.typ = typ
         // A payload that is not a JSON object cannot be read for these members: refuse it rather
         // than read "no purpose, no roles" out of it.
-        guard let object = (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any] else {
+        guard let object = try? JSONDecoder().decode([String: ManagementJSON].self, from: payload) else {
             throw AuthError("Malformed JWT claims.")
         }
-        self.carriesPurpose = object.keys.contains("purpose")
-        if let list = object["roles"] as? [Any] {
-            let strings = list.compactMap { $0 as? String }
-            self.roles = strings.count == list.count ? strings : nil
-        } else {
-            self.roles = nil
-        }
-        if let scope = object["scope"] as? String {
-            self.scopes = scope.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-        } else {
-            self.scopes = nil
-        }
+        self.payload = object
     }
 }
 

@@ -14,7 +14,8 @@
 //      obtained by whatever mints tokens for this deployment.
 //   2. Register the resource this service guards. The returned id IS the AXIAM resource
 //      id — there is no parallel resource store to keep in sync.
-//   3. Build the §11 guard with a UmaChallenger, so a denial carries a fresh ticket.
+//   3. Build the §11 guard with a UmaChallenger, so a denial carries a fresh ticket, and
+//      admit the permission token (RPT) that ticket is redeemed for.
 //
 // Its counterpart is Examples/UmaClient, which consumes that header.
 //
@@ -40,7 +41,14 @@ guard let baseURL = URL(string: baseURLString) else {
 // Protection API would refuse them anyway.
 let pat = Sensitive(env("AXIAM_PAT", default: "a-protection-api-token"))
 
-let config = try AxiamConfig(baseURL: baseURL, tenantSlug: env("AXIAM_TENANT_SLUG", default: "acme"))
+// A guard states the audience it serves. An RPT is refused unless this resource server opts
+// in with `acceptPermissionTokens`: it names what its user may do, and the guard denies
+// anything outside that list without asking the server (CONTRACT.md §11.2 rule 12).
+let config = try AxiamConfig(
+    baseURL: baseURL,
+    tenantSlug: env("AXIAM_TENANT_SLUG", default: "acme"),
+    expectedAudience: "axiam:user",
+    acceptPermissionTokens: true)
 let client = try AxiamClient(config: config)
 
 do {
@@ -72,7 +80,7 @@ do {
     // The load-bearing argument is `umaChallenge`. Without it this is an ordinary §11
     // guard and a denial is a bare AuthzError; with it, the error carries a ticket and
     // the framework adapter can hand the caller something to act on.
-    let guardFn = client.makeGuards().requireAccess(
+    let guardFn = try client.makeGuards().requireAccess(
         "invoices:read", resource: invoiceID, umaChallenge: challenger)
 
     // What a guarded route does, without a framework in the way. A real adapter maps the

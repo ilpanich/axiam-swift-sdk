@@ -59,9 +59,29 @@ public struct AxiamConfig: Sendable {
     /// An audience the §10 guard requires an inbound access token's `aud` to contain
     /// (CONTRACT.md §10.1 rule 6).
     ///
-    /// Optional and `nil` by default: leaving it unset means the audience is not checked. A
-    /// resource server guarding a user-facing API SHOULD set `axiam:user`.
+    /// A §10 guard refuses to start without this (or ``expectedAudiences``) unless
+    /// ``acceptAnyTenantAudience`` is set; a client that builds no guard needs neither. A resource
+    /// server for people sets `axiam:user`, one for machines `axiam:m2m`.
     public let expectedAudience: String?
+
+    /// Several accepted audiences: a token passes when its `aud` contains at least one of them.
+    /// ``expectedAudience`` is the one-element form; setting both is allowed only when they name
+    /// the same set. A blank value, an empty list and a list with a blank member all count as not
+    /// configured.
+    public let expectedAudiences: [String]?
+
+    /// Makes a §10 guard admit **any audience of this tenant**: a token issued for any other
+    /// service of the tenant, machines included, opens it. Every other rule, the tenant and the
+    /// permission-token refusal among them, still applies. `false` by default, and refused beside
+    /// an expected audience or ``resourceMetadataUrl``.
+    public let acceptAnyTenantAudience: Bool
+
+    /// Lets a §10 guard admit a UMA permission token (an RPT), for a service that is itself a UMA
+    /// resource server. `false` by default, which answers `401`. The identity then carries
+    /// ``AxiamUser/permissions``; a handler behind the bare guard must read it, because reaching
+    /// the handler proves only that the token is genuine. It does not replace the audience rule:
+    /// an RPT carries `aud: axiam:user`.
+    public let acceptPermissionTokens: Bool
 
     /// CONTRACT.md §28.5: the URL of this resource server's own RFC 9728 protected-resource
     /// metadata document — normally the `metadataUrl` a prior call to
@@ -70,7 +90,7 @@ public struct AxiamConfig: Sendable {
     /// every guard byte-for-byte identical to a client built before §28 existed: no
     /// `WWW-Authenticate` header on any response, no status changed, no body changed.
     ///
-    /// **Requires ``expectedAudience`` to be set on this same config** (§28.5 rule 2) — a resource
+    /// **Requires exactly one expected audience on this same config** (§28.5 rules 2 and 3) — a resource
     /// server that publishes "tokens for me carry this `aud`" and does not check `aud` has
     /// published a claim it does not honour, and a token minted for a *different* resource server
     /// opens it. This is §28's only audience option: it reuses ``expectedAudience`` rather than
@@ -156,8 +176,8 @@ public struct AxiamConfig: Sendable {
     /// - Throws: ``AuthError`` if neither `tenantID` nor `tenantSlug` is supplied (§5), or if
     ///   both `orgID` and `orgSlug` are supplied (they are mutually exclusive);
     ///   ``NetworkError`` if `baseURL` is not `https` and its host is not loopback (§6), or if
-    ///   `resourceMetadataUrl` is set without `expectedAudience` or is outside CONTRACT.md §28.4's
-    ///   syntax (§28.5 rule 2).
+    ///   `resourceMetadataUrl` is set without exactly one expected audience, beside
+    ///   `acceptAnyTenantAudience`, or is outside CONTRACT.md §28.4's syntax (§28.5 rule 2).
     public init(
         baseURL: URL,
         tenantID: String? = nil,
@@ -170,6 +190,9 @@ public struct AxiamConfig: Sendable {
         requestTimeout: TimeInterval = 30,
         expectedIssuer: String? = nil,
         expectedAudience: String? = nil,
+        expectedAudiences: [String]? = nil,
+        acceptAnyTenantAudience: Bool = false,
+        acceptPermissionTokens: Bool = false,
         resourceMetadataUrl: String? = nil,
         retryEnabled: Bool = true,
         decisionMemoTtl: TimeInterval? = nil,
@@ -226,10 +249,12 @@ public struct AxiamConfig: Sendable {
         // guard. Both checks run only when `resourceMetadataUrl` is actually set — §28 stays
         // opt-in, and a deployment that never sets it never reaches this branch.
         if let resourceMetadataUrl {
-            guard let expectedAudience, !expectedAudience.isBlank else {
+            let audiences = Self.audienceSet(expectedAudiences) ?? Self.audienceSet(expectedAudience.map { [$0] })
+            guard audiences?.count == 1, !acceptAnyTenantAudience else {
                 throw McpResourceServer.refuse(
                     "AxiamConfig", "resourceMetadataUrl",
-                    "requires expectedAudience to be set on the same config (CONTRACT.md §28.5 rule 2) — "
+                    "requires exactly one expectedAudience on the same config, and no acceptAnyTenantAudience "
+                        + "(CONTRACT.md §28.5 rules 2 and 3): "
                         + "announcing a resource identifier obliges this server to check that an inbound "
                         + "token's aud is that identifier, and a resource server that announces itself "
                         + "without checking is opened by a token minted for somebody else"
@@ -261,6 +286,9 @@ public struct AxiamConfig: Sendable {
         self.requestTimeout = requestTimeout
         self.expectedIssuer = expectedIssuer
         self.expectedAudience = expectedAudience
+        self.expectedAudiences = expectedAudiences
+        self.acceptAnyTenantAudience = acceptAnyTenantAudience
+        self.acceptPermissionTokens = acceptPermissionTokens
         self.resourceMetadataUrl = resourceMetadataUrl
         self.retryEnabled = retryEnabled
         // Stored UNCLAMPED. The clamp happens when the memo is built, so the §19 `configClamped`
@@ -277,6 +305,39 @@ public struct AxiamConfig: Sendable {
         self.oidcClockSkew = oidcClockSkew.isNaN ? 60 : min(max(oidcClockSkew, 0), 60)
         self.revocationFeedEnabled = revocationFeedEnabled
         self.revocationPollInterval = revocationPollInterval
+    }
+
+    // MARK: - §10.1 the guard's audience
+
+    /// A configured audience list, or `nil` when it counts as not configured.
+    private static func audienceSet(_ values: [String]?) -> Set<String>? {
+        guard let values, !values.isEmpty, !values.contains(where: \.isBlank) else { return nil }
+        return Set(values)
+    }
+
+    /// The audiences a §10 guard checks, empty only under ``acceptAnyTenantAudience``.
+    ///
+    /// - Throws: ``NetworkError`` (a client-side validation error, as §28.5's) unless exactly one
+    ///   of an expected audience and the opt-out is configured.
+    func guardAudiences() throws -> Set<String> {
+        func refuse(_ detail: String) -> NetworkError {
+            NetworkError(
+                "A guard cannot start: \(detail) (CONTRACT.md §10.1).",
+                statusCode: 400, isValidation: true)
+        }
+        let single = Self.audienceSet(expectedAudience.map { [$0] })
+        let several = Self.audienceSet(expectedAudiences)
+        if let single, let several, single != several {
+            throw refuse("expectedAudience and expectedAudiences name different audiences")
+        }
+        let audiences = several ?? single ?? []
+        guard audiences.isEmpty == acceptAnyTenantAudience else {
+            throw refuse(
+                "set exactly one of expectedAudience (\"axiam:user\" for a resource server that serves "
+                    + "people, \"axiam:m2m\" for machines) and acceptAnyTenantAudience, which admits a "
+                    + "token issued for any service of the tenant")
+        }
+        return audiences
     }
 
     // MARK: - §6 transport-scheme guard

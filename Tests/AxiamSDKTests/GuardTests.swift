@@ -55,7 +55,7 @@ final class GuardTests: XCTestCase {
     func testAuthenticateValidBearerToken() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let ctx = AxiamRequestContext(headers: ["Authorization": "Bearer \(jwt)"])
             let user = try await auth.authenticate(ctx)
             XCTAssertEqual(user.userID, "user-42")
@@ -67,7 +67,7 @@ final class GuardTests: XCTestCase {
     func testAuthenticateFromCookieOnSafeMethod() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42")
         }
@@ -82,7 +82,7 @@ final class GuardTests: XCTestCase {
     func testCookieSourcedStateChangingRequestWithoutCsrfHeaderIsRefusedByEveryGuard() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, server in
-            let guards = client.makeGuards()
+            let guards = try client.makeGuards()
             let handlers: [(String, AxiamGuardHandler)] = [
                 ("requireAuth", guards.requireAuth()),
                 ("requireRole", guards.requireRole("admin")),
@@ -107,7 +107,7 @@ final class GuardTests: XCTestCase {
     func testCookieSourcedStateChangingRequestWithMatchingCsrfHeaderIsAdmitted() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let user = try await auth.authenticate(
                 AxiamRequestContext(
                     headers: ["x-csrf-token": "x"],
@@ -120,7 +120,7 @@ final class GuardTests: XCTestCase {
     func testCookieSourcedRequestWithMismatchedOrMissingCsrfCookieIsRefused() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let cases: [AxiamRequestContext] = [
                 AxiamRequestContext(
                     headers: ["X-CSRF-Token": "y"], cookies: ["axiam_access": jwt, "axiam_csrf": "x"],
@@ -143,7 +143,7 @@ final class GuardTests: XCTestCase {
     func testBearerStateChangingRequestIsExemptFromCsrfCheck() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let user = try await auth.authenticate(
                 AxiamRequestContext(headers: ["Authorization": "Bearer \(jwt)"], method: "POST"))
             XCTAssertEqual(user.userID, "user-42")
@@ -153,7 +153,7 @@ final class GuardTests: XCTestCase {
     func testCookieSourcedSafeMethodsNeedNoCsrfHeader() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             for method in ["GET", "HEAD", "OPTIONS"] {
                 let user = try await auth.authenticate(
                     AxiamRequestContext(cookies: ["axiam_access": jwt, "axiam_csrf": "x"], method: method))
@@ -167,7 +167,7 @@ final class GuardTests: XCTestCase {
     func testNonCanonicalMethodSpellingsAreStateChanging() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             for method in ["get", "Head", "options", "OPT\u{0131}ONS"] {
                 do {
                     _ = try await auth.authenticate(
@@ -180,7 +180,7 @@ final class GuardTests: XCTestCase {
 
     func testNoCredentialThrowsAuthError() async throws {
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(AxiamRequestContext())
                 XCTFail("expected error")
@@ -194,7 +194,7 @@ final class GuardTests: XCTestCase {
         claims["exp"] = Date().addingTimeInterval(-3600).timeIntervalSince1970
         let jwt = signer.makeJWT(claims: claims)
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected expired error")
@@ -212,7 +212,7 @@ final class GuardTests: XCTestCase {
         claims.removeValue(forKey: "exp")
         let jwt = signer.makeJWT(claims: claims)
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection of a token with no exp claim")
@@ -229,7 +229,7 @@ final class GuardTests: XCTestCase {
         claims["exp"] = "not-a-number"
         let jwt = signer.makeJWT(claims: claims)
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection of a token with a malformed exp claim")
@@ -241,7 +241,7 @@ final class GuardTests: XCTestCase {
         // alg=HS256 must be rejected before key lookup (alg-confusion defence).
         let jwt = signer.makeJWT(claims: futureClaims(), alg: "HS256")
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected alg rejection")
@@ -256,7 +256,7 @@ final class GuardTests: XCTestCase {
         jwt.removeLast(3)
         jwt.append("AAA")
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected signature failure")
@@ -267,7 +267,7 @@ final class GuardTests: XCTestCase {
     func testTenantMismatchRejected() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let ctx = AxiamRequestContext(
                 headers: ["Authorization": "Bearer \(jwt)", "X-Tenant-ID": "some-other-tenant"]
             )
@@ -288,7 +288,7 @@ final class GuardTests: XCTestCase {
         claims["tenant_id"] = "tenant-uuid-OTHER"
         let jwt = signer.makeJWT(claims: claims)
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             // No X-Tenant-ID header: the pre-SEC-072 guard accepted this.
             let ctx = AxiamRequestContext(headers: ["Authorization": "Bearer \(jwt)"])
             do {
@@ -307,7 +307,7 @@ final class GuardTests: XCTestCase {
         claims["tenant_id"] = "tenant-uuid-OTHER"
         let jwt = signer.makeJWT(claims: claims)
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let ctx = AxiamRequestContext(
                 headers: ["Authorization": "Bearer \(jwt)", "X-Tenant-ID": "tenant-uuid-OTHER"]
             )
@@ -324,7 +324,7 @@ final class GuardTests: XCTestCase {
         claims.removeValue(forKey: "tenant_id")
         let jwt = signer.makeJWT(claims: claims)
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection of a token with no tenant_id claim")
@@ -370,7 +370,7 @@ final class GuardTests: XCTestCase {
     func testConcurrentVerificationsFetchJWKSOnce() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, server in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             try await withThrowingTaskGroup(of: Void.self) { group in
                 for _ in 0..<6 {
                     group.addTask {
@@ -388,7 +388,7 @@ final class GuardTests: XCTestCase {
     func testRequireAuthGuard() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let guardFn = client.makeGuards().requireAuth()
+            let guardFn = try client.makeGuards().requireAuth()
             let user = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42")
         }
@@ -397,7 +397,7 @@ final class GuardTests: XCTestCase {
     func testRequireAccessAllowedForwardsSubject() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter(authzAllowed: true)) { client, server in
-            let guardFn = client.makeGuards().requireAccess("edit", resource: "doc-1")
+            let guardFn = try client.makeGuards().requireAccess("edit", resource: "doc-1")
             let user = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42")
 
@@ -412,7 +412,7 @@ final class GuardTests: XCTestCase {
     func testRequireAccessDeniedThrowsAuthzError() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter(authzAllowed: false)) { client, _ in
-            let guardFn = client.makeGuards().requireAccess("edit", resource: "doc-1")
+            let guardFn = try client.makeGuards().requireAccess("edit", resource: "doc-1")
             do {
                 _ = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected denial")
@@ -425,7 +425,7 @@ final class GuardTests: XCTestCase {
     func testRequireRoleLocalCheck() async throws {
         let jwt = signer.makeJWT(claims: futureClaims(roles: ["editor"]))
         try await withGuardClient(router: makeRouter()) { client, server in
-            let guards = client.makeGuards()
+            let guards = try client.makeGuards()
 
             let ok = try await guards.requireRole("editor", "admin")(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(ok.userID, "user-42")
@@ -449,7 +449,7 @@ final class GuardTests: XCTestCase {
     /// it is named for refused the token and not some unrelated check.
     private func assertRefused(_ jwt: String, _ label: String, reason: String) async throws {
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let ctx = AxiamRequestContext(headers: ["Authorization": "Bearer \(jwt)"])
             do {
                 _ = try await auth.authenticate(ctx)
@@ -534,7 +534,7 @@ final class GuardTests: XCTestCase {
         let emptyJWT = signer.makeJWT(claims: futureClaims(roles: []))
 
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let absentUser = try await auth.authenticate(self.guardContext(absentJWT))
             let emptyUser = try await auth.authenticate(self.guardContext(emptyJWT))
             XCTAssertEqual(absentUser.roles, [])
@@ -542,7 +542,7 @@ final class GuardTests: XCTestCase {
             XCTAssertFalse(absentUser.rolesClaimPresent, "no roles claim")
             XCTAssertTrue(emptyUser.rolesClaimPresent, "a roles claim that says 'none'")
 
-            let requireAdmin = client.makeGuards().requireRole("admin")
+            let requireAdmin = try client.makeGuards().requireRole("admin")
             for jwt in [absentJWT, emptyJWT] {
                 do {
                     _ = try await requireAdmin(self.guardContext(jwt))
@@ -563,7 +563,7 @@ final class GuardTests: XCTestCase {
             ("an object", ["admin": true]),
         ]
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let requireAdmin = client.makeGuards().requireRole("admin")
+            let requireAdmin = try client.makeGuards().requireRole("admin")
             for (label, value) in malformed {
                 var claims = self.futureClaims()
                 claims["roles"] = value
@@ -601,7 +601,7 @@ final class GuardTests: XCTestCase {
         claims["scope"] = "openid administrator profile"
         let jwt = signer.makeJWT(claims: claims)
         try await withGuardClient(router: makeRouter()) { client, server in
-            let guards = client.makeGuards()
+            let guards = try client.makeGuards()
             let ok = try await guards.requireScope("profile", "email")(self.guardContext(jwt))
             XCTAssertEqual(ok.userID, "user-42")
 
@@ -629,7 +629,7 @@ final class GuardTests: XCTestCase {
         onlyRead["scope"] = "read"
 
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let guards = client.makeGuards()
+            let guards = try client.makeGuards()
             for claims in [absent, nonString] {
                 do {
                     _ = try await guards.requireScope("openid")(self.guardContext(self.signer.makeJWT(claims: claims)))
@@ -662,7 +662,7 @@ final class GuardTests: XCTestCase {
         let scopeAdmin = token(roles: [], scope: "openid admin")
 
         try await withGuardClient(router: makeRouter()) { client, _ in
-            let guards = client.makeGuards()
+            let guards = try client.makeGuards()
             do {
                 _ = try await guards.requireRole("admin")(self.guardContext(capitalised))
                 XCTFail("roles [\"Admin\"] must not satisfy requireRole(\"admin\")")

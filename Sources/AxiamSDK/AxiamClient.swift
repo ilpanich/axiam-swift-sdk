@@ -576,12 +576,18 @@ public actor AxiamClient {
 
     /// A framework-agnostic request authenticator (§10) verifying inbound sessions against the
     /// org JWKS and producing an ``AxiamUser``.
-    public nonisolated func makeAuthenticator() -> AxiamRequestAuthenticator {
+    ///
+    /// - Throws: ``NetworkError`` unless the config states exactly one of an expected audience
+    ///   (``AxiamConfig/expectedAudience`` or ``AxiamConfig/expectedAudiences``) and
+    ///   ``AxiamConfig/acceptAnyTenantAudience`` (CONTRACT.md §10.1). Build the guard at start-up,
+    ///   so a missing audience stops the application there.
+    public nonisolated func makeAuthenticator() throws -> AxiamRequestAuthenticator {
         AxiamRequestAuthenticator(
             jwks: jwks,
             tenantID: config.tenantID ?? "",
             expectedIssuer: config.expectedIssuer,
-            expectedAudience: config.expectedAudience,
+            expectedAudiences: try config.guardAudiences(),
+            acceptPermissionTokens: config.acceptPermissionTokens,
             revocationFeed: revocationFeed,
             resourceMetadataUrl: config.resourceMetadataUrl
         )
@@ -589,8 +595,10 @@ public actor AxiamClient {
 
     /// Declarative authorization guard factories (§11): `requireAuth` / `requireAccess` /
     /// `requireRole`, built strictly on top of the §10 authenticator.
-    public nonisolated func makeGuards() -> AxiamGuards {
-        AxiamGuards(authenticator: makeAuthenticator(), client: self)
+    ///
+    /// - Throws: as ``makeAuthenticator()``.
+    public nonisolated func makeGuards() throws -> AxiamGuards {
+        AxiamGuards(authenticator: try makeAuthenticator(), client: self)
     }
 
     // MARK: - §9 single-flight refresh

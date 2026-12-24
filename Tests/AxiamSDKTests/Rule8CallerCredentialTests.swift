@@ -80,7 +80,7 @@ final class Rule8CallerCredentialTests: XCTestCase {
         let appToken = signer.makeJWT(claims: appOwnClaims())
 
         try await withGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
 
             // Precondition: the substitute really would have been accepted.
             let appUser = try await auth.authenticate(
@@ -114,7 +114,7 @@ final class Rule8CallerCredentialTests: XCTestCase {
         let callerToken = signer.makeJWT(claims: validClaims())
 
         try await withGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let user = try await auth.authenticate(
                 AxiamRequestContext(cookies: ["axiam_access": callerToken], method: "GET")
             )
@@ -142,7 +142,7 @@ final class Rule8CallerCredentialTests: XCTestCase {
 
         for (label, jwt) in cases {
             try await withGuardClient { client, _ in
-                let auth = client.makeAuthenticator()
+                let auth = try client.makeAuthenticator()
                 do {
                     let user = try await auth.authenticate(
                         AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET")

@@ -41,8 +41,10 @@ public struct AxiamRequestContext: Sendable {
 /// 3. `nbf` — honoured when present; a future `nbf` rejects;
 /// 4. `tenant_id` — **required** and asserted against the configured tenant;
 /// 5. `iss` — checked when ``AxiamConfig/expectedIssuer`` is configured;
-/// 6. `aud` — checked when ``AxiamConfig/expectedAudience`` is configured;
-/// 7. a single named, bounded leeway (``clockSkewTolerance``) on rules 2 and 3.
+/// 6. `aud` — must contain an expected audience, unless the application opted out with
+///    ``AxiamConfig/acceptAnyTenantAudience``;
+/// 7. a single named, bounded leeway (``clockSkewTolerance``) on rules 2 and 3;
+/// 14. a UMA permission token is refused unless ``AxiamConfig/acceptPermissionTokens`` is set.
 ///
 /// Every rule fails **closed**: a required claim that is absent, unparseable, or of the wrong
 /// JSON type rejects the token. "The claim was missing so there was nothing to check" is never a
@@ -65,9 +67,12 @@ public struct AxiamRequestAuthenticator: Sendable {
     /// The `iss` an inbound token must carry, or `nil` to skip the check (§10.1 rule 5).
     let expectedIssuer: String?
 
-    /// An audience an inbound token's `aud` must contain, or `nil` to skip the check (§10.1
-    /// rule 6).
-    let expectedAudience: String?
+    /// The audiences one of which an inbound token's `aud` must contain (§10.1 rule 6). Empty
+    /// only under ``AxiamConfig/acceptAnyTenantAudience``.
+    let expectedAudiences: Set<String>
+
+    /// Whether a UMA permission token is admitted (§10.1 rule 14).
+    let acceptPermissionTokens: Bool
 
     /// CONTRACT.md §28.5's precomputed challenge values, or `nil` when
     /// ``AxiamConfig/resourceMetadataUrl`` is unset — which is what keeps this guard byte-for-byte
@@ -84,7 +89,8 @@ public struct AxiamRequestAuthenticator: Sendable {
         jwks: JwksVerifier,
         tenantID: String,
         expectedIssuer: String? = nil,
-        expectedAudience: String? = nil,
+        expectedAudiences: Set<String>,
+        acceptPermissionTokens: Bool = false,
         revocationFeed: RevocationFeed? = nil,
         resourceMetadataUrl: String? = nil
     ) {
@@ -92,7 +98,8 @@ public struct AxiamRequestAuthenticator: Sendable {
         self.revocationFeed = revocationFeed
         self.configuredTenants = tenantID.isEmpty ? [] : [tenantID]
         self.expectedIssuer = expectedIssuer
-        self.expectedAudience = expectedAudience
+        self.expectedAudiences = expectedAudiences
+        self.acceptPermissionTokens = acceptPermissionTokens
         // Not `throws`: `resourceMetadataUrl`, when non-`nil`, has already passed §28.4/§28.5's
         // validation in `AxiamConfig.init` — the only place this SDK constructs one from.
         self.mcpChallenges = resourceMetadataUrl.map { McpChallenges(resourceMetadataUrl: $0) }
@@ -416,7 +423,7 @@ public struct AxiamRequestAuthenticator: Sendable {
         // §10.1 rules 5 and 6: conditional on this SDK having been configured with an expected
         // value. Unset means "not checked"; set means a mismatch — or an absent claim — rejects.
         try Self.assertIssuer(claims.iss, expected: expectedIssuer)
-        try Self.assertAudience(claims.aud, expected: expectedAudience)
+        try Self.assertAudience(claims.aud, expected: expectedAudiences)
 
         // Defense in depth: if the request also carries an explicit X-Tenant-ID and the token
         // names a different tenant, reject (catches a proxy/router routing the request as one
@@ -426,6 +433,17 @@ public struct AxiamRequestAuthenticator: Sendable {
            !requestTenant.isEmpty,
            requestTenant != tokenTenant {
             throw AuthError("Token tenant does not match request X-Tenant-ID.")
+        }
+
+        // §10.1 rule 14: a `permissions` member marks an RPT, whatever it holds. It is refused
+        // unless the application opted in, and then only a well-formed claim is read.
+        var permissions: [UmaRptPermission]?
+        if let claim = verified.permissions {
+            guard acceptPermissionTokens, let entries = UmaRptPermission.list(from: claim) else {
+                throw AuthError("Token is a UMA permission token, not a sign-in (CONTRACT.md §10.1 rule 14).")
+            }
+            // An entry whose own `exp` has passed counts as absent.
+            permissions = entries.filter { Double($0.exp) + Self.clockSkewTolerance >= now }
         }
 
         // §10.1 rule 9 (contract 1.51): a token carrying `cnf` is not a bearer token and
@@ -467,7 +485,8 @@ public struct AxiamRequestAuthenticator: Sendable {
             email: claims.email,
             // §11.2 rule 11(b): absent (or malformed) `roles` stays distinguishable from `[]`.
             rolesClaimPresent: verified.rolesClaimPresent,
-            scopes: verified.scopes
+            scopes: verified.scopes,
+            permissions: permissions
         )
     }
 
@@ -518,16 +537,15 @@ public struct AxiamRequestAuthenticator: Sendable {
         }
     }
 
-    /// §10.1 rule 6. `expected == nil` means the SDK was not configured with an audience. Once
-    /// configured, the token's `aud` (string or array form) must contain it; an absent `aud`
-    /// fails closed.
-    static func assertAudience(_ tokenAudience: JwtAudience?, expected: String?) throws {
-        guard let expected else { return }
+    /// §10.1 rule 6. The token's `aud` (string or array form) must contain one of `expected`,
+    /// compared exactly; an absent `aud` fails closed. An empty set is the opt-out: any audience.
+    static func assertAudience(_ tokenAudience: JwtAudience?, expected: Set<String>) throws {
+        guard !expected.isEmpty else { return }
         guard let tokenAudience else {
             throw AuthError("AXIAM token has no aud claim but an expected audience is configured.")
         }
-        guard tokenAudience.values.contains(expected) else {
-            throw AuthError("Token aud does not contain the configured expected audience.")
+        guard !expected.isDisjoint(with: tokenAudience.values) else {
+            throw AuthError("Token aud does not contain a configured expected audience.")
         }
     }
 

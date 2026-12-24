@@ -24,6 +24,10 @@ public struct AxiamGuards: Sendable {
     }
 
     /// `require_auth` (§11): the endpoint requires any authenticated AXIAM identity.
+    ///
+    /// With ``AxiamConfig/acceptPermissionTokens`` that identity may come from a UMA permission
+    /// token: the handler must read ``AxiamUser/permissions``. ``requireRole(_:)`` and
+    /// ``requireScope(_:)`` refuse such an identity.
     public func requireAuth() -> AxiamGuardHandler {
         let authenticator = self.authenticator
         return { context in
@@ -48,6 +52,15 @@ public struct AxiamGuards: Sendable {
         let client = self.client
         return { context in
             let user = try await authenticator.authenticate(context)
+            // §11.2 rule 12: an RPT narrows what its user may do and never widens it. Outside its
+            // list the answer is "no" with no check request; inside it, the server still decides.
+            if let permissions = user.permissions,
+               !permissions.contains(where: { $0.covers(action: action, resource: resource) }) {
+                let uma = await Self.umaChallenge(umaChallenge, client: client, action: action, resource: resource)
+                throw AuthzError(
+                    "Access denied for '\(action)': the permission token does not cover it.",
+                    action: action, resourceID: resource, challenge: uma)
+            }
             let result = try await client.checkAccessInternal(
                 action: action,
                 resource: resource,
@@ -135,7 +148,7 @@ public struct AxiamGuards: Sendable {
         let required = Set(roles)
         return { context in
             let user = try await authenticator.authenticate(context)
-            guard user.rolesClaimPresent, !required.isDisjoint(with: Set(user.roles)) else {
+            guard user.permissions == nil, user.rolesClaimPresent, !required.isDisjoint(with: Set(user.roles)) else {
                 throw AuthzError("Caller lacks any of the required roles: \(roles.joined(separator: ", ")).")
             }
             return user
@@ -157,7 +170,7 @@ public struct AxiamGuards: Sendable {
         let required = Set(scopes)
         return { context in
             let user = try await authenticator.authenticate(context)
-            guard let granted = user.scopes, !required.isDisjoint(with: Set(granted)) else {
+            guard user.permissions == nil, let granted = user.scopes, !required.isDisjoint(with: Set(granted)) else {
                 throw AuthzError("Caller lacks any of the required scopes: \(scopes.joined(separator: ", ")).")
             }
             return user

@@ -67,7 +67,7 @@ final class LocalVerificationSetTests: XCTestCase {
         line: UInt = #line
     ) async throws {
         try await withGuardClient(expectedIssuer: expectedIssuer, expectedAudience: expectedAudience) { client, server in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected rejection", file: file, line: line)
@@ -95,7 +95,7 @@ final class LocalVerificationSetTests: XCTestCase {
         line: UInt = #line
     ) async throws {
         try await withGuardClient(expectedIssuer: expectedIssuer, expectedAudience: expectedAudience) { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42", file: file, line: line)
         }
@@ -290,7 +290,7 @@ final class LocalVerificationSetTests: XCTestCase {
             XCTAssertNil(verified.claims.exp)
 
             // ...and the guard rejects exactly that token.
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
                 XCTFail("expected the guard to reject a permanent cross-tenant token")
@@ -311,12 +311,12 @@ final class LocalVerificationSetTests: XCTestCase {
     }
 
     func testAssertAudienceSemantics() throws {
-        XCTAssertNoThrow(try AxiamRequestAuthenticator.assertAudience(nil, expected: nil))
-        XCTAssertNoThrow(try AxiamRequestAuthenticator.assertAudience(.single("a"), expected: "a"))
-        XCTAssertNoThrow(try AxiamRequestAuthenticator.assertAudience(.multiple(["a", "b"]), expected: "b"))
-        XCTAssertThrowsError(try AxiamRequestAuthenticator.assertAudience(.single("a"), expected: "b"))
-        XCTAssertThrowsError(try AxiamRequestAuthenticator.assertAudience(.multiple([]), expected: "b"))
-        XCTAssertThrowsError(try AxiamRequestAuthenticator.assertAudience(nil, expected: "b"))
+        XCTAssertNoThrow(try AxiamRequestAuthenticator.assertAudience(nil, expected: []))
+        XCTAssertNoThrow(try AxiamRequestAuthenticator.assertAudience(.single("a"), expected: ["a"]))
+        XCTAssertNoThrow(try AxiamRequestAuthenticator.assertAudience(.multiple(["a", "b"]), expected: ["b"]))
+        XCTAssertThrowsError(try AxiamRequestAuthenticator.assertAudience(.single("a"), expected: ["b"]))
+        XCTAssertThrowsError(try AxiamRequestAuthenticator.assertAudience(.multiple([]), expected: ["b"]))
+        XCTAssertThrowsError(try AxiamRequestAuthenticator.assertAudience(nil, expected: ["b"]))
     }
 
     func testJwtAudienceDecodesBothShapesAndRejectsOthers() throws {

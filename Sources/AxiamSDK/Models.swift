@@ -90,6 +90,11 @@ public struct AxiamUser: Sendable, Equatable {
     /// path.
     public let scopes: [String]?
 
+    /// The unexpired permissions of a UMA permission token (CONTRACT.md §10.1 rule 14): `nil` for
+    /// an ordinary token, a list (possibly empty) for an RPT, which a guard admits only under
+    /// ``AxiamConfig/acceptPermissionTokens``. It records what was granted when the RPT was minted.
+    public let permissions: [UmaRptPermission]?
+
     /// The four §5.2.2/§5.2.3 parameters are appended and defaulted, so every call site
     /// written before contract 1.34 still compiles.
     public init(
@@ -104,7 +109,8 @@ public struct AxiamUser: Sendable, Equatable {
         orgID: String? = nil,
         reachableTenantIDs: [String]? = nil,
         rolesClaimPresent: Bool? = nil,
-        scopes: [String]? = nil
+        scopes: [String]? = nil,
+        permissions: [UmaRptPermission]? = nil
     ) {
         self.userID = userID
         self.tenantID = tenantID
@@ -118,6 +124,7 @@ public struct AxiamUser: Sendable, Equatable {
         self.reachableTenantIDs = reachableTenantIDs
         self.rolesClaimPresent = rolesClaimPresent ?? !roles.isEmpty
         self.scopes = scopes
+        self.permissions = permissions
     }
 }
 

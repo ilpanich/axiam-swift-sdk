@@ -82,7 +82,7 @@ final class UmaChallengeGuardTests: XCTestCase {
     func testADenialMintsOneTicketAndCarriesTheChallenge() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter(authzAllowed: false)) { client, server in
-            let guardFn = client.makeGuards().requireAccess(
+            let guardFn = try client.makeGuards().requireAccess(
                 "invoices:read", resource: Self.resourceID, umaChallenge: self.challenger())
 
             do {
@@ -106,7 +106,7 @@ final class UmaChallengeGuardTests: XCTestCase {
     func testTheTicketAsksForTheActionThatWasRefused() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter(authzAllowed: false)) { client, server in
-            let guardFn = client.makeGuards().requireAccess(
+            let guardFn = try client.makeGuards().requireAccess(
                 "invoices:approve", resource: Self.resourceID, umaChallenge: self.challenger())
 
             _ = try? await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
@@ -126,7 +126,7 @@ final class UmaChallengeGuardTests: XCTestCase {
     func testAnAllowMintsNothing() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter(authzAllowed: true)) { client, server in
-            let guardFn = client.makeGuards().requireAccess(
+            let guardFn = try client.makeGuards().requireAccess(
                 "invoices:read", resource: Self.resourceID, umaChallenge: self.challenger())
 
             let user = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
@@ -141,7 +141,7 @@ final class UmaChallengeGuardTests: XCTestCase {
     func testAMintingFailureStillDeniesWithoutAChallenge() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter(authzAllowed: false, permStatus: 500)) { client, _ in
-            let guardFn = client.makeGuards().requireAccess(
+            let guardFn = try client.makeGuards().requireAccess(
                 "invoices:read", resource: Self.resourceID, umaChallenge: self.challenger())
 
             do {
@@ -159,7 +159,7 @@ final class UmaChallengeGuardTests: XCTestCase {
     func testWithoutAChallengerADenialCarriesNothing() async throws {
         let jwt = signer.makeJWT(claims: futureClaims())
         try await withGuardClient(router: makeRouter(authzAllowed: false)) { client, server in
-            let guardFn = client.makeGuards().requireAccess("invoices:read", resource: Self.resourceID)
+            let guardFn = try client.makeGuards().requireAccess("invoices:read", resource: Self.resourceID)
 
             do {
                 _ = try await guardFn(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
