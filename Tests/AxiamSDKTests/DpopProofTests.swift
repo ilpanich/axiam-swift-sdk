@@ -305,6 +305,14 @@ final class DpopProofTests: XCTestCase {
 
     /// Check 8 — freshness bounds the window; the `jti` guard is what makes the window
     /// unusable. Without this the same proof works repeatedly for a full minute.
+    /// §10.1 "Time claims": `true` is not the time 1.
+    func testABooleanIatIsNotATime() throws {
+        let proof = try sign(key, header: header(), claims: claims(["iat": true]))
+        let request = DpopVerifier.Request(
+            httpMethod: method, httpURI: uri, accessToken: token, now: Date(timeIntervalSince1970: 1))
+        XCTAssertThrowsError(try DpopVerifier.verifyProof(proof, request: request, jtiStore: store))
+    }
+
     func testCheck8ReplayedProofIsRefused() throws {
         let proof = try goodProof()
         _ = try DpopVerifier.verifyProof(proof, request: request(), jtiStore: store)

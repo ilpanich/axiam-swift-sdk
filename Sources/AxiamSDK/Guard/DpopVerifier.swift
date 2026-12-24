@@ -309,10 +309,12 @@ public enum DpopVerifier {
         // Check 7 — iat freshness, in both directions. A proof from the future is as
         // suspect as a stale one: it is how a one-sided skew allowance becomes a long-lived
         // proof.
-        guard let iatSeconds = claims["iat"] as? NSNumber else {
-            throw AuthError("DPoP proof iat must be a number.")
+        // Read through `ManagementJSON`, which keeps `true` apart from 1.
+        let typedClaims = try? JSONDecoder().decode([String: ManagementJSON].self, from: payloadData)
+        guard let iatSeconds = NumericDate.seconds(typedClaims?["iat"]) else {
+            throw AuthError("DPoP proof iat must be a number of seconds since the epoch.")
         }
-        let iat = Date(timeIntervalSince1970: iatSeconds.doubleValue)
+        let iat = Date(timeIntervalSince1970: iatSeconds)
         let now = request.now ?? Date()
         guard abs(now.timeIntervalSince(iat)) <= request.leeway else {
             throw AuthError(

@@ -394,6 +394,11 @@ public struct AxiamRequestAuthenticator: Sendable {
             throw AuthError("Token carries a purpose claim; it is not an access token (CONTRACT.md §10.1 rule 11).")
         }
 
+        // "Time claims": judged on the raw payload, before any comparison.
+        guard NumericDate.claimsAreValid(verified.payload) else {
+            throw AuthError("AXIAM token carries an exp, nbf or iat that is not a time (CONTRACT.md §10.1).")
+        }
+
         // §10.1 rule 2 (SEC-080): `exp` is REQUIRED. A token with no `exp` is a permanent
         // credential and must fail closed rather than be read as "no expiry constraint". The JWKS
         // trust anchor is organization-wide, so the guard must not lean on the AXIAM server's own

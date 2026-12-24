@@ -122,7 +122,15 @@ extension AxiamClient {
 
         let segments = token.split(separator: ".", omittingEmptySubsequences: false)
         guard segments.count == 3, let payload = Base64URL.decode(String(segments[1])),
-              let wire = try? JSONDecoder().decode(LogoutTokenWire.self, from: payload) else {
+              let claims = try? JSONDecoder().decode([String: ManagementJSON].self, from: payload) else {
+            throw AxiamError.auth(AuthError("logout token is not a well-formed JWT"))
+        }
+        // Every time claim is range-checked on the raw payload, before it becomes a `Date`.
+        guard NumericDate.claimsAreValid(claims) else {
+            throw AxiamError.auth(AuthError(
+                "logout token carries an exp, nbf or iat that is not a time", oauthError: "token_expired"))
+        }
+        guard let wire = try? JSONDecoder().decode(LogoutTokenWire.self, from: payload) else {
             throw AxiamError.auth(AuthError("logout token is not a well-formed JWT"))
         }
 
@@ -153,6 +161,10 @@ extension AxiamClient {
         }
 
         // Rule 5.
+        // Each of the two that is present must be a non-empty string.
+        guard ["sid", "sub"].allSatisfy({ claims[$0] == nil || claims[$0]?.stringValue?.isEmpty == false }) else {
+            throw AxiamError.auth(AuthError("logout token carries an empty or non-string `sid` or `sub`"))
+        }
         guard wire.sid != nil || wire.sub != nil else {
             throw AxiamError.auth(AuthError("logout token names neither `sid` nor `sub`"))
         }

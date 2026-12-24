@@ -7,6 +7,11 @@ import Foundation
 enum NumericDate {
     static let range: ClosedRange<Double> = 0...253_402_300_799
 
+    /// Whether every one of `exp`, `nbf` and `iat` that `payload` carries is a time; `null` is not.
+    static func claimsAreValid(_ payload: [String: ManagementJSON]) -> Bool {
+        ["exp", "nbf", "iat"].allSatisfy { payload[$0] == nil || seconds(payload[$0]) != nil }
+    }
+
     /// The claim's value, or `nil` when it is not a JSON number in ``range``.
     static func seconds(_ claim: ManagementJSON?) -> Double? {
         guard let value = claim?.numberValue, range.contains(value) else { return nil }

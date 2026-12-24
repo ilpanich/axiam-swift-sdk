@@ -394,8 +394,17 @@ extension AxiamClient {
         guard segments.count == 3, let payload = Base64URL.decode(String(segments[1])) else {
             throw oidcValidationError(.invalidAlg, "id_token is not a well-formed JWT")
         }
+        // Every time claim is range-checked on the raw payload, before it becomes a `Date`.
+        if let object = try? JSONDecoder().decode([String: ManagementJSON].self, from: payload),
+           !NumericDate.claimsAreValid(object) {
+            throw oidcValidationError(.tokenExpired, "id_token carries an exp, nbf or iat that is not a time")
+        }
         guard let wire = try? JSONDecoder().decode(IdTokenPayloadWire.self, from: payload) else {
             throw oidcValidationError(.invalidSignature, "id_token claims are not decodable")
+        }
+        // OIDC Core requires `sub`; without one the token identifies nobody.
+        guard let subject = wire.sub, !subject.isEmpty else {
+            throw oidcValidationError(.invalidSignature, "id_token carries no `sub`")
         }
         guard let exp = wire.exp else {
             throw oidcValidationError(.tokenExpired, "id_token carries no `exp`")
@@ -404,7 +413,7 @@ extension AxiamClient {
             throw oidcValidationError(.tokenExpired, "id_token carries no `iat`")
         }
         return IdTokenPayload(
-            subject: wire.sub ?? "",
+            subject: subject,
             issuer: wire.iss ?? "",
             audience: wire.aud?.values ?? [],
             expiresAt: Date(timeIntervalSince1970: exp),
