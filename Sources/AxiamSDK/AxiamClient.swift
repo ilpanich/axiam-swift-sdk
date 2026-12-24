@@ -248,7 +248,7 @@ public actor AxiamClient {
 
     /// The three shapes of a password or OPAQUE login answer (§1, §25.2 rule 1). Nothing of the
     /// response is stored unless it signs a user in, and nothing at all once a logout, a close or
-    /// another sign-in has overtaken it.
+    /// a later-started sign-in has overtaken it.
     private func loginOutcome(_ answer: SignInAnswer) throws -> LoginResult {
         let response = try completionResponse(answer)
         switch response.status {

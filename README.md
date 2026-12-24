@@ -393,10 +393,13 @@ authenticated call after it throws without making a request.
 The server ends a session only for a valid access token. If the access token has expired (or the
 logout is answered `401`) and a refresh cookie is held, `logout()` refreshes once with the
 detached credentials and then logs out once. A refresh refused with `401` means the session is
-already over. Any other failure is thrown: the server session may still be alive.
+already over. Any other failure is thrown: the server session may still be alive. A refresh
+already running is always waited for, and its new token ends the session; if it fails, the logout
+is still sent once with the access token held.
 
-A sign-in that another sign-in, a logout or a close overtakes keeps nothing and throws
-`AuthError` (the first one to complete wins). A new sign-in or a logout also resets the acting
+Sign-ins are ordered by when they start. One that a logout or a close overtakes, or that
+completes after a later-started one was adopted, keeps nothing and throws `AuthError`; a
+later-started sign-in that fails does not block an earlier one. A new sign-in or a logout also resets the acting
 tenant to the configured one. `listAll()`, `manifest.plan` and `manifest.apply` stop with
 `AuthError` when the session or acting tenant changes between two of their requests.
 

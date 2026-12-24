@@ -44,13 +44,19 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
   `logout()` twice, now sees that error.
 - A request in flight while another login, logout or `actingTenant(_:)` happens is not refreshed
   or sent again; it throws `AuthError`.
-- **A sign-in that is overtaken throws.** When a logout, a close or another sign-in completes
-  while a sign-in is on the wire, the late one keeps nothing and throws `AuthError`. Of two
-  concurrent logins the first to complete wins.
+- **A sign-in that is overtaken throws.** When a logout or a close completes while a sign-in is
+  on the wire, or a sign-in that started after it has been adopted, the late one keeps nothing and
+  throws `AuthError`. Of two concurrent logins the later-started one wins; treat the error of the
+  other as "superseded", not as wrong credentials.
+- **`deviceLogin` and `cibaAwait` are abandoned by any session change** (sign-in, logout, close,
+  tenant switch) with `AuthError`. Give a poll that must outlive one its own client.
+- **`oidcExchange` needs an `id_token`** in the answer and throws `AuthError`
+  (`id_token_missing`) without one.
 - **The acting tenant ends with its session.** A logout, or a sign-in replacing a session, sets it
   back to `AxiamConfig.actingTenant`. Call `actingTenant(_:)` again after it.
 - **`logout()` may send a refresh first** (access token expired, or logout answered `401`), and
-  throws if that refresh fails other than with `401`. The client is signed out either way.
+  waits for one already running. With no usable access token it throws if that refresh fails other
+  than with `401`. The client is signed out either way.
 - **`refresh()` on a device-certificate session throws `AuthError` without a request**; call
   `authenticateDevice()` again.
 - **`requireAccess` answers `NetworkError` (503), not `AuthError` (401),** when the application's
