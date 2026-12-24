@@ -148,7 +148,9 @@ extension AxiamClient {
     ///
     /// Every §12.4 rule is enforced on the returned `id_token` before this returns, and rule 7
     /// makes that all-or-nothing: on any validation failure the whole token set is discarded —
-    /// the access and refresh tokens from the same response are never handed back.
+    /// the access and refresh tokens from the same response are never handed back. An answer
+    /// without an `id_token` is refused the same way, with `oauthError` `id_token_missing`: a
+    /// nonce is always expected here, and there would be nothing to check it against.
     public func oidcExchange(
         code: String,
         redirectURI: String,
@@ -170,6 +172,12 @@ extension AxiamClient {
         let wire = try await oidcTokenGrant(form, document: document, tenantID: tenantID)
         // §12.4 rule 6: the nonce is mandatory here — this helper always requests `openid`, so
         // the server always issues one.
+        // Without an ID token none of the §12.4 checks would run.
+        guard wire.id_token?.isEmpty == false else {
+            throw AxiamError.auth(AuthError(
+                "id_token_missing: the code exchange returned no id_token",
+                oauthError: "id_token_missing"))
+        }
         return try await oidcTokenSet(wire, document: document, expectedNonce: nonce)
     }
 

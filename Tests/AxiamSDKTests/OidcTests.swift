@@ -417,6 +417,19 @@ final class OidcTests: XCTestCase {
         }
     }
 
+    /// OIDC Core §3.1.3.3: a code exchange without an ID token would skip signature, audience and
+    /// nonce checks, so it is refused and nothing of the response is returned.
+    func testExchangeWithoutAnIdTokenIsRefused() async throws {
+        for idToken in [nil, ""] as [String?] {
+            let router = makeRouter(tokenBody: { _ in
+                var body = OidcTests.tokenResponse(OidcTests.idClaims())
+                body["id_token"] = idToken
+                return body
+            })
+            try await assertExchangeRejects(router: router, expecting: "id_token_missing")
+        }
+    }
+
     // MARK: - §12.3 rule 3 — the OAuth2 error taxonomy
 
     func testATokenEndpoint400SurfacesAsAnOAuthProtocolError() async throws {

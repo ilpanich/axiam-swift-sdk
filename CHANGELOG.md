@@ -112,6 +112,9 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
 
 ### Fixed
 
+- `oidcExchange` refuses an answer without an `id_token` (`AuthError`, `oauthError`
+  `id_token_missing`) and returns none of its other tokens. Upgrade: request the `openid` scope,
+  which `oidcBegin` always adds.
 - `deviceLogin` and `cibaAwait` belong to the session in effect when they are called. A sign-in,
   logout, close or tenant switch now abandons them with the authentication error (before, only
   close did), and their tokens are not returned. Upgrade: sign in first, then start polling; an
