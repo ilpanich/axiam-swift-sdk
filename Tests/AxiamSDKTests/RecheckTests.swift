@@ -165,4 +165,30 @@ final class RecheckTests: XCTestCase {
         }
         XCTAssertEqual(transport.count("/oauth2/token"), 1)
     }
+
+    // MARK: - Logout of a credential that names no session
+
+    func testLogoutOfADeviceTokenSendsNothingAndSucceeds() async throws {
+        guard let identity = OpenSSLPKI.generateSelfSigned() else {
+            throw XCTSkip("openssl is required to generate the §6.1 test client identity")
+        }
+        let transport = GateTransport()
+        let client = AxiamClient(
+            config: try AxiamConfig(
+                baseURL: URL(string: "https://iam.example.com")!, tenantID: "tenant-uuid-1",
+                clientCertificate: .pem(
+                    certificate: identity.certificatePEM, privateKey: identity.keyPEM),
+                retryEnabled: false),
+            transport: transport)
+        transport.answer("/auth/device", .body(200,
+            #"{"access_token":"device-tok","token_type":"Bearer","expires_in":900}"#, []))
+        // What the server answers a token that names no session.
+        transport.answer("/auth/logout", .status(401))
+        _ = try await client.authenticateDevice()
+        try await client.logout()
+        try await client.logout()
+        XCTAssertEqual(transport.count("/auth/logout"), 0)
+        _ = try await client.checkAccess("read", resource: "r")
+        XCTAssertNil(transport.header("Authorization", last: "/authz/check"), "the token is gone")
+    }
 }

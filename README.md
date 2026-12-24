@@ -397,6 +397,14 @@ already over. Any other failure is thrown: the server session may still be alive
 already running is always waited for, and its new token ends the session; if it fails, the logout
 is still sent once with the access token held.
 
+`logout()` ends only a session this client's own sign-in created. A device-certificate token names
+no session: it is discarded, nothing is sent, and the call succeeds. `deviceLogin`, `cibaAwait` and
+`loginClientCredentials` install nothing in this client, so `logout()` does not end what they issued:
+an application holding a refresh token from CIBA or the device grant ends that grant with `revoke`.
+
+A sign-in answered without the session cookie fails with `AuthError` and leaves the previous session
+as it was; there is no public way to give the client a transport that keeps cookies itself.
+
 Sign-ins are ordered by when they start. One that a logout or a close overtakes, or that
 completes after a later-started one was adopted, keeps nothing and throws `AuthError`; a
 later-started sign-in that fails does not block an earlier one. A new sign-in or a logout also resets the acting

@@ -327,6 +327,9 @@ public actor AxiamClient {
     /// the detached credentials — used for this logout only — and the logout is sent once. A
     /// refresh refused with `401` means the session is already over, and the logout succeeds. Any
     /// other failure is thrown: the server session may still be alive.
+    ///
+    /// A device-certificate token (``authenticateDevice()``) names no session: it is discarded,
+    /// nothing is sent, and the logout succeeds.
     public func logout() async throws {
         try ensureOpen()
         // A sign-in still on the wire is overtaken, also when there is nothing else to end.
@@ -339,6 +342,11 @@ public actor AxiamClient {
         let inFlight = refreshTask.flatMap { task in refreshExchange.map { (task: task, exchange: $0) } }
         endSession()
         signedOut = true
+        // A device-certificate token names no session at the server, which would answer 401:
+        // discarding it is the whole logout.
+        if held.deviceAccessToken != nil || (config.clientCertificate != nil && !held.active) {
+            return
+        }
         try await endAtServer(held, actingHeader: acting, inFlight: inFlight)
     }
 
