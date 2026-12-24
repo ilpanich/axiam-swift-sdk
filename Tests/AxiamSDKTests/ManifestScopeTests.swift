@@ -1,0 +1,205 @@
+import XCTest
+@testable import AxiamSDK
+
+/// CONTRACT.md 1.75 §27.6.1 and §27.9 "one role on several scopes" (RS-1), for both subject
+/// kinds a manifest binds.
+final class ManifestScopeTests: XCTestCase {
+    private typealias Reply = (status: Int, body: String)
+
+    private static let stamp = #""created_at": "2026-08-26T00:00:00Z", "updated_at": "2026-08-26T00:00:00Z", "tenant_id": "\#(ManagementFixture.tenantID)""#
+
+    /// One assignment the subject holds, as `list_roles` answers it.
+    private struct Held {
+        var resource: String?
+        var inherit = true
+        var tenantScope: [String]?
+        var role = "role-1"
+
+        var json: String {
+            var fields = #""role": {\#(ManifestScopeTests.stamp), "description": "", "id": "\#(role)", "is_global": false, "name": "\#(role)"}, "inherit": \#(inherit)"#
+            if let resource { fields += #", "resource_id": "\#(resource)""# }
+            if let tenantScope {
+                fields += #", "tenant_scope": [\#(tenantScope.map { "\"\($0)\"" }.joined(separator: ","))]"#
+            }
+            return "{\(fields)}"
+        }
+    }
+
+    private static func page(_ items: [String]) -> Reply {
+        (200, #"{"items": [\#(items.joined(separator: ","))], "total": \#(items.count)}"#)
+    }
+
+    /// The reads of one `plan`: resources A and B, the role, the subject, what it holds.
+    private static func reads(_ kind: ManifestKind, held: [Held]) -> [Reply] {
+        let resources = ["res-a", "res-b"].map {
+            #"{\#(stamp), "id": "\#($0)", "name": "\#($0)", "resource_type": "folder", "metadata": {}}"#
+        }
+        let role = #"{\#(stamp), "id": "role-1", "name": "editor", "description": "", "is_global": false}"#
+        let subject = kind == .group
+            ? #"{\#(stamp), "id": "subject-1", "name": "writers", "description": "", "metadata": {}}"#
+            : #"{\#(stamp), "id": "subject-1", "name": "writers", "description": "", "client_id": "c", "status": "Active"}"#
+        return [
+            page(resources), page([role]), page([subject]),
+            (200, "[\(held.map(\.json).joined(separator: ","))]"),
+        ]
+    }
+
+    private func manifest(_ kind: ManifestKind, _ bindings: [RoleBindingSpec]) -> Manifest {
+        Manifest(entities: [
+            .init(kind: .resource, key: "a", name: "res-a", resourceType: "folder"),
+            .init(kind: .resource, key: "b", name: "res-b", resourceType: "folder"),
+            .init(kind: .role, key: "editor", name: "editor"),
+            .init(kind: kind, key: "writers", name: "writers", roleBindings: bindings),
+        ])
+    }
+
+    private static func at(_ resource: String?, inherit: Bool = true) -> RoleBindingSpec {
+        RoleBindingSpec(role: "editor", resource: resource, inherit: inherit)
+    }
+
+    private static let kinds: [ManifestKind] = [.group, .serviceAccount]
+    private static let ok: Reply = (204, "")
+
+    private func apply(
+        _ kind: ManifestKind, _ bindings: [RoleBindingSpec], held: [Held], writes: [Reply]
+    ) async throws -> (ApplyReport, [RoutedRequest]) {
+        let (client, transport) = try await ManagementFixture.signedIn(Self.reads(kind, held: held) + writes)
+        let before = transport.count
+        let report = try await client.manifest.apply(manifest(kind, bindings))
+        return (report, Array(transport.requests.dropFirst(before)).filter { $0.method != "GET" })
+    }
+
+    private typealias RoutedRequest = ManagementStubTransport.Recorded
+
+    func testThreeScopesOnANewSubjectAreThreeAssignsAndConverge() async throws {
+        let bindings = [Self.at("a"), Self.at("b"), Self.at(nil)]
+        for kind in Self.kinds {
+            let (report, writes) = try await apply(kind, bindings, held: [], writes: [Self.ok, Self.ok, Self.ok])
+            XCTAssertTrue(report.isComplete, report.describe.joined(separator: "\n"))
+            XCTAssertEqual(writes.map { $0.jsonBody?["resource_id"] as? String }, ["res-a", "res-b", nil])
+            XCTAssertNil(writes.first?.jsonBody?["tenant_scope"])
+
+            let held = [Held(resource: "res-b"), Held(), Held(resource: "res-a")]
+            let (client, _) = try await ManagementFixture.signedIn(Self.reads(kind, held: held))
+            let plan = try await client.manifest.plan(manifest(kind, bindings))
+            XCTAssertEqual(plan.bindingChanges.map(\.action), [.unchanged, .unchanged, .unchanged])
+        }
+    }
+
+    func testMovingAssignsFirstAndARefusedCallLeavesTheOldAssignment() async throws {
+        for kind in Self.kinds {
+            let held = [Held(resource: "res-a")]
+            let (report, writes) = try await apply(kind, [Self.at("b")], held: held, writes: [Self.ok, Self.ok])
+            XCTAssertTrue(report.isComplete, report.describe.joined(separator: "\n"))
+            XCTAssertEqual(writes.map(\.method), ["POST", "DELETE"])
+            XCTAssertEqual(writes.first?.jsonBody?["resource_id"] as? String, "res-b")
+            XCTAssertTrue(writes.last?.query.contains("resource_id=res-a") == true)
+
+            let (refused, refusedWrites) = try await apply(
+                kind, [Self.at("b")], held: held, writes: [(409, #"{"error":"already_exists"}"#)])
+            XCTAssertEqual(refusedWrites.map(\.method), ["POST"], "no unassign after a refused assign")
+            XCTAssertEqual(refused.failedBinding?.change.action, .bind)
+            XCTAssertTrue(refused.bindingFailure.contains("1.75"), refused.bindingFailure)
+
+            let (kept, keptWrites) = try await apply(
+                kind, [Self.at("b")], held: held, writes: [Self.ok, (403, #"{"error":"forbidden"}"#)])
+            XCTAssertEqual(keptWrites.map(\.method), ["POST", "DELETE"], "no compensating unassign")
+            XCTAssertEqual(kept.failedBinding?.change.action, .remove)
+            XCTAssertTrue(kept.describe.contains { $0.contains("the assignment remains") })
+        }
+    }
+
+    func testTheListIsCompleteAndOtherRolesAreLeftAlone() async throws {
+        for kind in Self.kinds {
+            let held = [
+                Held(resource: "res-b"), Held(resource: "res-z"), Held(resource: "res-a"), Held(),
+                Held(resource: "res-a", role: "role-2"),
+            ]
+            let (report, writes) = try await apply(kind, [Self.at("b")], held: held, writes: [Self.ok, Self.ok, Self.ok])
+            XCTAssertTrue(report.isComplete, report.describe.joined(separator: "\n"))
+            XCTAssertEqual(writes.map(\.method), ["DELETE", "DELETE", "DELETE"])
+            XCTAssertEqual(
+                writes.map { $0.query }, ["", "resource_id=res-a", "resource_id=res-z"],
+                "tenant-wide first, then by resource id")
+            XCTAssertEqual(
+                report.appliedBindings.map(\.change.binding.resource), [nil, "a", "res-z"],
+                "an undeclared resource is named by its id")
+            XCTAssertTrue(writes.allSatisfy { $0.path.contains("role-1") })
+
+            // A subject whose roles are omitted is not read and not touched.
+            let (client, _) = try await ManagementFixture.signedIn(Array(Self.reads(kind, held: held).prefix(3)))
+            let plan = try await client.manifest.plan(manifest(kind, []))
+            XCTAssertTrue(plan.bindingChanges.isEmpty)
+        }
+    }
+
+    func testAChangedInheritIsOneUpdateBesideAnUnchangedScope() async throws {
+        for kind in Self.kinds {
+            let held = [Held(resource: "res-a"), Held(resource: "res-b")]
+            let (client, _) = try await ManagementFixture.signedIn(Self.reads(kind, held: held))
+            let plan = try await client.manifest.plan(manifest(kind, [Self.at("a", inherit: false), Self.at("b")]))
+            XCTAssertEqual(plan.bindingChanges.map(\.action), [.unchanged, .rebind])
+        }
+    }
+
+    func testANewScopeCarriesTheOneTenantScopeHeldOrThePlanFails() async throws {
+        for kind in Self.kinds {
+            let same = [Held(resource: "res-a", tenantScope: ["t1", "t2"]), Held(tenantScope: ["t2", "t1"])]
+            let adding = [Self.at("a"), Self.at(nil), Self.at("b")]
+            let (report, writes) = try await apply(kind, adding, held: same, writes: [Self.ok])
+            XCTAssertTrue(report.isComplete, report.describe.joined(separator: "\n"))
+            XCTAssertEqual(writes.first?.jsonBody?["tenant_scope"] as? [String], ["t1", "t2"])
+
+            for different in [
+                [Held(resource: "res-a", tenantScope: ["t1"]), Held(tenantScope: ["t2"])],
+                [Held(resource: "res-a", tenantScope: ["t1"]), Held()],
+            ] {
+                let (client, transport) = try await ManagementFixture.signedIn(Self.reads(kind, held: different))
+                let before = transport.count
+                do {
+                    _ = try await client.manifest.plan(manifest(kind, adding))
+                    XCTFail("expected a ManifestError")
+                } catch let error as ManifestError {
+                    XCTAssertTrue(error.message.contains("writers"), error.message)
+                    XCTAssertTrue(error.message.contains("editor"), error.message)
+                }
+                XCTAssertTrue(transport.requests.dropFirst(before).allSatisfy { $0.method == "GET" })
+
+                // Only removing needs no choice.
+                let (other, _) = try await ManagementFixture.signedIn(Self.reads(kind, held: different))
+                let plan = try await other.manifest.plan(manifest(kind, [Self.at("a")]))
+                XCTAssertEqual(plan.bindingChanges.map(\.action), [.unchanged, .remove])
+            }
+        }
+    }
+
+    func testABindingOnAResourceStillToBeCreatedNeverMatchesTheTenantWideOne() async throws {
+        for kind in Self.kinds {
+            let (client, _) = try await ManagementFixture.signedIn(Self.reads(kind, held: [Held()]))
+            let changed = Manifest(entities: manifest(kind, [Self.at("new")]).entities
+                + [.init(kind: .resource, key: "new", name: "res-new", resourceType: "folder")])
+            let plan = try await client.manifest.plan(changed)
+            XCTAssertEqual(plan.bindingChanges.map(\.action), [.bind, .remove])
+        }
+    }
+
+    func testTwoSpecsWithOneNaturalNameAreRefusedBeforeAnyRequest() async throws {
+        let (client, transport) = try await ManagementFixture.signedIn([])
+        let before = transport.count
+        for kind in [ManifestKind.role, .group, .serviceAccount] {
+            let manifest = Manifest(entities: [
+                .init(kind: kind, key: "first", name: "same"),
+                .init(kind: kind, key: "second", name: "same"),
+            ])
+            do {
+                _ = try await client.manifest.plan(manifest)
+                XCTFail("expected a ManifestError")
+            } catch let error as ManifestError {
+                for part in ["same", "first", "second"] {
+                    XCTAssertTrue(error.message.contains(part), error.message)
+                }
+            }
+        }
+        XCTAssertEqual(transport.count, before)
+    }
+}

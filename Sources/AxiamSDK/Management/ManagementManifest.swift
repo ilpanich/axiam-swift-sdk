@@ -18,8 +18,11 @@ import Foundation
 //     at exactly the moment the server is saying something is wrong.
 //   * Ordering is derived, not declared — kind, then dependency, then key. The tie-break on
 //     key is what makes a plan stable across runs, and therefore readable as a diff.
-//   * Omission is never deletion. `ChangeAction` has no delete case at all, so an
-//     incomplete manifest cannot become a destructive one.
+//   * Omission never deletes an object. `ChangeAction` has no delete case at all, so an
+//     incomplete manifest cannot become a destructive one. The one exception is a role
+//     binding: for a subject AND role the manifest names together, the scopes it lists are
+//     the complete list, and any other assignment of that role to that subject is removed
+//     (`BindingAction.remove`). Run `plan` first.
 //
 // Entities are addressed by a manifest-local `key`, never by a server-assigned UUID — that
 // is what lets the same manifest mean the same thing against a fresh tenant and an existing
@@ -93,12 +96,14 @@ public struct RoleBindingSpec: Sendable, Equatable {
 
 /// What `plan` would do to reconcile one declared binding against the server.
 public enum BindingAction: Sendable, Equatable {
-    /// The subject holds no assignment of this role yet: `assign`.
+    /// The subject does not hold this role on this scope yet: `assign`.
     case bind
-    /// The subject already holds this role, but at a different resource or a different
-    /// `inherit` — no update endpoint exists (§27.13 S-10 rule 4), so this is
-    /// **unassign, then assign** (§27.6.1).
+    /// The subject holds this role on this scope with another `inherit` — no update endpoint
+    /// exists (§27.13 S-10 rule 4), so this is **unassign, then assign** (§27.6.1).
     case rebind
+    /// The subject holds this role on a scope the manifest does not list: `unassign`, naming
+    /// that resource. Runs after every ``bind`` and ``rebind`` of the same subject and role.
+    case remove
     /// Matches the server exactly: nothing sent.
     case unchanged
 }
@@ -110,22 +115,23 @@ public struct BindingChange: Sendable, Equatable {
     public let subjectKind: ManifestKind
     /// The owning entity's manifest key.
     public let subjectKey: String
-    /// The declared binding this change reconciles.
+    /// The declared binding this change reconciles. For ``BindingAction/remove`` it describes the
+    /// assignment being removed: `resource` is its manifest key, or the server id of a resource
+    /// the manifest does not declare, and `nil` for the tenant-wide assignment.
     public let binding: RoleBindingSpec
     public let action: BindingAction
 
-    /// The SERVER's current assignment for this role/subject pair — populated only for
-    /// `.rebind`, where `perform` needs it to unassign the RIGHT existing binding (which
-    /// may be scoped differently than what is being assigned) and to restore it exactly
-    /// if the new assign fails.
+    /// The resource of the SERVER's assignment, for ``BindingAction/rebind`` and
+    /// ``BindingAction/remove``; `nil` for the tenant-wide one.
     public let serverResourceID: String?
-    /// The SERVER's current `inherit` for this role/subject pair (already resolved:
-    /// absent reads as `true`, §27.13 S-10 rule 3). Only meaningful for `.rebind`.
+    /// The SERVER's `inherit` for that assignment (absent reads as `true`, §27.13 S-10 rule 3).
+    /// Only meaningful for ``BindingAction/rebind``, which restores it if the new assign fails.
     public let serverInherit: Bool
-    /// The SERVER's current `tenant_scope` for this role/subject pair, carried across
-    /// unchanged on a `rebind`'s re-assign (§27.13 S-10 rule 4) — a manifest binding
-    /// says nothing about `tenant_scope` (rule 3), and dropping it would silently widen
-    /// an organization-level account's reach (§5.2.3).
+    /// The `tenant_scope` the assign carries: the assignment's own on a
+    /// ``BindingAction/rebind``, and on a ``BindingAction/bind`` the one shared by the
+    /// assignments of this role the subject already holds. A manifest says nothing about
+    /// `tenant_scope`, and dropping it would widen an organization-level account's reach
+    /// (§5.2.3).
     public let serverTenantScope: [String]?
 
     public init(
@@ -145,10 +151,14 @@ public struct BindingChange: Sendable, Equatable {
     /// A one-line rendering, matching `PlannedChange.describe`'s shape.
     public var describe: String {
         let scope = binding.resource.map { "@\($0)" + (binding.inherit ? "" : "(inherit:false)") } ?? ""
+        let target = "\(subjectKind.label):\(subjectKey) -> \(binding.role)\(scope)"
         switch action {
-        case .bind: return "bind \(subjectKind.label):\(subjectKey) -> \(binding.role)\(scope)"
-        case .rebind: return "rebind \(subjectKind.label):\(subjectKey) -> \(binding.role)\(scope)"
-        case .unchanged: return "unchanged \(subjectKind.label):\(subjectKey) -> \(binding.role)\(scope)"
+        case .bind:
+            return "bind \(target)"
+                + (serverTenantScope.map { " (tenant_scope: \($0.joined(separator: ", ")))" } ?? "")
+        case .rebind: return "rebind \(target)"
+        case .remove: return "remove \(target)"
+        case .unchanged: return "unchanged \(target)"
         }
     }
 }
@@ -451,6 +461,7 @@ public struct ApplyReport: Sendable {
             lines.append("FAILED   \(failedBinding.change.describe): \(bindingFailure)"
                 + (failedBinding.restored == true ? " (previous binding restored)"
                     : failedBinding.restored == false ? " (RESTORE ALSO FAILED — subject holds neither binding)"
+                    : failedBinding.change.action == .remove ? " (the assignment remains)"
                     : ""))
             lines.append(contentsOf: remainingBindings.map { "skipped  \($0.describe)" })
             lines.append(contentsOf: remainingNetwork.map { "skipped  \($0.describe)" })
@@ -649,8 +660,6 @@ public struct ManifestApi: Sendable {
     /// rather than halfway through.
     public func plan(_ manifest: Manifest) async throws -> ManagementPlan {
         let entities = try Self.ordered(manifest)
-        let byKey = Dictionary(
-            manifest.entities.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         var cache: [ManifestKind: [String: Existing]] = [:]
         var changes: [PlannedChange] = []
         // Manifest key -> server id, RESOURCES only. Seeded as each resource is planned,
@@ -661,6 +670,9 @@ public struct ManifestApi: Sendable {
         // yet — `nil` here, which is exactly right: no pre-existing binding could be
         // scoped to a resource that does not exist yet either.
         var resourceIDs: [String: String] = [:]
+        // The same for ROLES: an assignment is matched by the role's id, and a role this apply
+        // creates has none, so nothing is held yet.
+        var roleIDs: [String: String] = [:]
         var serviceAccountsRead = false
         var serviceAccountMatches: [String: [Existing]] = [:]
         var bindingChanges: [BindingChange] = []
@@ -688,6 +700,7 @@ public struct ManifestApi: Sendable {
                     changes.append(PlannedChange(entity: entity, action: .create))
                     continue
                 }
+                if entity.kind == .role { roleIDs[entity.key] = found.id }
                 let drifted = !entity.description.isEmpty && entity.description != found.description
                 changes.append(PlannedChange(
                     entity: entity, action: drifted ? .update : .unchanged, id: found.id))
@@ -701,7 +714,7 @@ public struct ManifestApi: Sendable {
                     id: found?.id))
                 bindingChanges.append(contentsOf: try await computeBindingChanges(
                     subjectKind: .group, subjectKey: entity.key, subjectID: found?.id,
-                    roleBindings: entity.roleBindings, byKey: byKey, resourceIDs: resourceIDs))
+                    roleBindings: entity.roleBindings, roleIDs: roleIDs, resourceIDs: resourceIDs))
 
             case .serviceAccount:
                 // §27.6.1 addition 3: the natural key is `name`, and the server does NOT
@@ -727,7 +740,7 @@ public struct ManifestApi: Sendable {
                     id: found?.id))
                 bindingChanges.append(contentsOf: try await computeBindingChanges(
                     subjectKind: .serviceAccount, subjectKey: entity.key, subjectID: found?.id,
-                    roleBindings: entity.roleBindings, byKey: byKey, resourceIDs: resourceIDs))
+                    roleBindings: entity.roleBindings, roleIDs: roleIDs, resourceIDs: resourceIDs))
             }
         }
 
@@ -749,58 +762,97 @@ public struct ManifestApi: Sendable {
         return existing
     }
 
-    /// §27.6.1: reconcile one subject's declared `roleBindings` against what it currently
-    /// holds. `subjectID == nil` means the subject does not exist yet (it will be CREATED
-    /// by this same apply), so it holds nothing today and every declared binding is a
-    /// `.bind` — there is no existing assignment a not-yet-created subject could hold.
+    /// §27.6.1: reconcile one subject's declared `roleBindings` against **all** the assignments
+    /// it holds, keyed on `(subject, role, resource)`. `subjectID == nil` means the subject does
+    /// not exist yet, so it holds nothing.
+    ///
+    /// Per role, in the order the manifest first names it: the unchanged entries, then the
+    /// creates, the updates and the removes, so a new assignment exists before an old one goes.
     private func computeBindingChanges(
         subjectKind: ManifestKind,
         subjectKey: String,
         subjectID: String?,
         roleBindings: [RoleBindingSpec],
-        byKey: [String: ManifestEntity],
+        roleIDs: [String: String],
         resourceIDs: [String: String]
     ) async throws -> [BindingChange] {
         guard !roleBindings.isEmpty else { return [] }
 
-        let existingAssignments: [RoleAssignment]
+        var assignments: [RoleAssignment] = []
         if let subjectID {
             switch subjectKind {
             case .group:
-                existingAssignments = try await GroupsApi(client: client, scope: scope).listRoles(groupID: subjectID)
+                assignments = try await GroupsApi(client: client, scope: scope).listRoles(groupID: subjectID)
             case .serviceAccount:
-                existingAssignments = try await ServiceAccountsApi(client: client, scope: scope)
+                assignments = try await ServiceAccountsApi(client: client, scope: scope)
                     .listRoles(serviceAccountID: subjectID)
             default:
-                existingAssignments = []
+                break
             }
-        } else {
-            existingAssignments = []
         }
+        let resourceKeys = Dictionary(resourceIDs.map { ($1, $0) }, uniquingKeysWith: { min($0, $1) })
 
+        var seenRoles = Set<String>()
         var changes: [BindingChange] = []
-        for binding in roleBindings {
-            // Validated in `Manifest.validate()`: `byKey[binding.role]` always resolves to
-            // a `.role` entity here.
-            let roleName = byKey[binding.role]?.name ?? binding.role
-            let desiredResourceID = binding.resource.flatMap { resourceIDs[$0] }
+        for role in roleBindings.map(\.role) where seenRoles.insert(role).inserted {
+            let held = roleIDs[role].map { id in assignments.filter { $0.role.id == id } } ?? []
+            var unlisted = held
+            var unchanged: [BindingChange] = []
+            var updates: [BindingChange] = []
+            var created: [RoleBindingSpec] = []
 
-            guard let match = existingAssignments.first(where: { $0.role.name == roleName }) else {
-                changes.append(BindingChange(
-                    subjectKind: subjectKind, subjectKey: subjectKey, binding: binding, action: .bind))
-                continue
+            for binding in roleBindings where binding.role == role {
+                let resourceID = binding.resource.flatMap { resourceIDs[$0] }
+                // A resource still to be created has no id yet, so it matches no assignment —
+                // the tenant-wide one (`resourceID == nil`) included.
+                guard binding.resource == nil || resourceID != nil,
+                      let index = unlisted.firstIndex(where: { $0.resourceID == resourceID })
+                else {
+                    created.append(binding)
+                    continue
+                }
+                let match = unlisted.remove(at: index)
+                let same = match.inherits == binding.inherit
+                let change = BindingChange(
+                    subjectKind: subjectKind, subjectKey: subjectKey, binding: binding,
+                    action: same ? .unchanged : .rebind,
+                    serverResourceID: match.resourceID, serverInherit: match.inherits,
+                    serverTenantScope: match.tenantScope)
+                if same { unchanged.append(change) } else { updates.append(change) }
             }
-            // §27.6.1: "the binding's natural key is (subject, role), and its resource
-            // and inherit are fields" — `NoChange` only when BOTH match. A resource still
-            // being created this run has no id yet (`desiredResourceID == nil`), so it
-            // can never equal an existing assignment's real resource id, which is exactly
-            // right: no pre-existing binding could already be scoped to it.
-            let matches = match.resourceID == desiredResourceID && match.inherits == binding.inherit
-            changes.append(BindingChange(
-                subjectKind: subjectKind, subjectKey: subjectKey, binding: binding,
-                action: matches ? .unchanged : .rebind,
-                serverResourceID: match.resourceID, serverInherit: match.inherits,
-                serverTenantScope: match.tenantScope))
+
+            // A new scope for a role already held carries the held `tenant_scope`; when the
+            // held ones differ there is no right value, and the plan is refused.
+            var tenantScope: [String]?
+            if !created.isEmpty, let first = held.first {
+                guard Set(held.map { $0.tenantScope.map(Set.init) }).count == 1 else {
+                    throw ManifestError(
+                        "\"\(subjectKey)\" holds role \"\(role)\" with different tenant_scope values, so "
+                        + "an assignment on another scope has none to carry. Make that assignment with "
+                        + "roles.assignTo…, where tenant_scope can be stated. Nothing was written.")
+                }
+                tenantScope = first.tenantScope
+            }
+            let creates = created.map {
+                BindingChange(
+                    subjectKind: subjectKind, subjectKey: subjectKey, binding: $0, action: .bind,
+                    serverTenantScope: tenantScope)
+            }
+            // Tenant-wide first, then by resource id, so the plan is stable.
+            let removes = unlisted
+                .sorted { ($0.resourceID ?? "") < ($1.resourceID ?? "") }
+                .map { assignment in
+                    BindingChange(
+                        subjectKind: subjectKind, subjectKey: subjectKey,
+                        binding: RoleBindingSpec(
+                            role: role,
+                            resource: assignment.resourceID.map { resourceKeys[$0] ?? $0 },
+                            inherit: assignment.inherits),
+                        action: .remove,
+                        serverResourceID: assignment.resourceID, serverInherit: assignment.inherits,
+                        serverTenantScope: assignment.tenantScope)
+                }
+            changes += unchanged + creates + updates + removes
         }
         return changes
     }
@@ -859,10 +911,17 @@ public struct ManifestApi: Sendable {
                     remainingBindings: Array(pendingBindings[(index + 1)...]),
                     remainingNetwork: computed.pendingNetwork)
             } catch {
+                var failure = String(describing: error)
+                // A server older than contract 1.75 keys an assignment on (subject, role) alone.
+                // Never answered by unassigning first: the subject keeps what it holds.
+                if change.action == .bind, case .authz(let denied)? = error as? AxiamError,
+                   denied.managementFailure == .conflict {
+                    failure += " (one role on several scopes needs an AXIAM server implementing contract 1.75)"
+                }
                 return ApplyReport(
                     applied: applied, appliedBindings: appliedBindings,
                     failedBinding: BindingOutcome(change: change),
-                    bindingFailure: String(describing: error),
+                    bindingFailure: failure,
                     remainingBindings: Array(pendingBindings[(index + 1)...]),
                     remainingNetwork: computed.pendingNetwork)
             }
@@ -923,6 +982,19 @@ public struct ManifestApi: Sendable {
             }
         }
 
+        // Two specs with one natural name describe one object twice; each would remove the
+        // bindings the other lists (§27.6.1 item 4).
+        var keysByName: [String: String] = [:]
+        for entity in manifest.entities
+        where entity.kind == .role || entity.kind == .group || entity.kind == .serviceAccount {
+            let identity = "\(entity.kind.rawValue):\(entity.matchName)"
+            if let other = keysByName.updateValue(entity.key, forKey: identity) {
+                throw ManifestError(
+                    "manifest declares the \(entity.kind.label) named \"\(entity.matchName)\" twice, "
+                    + "as \"\(other)\" and \"\(entity.key)\"")
+            }
+        }
+
         // A dangling reference is invisible until apply reaches the entity that needs it, by
         // which point the objects before it are already created.
         let byKey = Dictionary(
@@ -955,7 +1027,7 @@ public struct ManifestApi: Sendable {
         // BEFORE any request — all three of these describe a manifest that cannot be applied
         // coherently, exactly like a dangling `dependsOn` or a resource cycle above.
         for entity in manifest.entities where entity.kind == .group || entity.kind == .serviceAccount {
-            var seenRoles = Set<String>()
+            var seenScopes = Set<[String?]>()
             for binding in entity.roleBindings {
                 // A dangling reference. Discovering this mid-apply, after the objects before
                 // it already landed, is strictly worse than refusing up front.
@@ -972,16 +1044,13 @@ public struct ManifestApi: Sendable {
                             + "resource")
                     }
                 }
-                // §27.6.1: "a subject holds a role at most once" — `has_role` is
-                // `UNIQUE(in, out)` with no resource component, so a manifest binding one
-                // role to one subject twice (at two resources, or once plain and once
-                // scoped) describes a state the server cannot hold.
-                guard seenRoles.insert(binding.role).inserted else {
+                // §27.6.1: the server keys an assignment on (subject, role, resource), so the
+                // same three twice (two that differ only in `inherit` included) cannot be held.
+                guard seenScopes.insert([binding.role, binding.resource]).inserted else {
+                    let scope = binding.resource.map { "on resource \"\($0)\"" } ?? "tenant-wide"
                     throw ManifestError(
-                        "\"\(entity.key)\" binds role \"\(binding.role)\" twice — the server "
-                        + "keys a role assignment on (subject, role) alone, with no resource "
-                        + "component, so one subject cannot hold one role at two resources or "
-                        + "once plain and once scoped (CONTRACT.md §27.6.1)")
+                        "\"\(entity.key)\" binds role \"\(binding.role)\" \(scope) twice "
+                        + "(CONTRACT.md §27.6.1)")
                 }
                 // §27.13 S-10 rule 2: the server refuses `inherit: false` on a global role
                 // with 400 ("a global role ignores resource scope"). §27.6.1 says an SDK
@@ -1212,7 +1281,14 @@ public struct ManifestApi: Sendable {
             let resourceID = try change.binding.resource.map { try resolvedOrThrow($0, entityIDs: entityIDs) }
             try await assign(
                 subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
-                resourceID: resourceID, inherit: change.binding.inherit, tenantScope: nil)
+                resourceID: resourceID, inherit: change.binding.inherit,
+                tenantScope: change.serverTenantScope)
+            return BindingOutcome(change: change)
+
+        case .remove:
+            try await unassign(
+                subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
+                resourceID: change.serverResourceID)
             return BindingOutcome(change: change)
 
         case .rebind:

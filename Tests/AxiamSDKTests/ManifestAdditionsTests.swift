@@ -47,7 +47,7 @@ final class ManifestAdditionsTests: XCTestCase {
         groupID: String, groupName: String, resourceID: String?, inherit: Bool?, tenantScope: [String]? = nil
     ) -> String {
         var fields = [
-            #""role": {"created_at": "2026-08-26T00:00:00Z", "description": "", "id": "\#(groupID)", "is_global": false, "name": "editor", "tenant_id": "\#(uuid)", "updated_at": "2026-08-26T00:00:00Z"}"#,
+            #""role": {"created_at": "2026-08-26T00:00:00Z", "description": "", "id": "role1", "is_global": false, "name": "editor", "tenant_id": "\#(uuid)", "updated_at": "2026-08-26T00:00:00Z"}"#,
         ]
         if let resourceID { fields.append(#""resource_id": "\#(resourceID)""#) }
         if let inherit { fields.append(#""inherit": \#(inherit)"#) }
@@ -157,11 +157,10 @@ final class ManifestAdditionsTests: XCTestCase {
         XCTAssertNil(trueBody["inherit"], "an inheritable (default) binding must send NO inherit key")
     }
 
-    /// Changing a binding's resource is an UNASSIGN followed by an ASSIGN, in that order.
-    /// `tenant_scope` on the server binding survives the change (§27.13 S-10 rule 4 /
-    /// §27.6.1: a manifest binding says nothing about `tenant_scope`, so the re-assign
-    /// carries the server's value across unchanged rather than silently widening it).
-    func testChangingABindingsResourceIsUnassignThenAssignAndTenantScopeSurvives() async throws {
+    /// Moving a binding to another resource is a `Create` and a `Remove`, assigned FIRST
+    /// (contract 1.75). The new assignment carries the held `tenant_scope` (§27.13 S-10
+    /// rule 4): a manifest says nothing about it, so dropping it would widen the reach.
+    func testMovingABindingAssignsThenRemovesAndTenantScopeSurvives() async throws {
         let oldResourceID = "r-old"
         let newResourceID = "r-new"
         let roleID = "role1"
@@ -177,8 +176,8 @@ final class ManifestAdditionsTests: XCTestCase {
             (200, Self.roleAssignment(
                 groupID: groupID, groupName: "editors", resourceID: oldResourceID, inherit: nil,
                 tenantScope: ["tenant-a"])),
-            (204, ""), // unassign (old resource)
             (204, ""), // assign (new resource)
+            (204, ""), // unassign (old resource)
         ])
         let manifest = Manifest(entities: [
             ManifestEntity(kind: .resource, key: "old", name: "old", resourceType: "folder"),
@@ -190,13 +189,13 @@ final class ManifestAdditionsTests: XCTestCase {
         ])
         let report = try await client.manifest.apply(manifest)
         XCTAssertTrue(report.isComplete, report.describe.joined(separator: "\n"))
-        XCTAssertEqual(report.appliedBindings.first?.change.action, .rebind)
+        XCTAssertEqual(report.appliedBindings.map(\.change.action), [.bind, .remove])
 
-        // The two requests, in ORDER: DELETE (unassign the OLD resource) then POST (assign the NEW one).
+        // The two requests, in ORDER: POST (assign the NEW resource) then DELETE (the OLD one).
         let last2 = transport.requests.suffix(2)
-        XCTAssertEqual(last2.map(\.method), ["DELETE", "POST"])
-        XCTAssertTrue(last2.first!.path.contains(oldResourceID) || (last2.first!.query.contains(oldResourceID)))
-        let assignBody = try XCTUnwrap(last2.last?.jsonBody)
+        XCTAssertEqual(last2.map(\.method), ["POST", "DELETE"])
+        XCTAssertTrue(last2.last!.query.contains(oldResourceID))
+        let assignBody = try XCTUnwrap(last2.first?.jsonBody)
         XCTAssertEqual(assignBody["resource_id"] as? String, newResourceID)
         XCTAssertEqual(assignBody["tenant_scope"] as? [String], ["tenant-a"])
     }
@@ -206,29 +205,26 @@ final class ManifestAdditionsTests: XCTestCase {
     /// words: "a manifest must not be less careful than a form."
     func testAFailedRebindRestoresThePreviousBindingAndReportsBothOutcomes() async throws {
         let oldResourceID = "r-old"
-        let newResourceID = "r-new"
         let roleID = "role1"
         let groupID = "group1"
 
         let (client, transport) = try await ManagementFixture.signedIn([
             (200, """
-                {"items": [\(Self.resourceObject(id: oldResourceID, name: "old", metadata: "{}")), \
-                \(Self.resourceObject(id: newResourceID, name: "new", metadata: "{}"))], "total": 2}
+                {"items": [\(Self.resourceObject(id: oldResourceID, name: "old", metadata: "{}"))], "total": 1}
                 """),
             (200, Self.rolePage(id: roleID, name: "editor")),
             (200, Self.groupPage(id: groupID, name: "editors")),
             (200, Self.roleAssignment(groupID: groupID, groupName: "editors", resourceID: oldResourceID, inherit: nil)),
             (204, ""),  // unassign (old) succeeds
-            (409, #"{"error":"conflict","message":"already assigned"}"#), // assign (new) FAILS
+            (409, #"{"error":"conflict","message":"already assigned"}"#), // assign (inherit: false) FAILS
             (204, ""),  // restore: assign (old) again succeeds
         ])
         let manifest = Manifest(entities: [
             ManifestEntity(kind: .resource, key: "old", name: "old", resourceType: "folder"),
-            ManifestEntity(kind: .resource, key: "new", name: "new", resourceType: "folder"),
             ManifestEntity(kind: .role, key: "editor", name: "editor"),
             ManifestEntity(
                 kind: .group, key: "editors", name: "editors",
-                roleBindings: [RoleBindingSpec(role: "editor", resource: "new")]),
+                roleBindings: [RoleBindingSpec(role: "editor", resource: "old", inherit: false)]),
         ])
         let report = try await client.manifest.apply(manifest)
         XCTAssertFalse(report.isComplete)
@@ -240,25 +236,28 @@ final class ManifestAdditionsTests: XCTestCase {
 
     // MARK: - One role bound twice / a global role with `inherit: false`
 
-    /// A manifest binding one role to one subject twice is rejected with ZERO wire calls
-    /// — `Manifest.validate()` runs before the first read.
-    func testOneRoleBoundTwiceIsRejectedWithZeroWireCalls() async throws {
+    /// A manifest binding one role to one subject on one scope twice (two that differ only in
+    /// `inherit` included) is rejected with ZERO wire calls, naming all three.
+    func testOneRoleBoundTwiceOnOneScopeIsRejectedWithZeroWireCalls() async throws {
         let (client, transport) = try await ManagementFixture.signedIn([])
-        let manifest = Manifest(entities: [
-            ManifestEntity(kind: .role, key: "editor", name: "editor"),
-            ManifestEntity(kind: .resource, key: "root", name: "documents", resourceType: "folder"),
-            ManifestEntity(
-                kind: .group, key: "editors", name: "editors",
-                roleBindings: [
-                    RoleBindingSpec(role: "editor"),
-                    RoleBindingSpec(role: "editor", resource: "root"),
-                ]),
-        ])
-        do {
-            _ = try await client.manifest.plan(manifest)
-            XCTFail("expected a ManifestError")
-        } catch is ManifestError {
-            // ok
+        for (bindings, scope) in [
+            ([RoleBindingSpec(role: "editor"), RoleBindingSpec(role: "editor")], "tenant-wide"),
+            ([RoleBindingSpec(role: "editor", resource: "root"),
+              RoleBindingSpec(role: "editor", resource: "root", inherit: false)], "resource \"root\""),
+        ] {
+            let manifest = Manifest(entities: [
+                ManifestEntity(kind: .role, key: "editor", name: "editor"),
+                ManifestEntity(kind: .resource, key: "root", name: "documents", resourceType: "folder"),
+                ManifestEntity(kind: .group, key: "editors", name: "editors", roleBindings: bindings),
+            ])
+            do {
+                _ = try await client.manifest.plan(manifest)
+                XCTFail("expected a ManifestError")
+            } catch let error as ManifestError {
+                for part in ["editors", "editor", scope] {
+                    XCTAssertTrue(error.message.contains(part), error.message)
+                }
+            }
         }
         XCTAssertEqual(transport.count, 0)
     }
@@ -352,15 +351,10 @@ final class ManifestAdditionsTests: XCTestCase {
 
     // MARK: - A plain binding over a scoped server assignment (orchestrator review)
 
-    /// A plain (unscoped) desired binding over a server assignment that is currently
-    /// SCOPED is NOT `NoChange` — presence of a matching role name alone is not enough;
-    /// the resource (and `inherit`) are part of the binding's identity (§27.6.1: "the
-    /// binding's natural key is (subject, role), and its resource and inherit are
-    /// fields"). It plans and applies as an `Update`: unassign the scoped assignment,
-    /// then assign a plain one carrying no `resource_id` at all.
-    ///
-    /// Mirrors `axiam-rust-sdk`'s `tests/manifest_additions_test.rs:678`.
-    func testAPlainBindingOverAScopedServerAssignmentPlansAsAnUpdateNotNoChange() async throws {
+    /// A plain (tenant-wide) binding where the server holds a SCOPED assignment is NOT
+    /// `NoChange`: the resource is part of the binding's key (§27.6.1, contract 1.75). The
+    /// plain one is created, then the unlisted scoped one is removed.
+    func testAPlainBindingOverAScopedServerAssignmentIsACreateAndARemove() async throws {
         let roleID = "role1"
         let groupID = "group1"
         let scopedResourceID = "r-scoped"
@@ -370,8 +364,8 @@ final class ManifestAdditionsTests: XCTestCase {
             (200, Self.groupPage(id: groupID, name: "editors")),
             (200, Self.roleAssignment(
                 groupID: groupID, groupName: "editors", resourceID: scopedResourceID, inherit: nil)),
-            (204, ""), // unassign the scoped assignment
             (204, ""), // assign the plain one
+            (204, ""), // unassign the scoped assignment
         ])
         let manifest = Manifest(entities: [
             ManifestEntity(kind: .role, key: "editor", name: "editor"),
@@ -386,15 +380,14 @@ final class ManifestAdditionsTests: XCTestCase {
         // The whole point of this test: NOT NoChange. A binding-count-only assertion
         // would pass even if the engine compared presence alone; asserting the ACTION is
         // what a `matches = <presence only>` mutation turns red.
-        XCTAssertEqual(report.appliedBindings.count, 1)
-        XCTAssertEqual(report.appliedBindings.first?.change.action, .rebind)
+        XCTAssertEqual(report.appliedBindings.map(\.change.action), [.bind, .remove])
 
         let last2 = transport.requests.suffix(2)
-        XCTAssertEqual(last2.map(\.method), ["DELETE", "POST"], "unassign THEN assign, in that order")
+        XCTAssertEqual(last2.map(\.method), ["POST", "DELETE"], "assign THEN unassign")
         XCTAssertTrue(
-            last2.first!.path.contains(scopedResourceID) || last2.first!.query.contains(scopedResourceID),
-            "the unassign must target the assignment's ACTUAL (scoped) resource, not the desired (plain) one")
-        let assignBody = try XCTUnwrap(last2.last?.jsonBody)
+            last2.last!.query.contains(scopedResourceID),
+            "the unassign must target the assignment's ACTUAL (scoped) resource")
+        let assignBody = try XCTUnwrap(last2.first?.jsonBody)
         XCTAssertNil(assignBody["resource_id"], "the desired binding is plain — no resource_id on the assign")
         XCTAssertNil(assignBody["inherit"], "a plain binding carries no inherit key either")
     }
