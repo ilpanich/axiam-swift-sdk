@@ -118,6 +118,8 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
 
 ### Fixed
 
+- `revoke` works for a public client (no `oidcClientSecret`): it sends `client_id` alone instead
+  of failing before the request.
 - `logout` after `authenticateDevice()` sends nothing and succeeds (it used to fail with the
   server's `401`).
 - A tenant switched away and back (A, B, A) counts as a change: polls and requests in flight

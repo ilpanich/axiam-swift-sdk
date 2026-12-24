@@ -389,6 +389,26 @@ final class OidcTests: XCTestCase {
         }
     }
 
+    /// §12.1 rule 4 (1.75): a public client may revoke, sending `client_id` alone.
+    func testAPublicClientRevokesWithItsClientIdAlone() async throws {
+        let router = makeRouter(tokenBody: { _ in [:] }, extra: { request, state in
+            if request.uri.contains("/oauth2/revoke") {
+                state.increment("revoke")
+                return TestResponse(status: 200, headers: [], body: Data())
+            }
+            return nil
+        })
+        try await withOidcClient(clientSecret: nil, router: router) { client, server in
+            try await client.revoke(token: Sensitive("t"), tokenTypeHint: "refresh_token")
+            XCTAssertEqual(server.state.count("revoke"), 1)
+            let sent = try XCTUnwrap(server.state.requests(pathContaining: "/oauth2/revoke").last)
+            let body = String(decoding: sent.body, as: UTF8.self)
+            XCTAssertTrue(body.contains("client_id=\(OidcTests.clientID)"), body)
+            XCTAssertFalse(body.contains("client_secret"), body)
+            XCTAssertNil(sent.header("Authorization"))
+        }
+    }
+
     func testRevokeDoesNotTreatAServerErrorAsSuccess() async throws {
         // Returning void does not make a 5xx a success (§12.1 note 5, corrected in contract 1.5).
         let router = makeRouter(tokenBody: { _ in [:] }, extra: { request, _ in

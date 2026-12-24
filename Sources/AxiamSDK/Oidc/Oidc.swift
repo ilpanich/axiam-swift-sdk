@@ -335,6 +335,8 @@ extension AxiamClient {
     ///
     /// A `5xx` is still a `NetworkError`: returning void does not make a server failure a
     /// success.
+    ///
+    /// A client configured without a secret (a public client) sends its `client_id` alone.
     public func revoke(
         token: Sensitive<String>,
         tokenTypeHint: String? = nil,
@@ -349,8 +351,11 @@ extension AxiamClient {
         var form = [
             "token": token.wrapped,
             "client_id": try requireOidcClientID(),
-            "client_secret": try requireOidcClientSecret("revoke").wrapped,
         ]
+        // §12.1 rule 4: a public client has none and sends `client_id` alone.
+        if let secret = config.oidcClientSecret, !secret.wrapped.isEmpty {
+            form["client_secret"] = secret.wrapped
+        }
         if let tokenTypeHint { form["token_type_hint"] = tokenTypeHint }
 
         let response = try await oidcFormPost(endpoint, form: form, tenantID: tenantID)
