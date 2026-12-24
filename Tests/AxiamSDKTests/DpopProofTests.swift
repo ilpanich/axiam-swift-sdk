@@ -313,6 +313,19 @@ final class DpopProofTests: XCTestCase {
         XCTAssertThrowsError(try DpopVerifier.verifyProof(proof, request: request, jtiStore: store))
     }
 
+    /// The `jti` outlives the window its proof is accepted in, the last instant included.
+    func testCheck8TheJtiIsKeptPastTheAcceptanceWindow() throws {
+        final class Recorder: DpopJtiStore, @unchecked Sendable {
+            var until = Date.distantPast
+            func claim(_ jti: String, expiresAt: Date) -> Bool { until = expiresAt; return true }
+        }
+        let issued = Date().timeIntervalSince1970.rounded(.down)
+        let recorder = Recorder()
+        let proof = try sign(key, header: header(), claims: claims(["iat": Int(issued)]))
+        _ = try DpopVerifier.verifyProof(proof, request: request(), jtiStore: recorder)
+        XCTAssertGreaterThan(recorder.until.timeIntervalSince1970, issued + DpopVerifier.iatLeeway)
+    }
+
     func testCheck8ReplayedProofIsRefused() throws {
         let proof = try goodProof()
         _ = try DpopVerifier.verifyProof(proof, request: request(), jtiStore: store)

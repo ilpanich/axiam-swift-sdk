@@ -472,6 +472,21 @@ final class ReactorTests: XCTestCase {
                 now: verifiedAt.addingTimeInterval(skew), seenNonces: &seen).refusal)
     }
 
+    /// A nonce is kept while its delivery is still fresh, the last instant included.
+    func testANonceIsStillKnownAtTheLastInstantItsEventIsFresh() throws {
+        let skew = Double(vectors["freshness_skew_secs"] as! Int)
+        // Stamped as far ahead as is accepted, so it stays fresh for twice the skew.
+        let body = eventAt(ISO8601DateFormatter().string(from: verifiedAt.addingTimeInterval(skew)))
+        var seen: [String: Date] = [:]
+        for (after, expected) in [(0.0, nil), (skew * 2, ReactorRefusal.replay)] {
+            XCTAssertEqual(
+                try ReactorProtocol.verifyEvent(
+                    signingKey: signingKey, body: body, expectedTenantID: tenantID,
+                    now: verifiedAt.addingTimeInterval(after), seenNonces: &seen).refusal,
+                expected, "after \(after) s")
+        }
+    }
+
     func testARepeatedNonceIsRefusedAsAReplay() throws {
         let body = wireBody(node("server_to_reactor", "login_post_auth"))
         var seen: [String: Date] = [:]

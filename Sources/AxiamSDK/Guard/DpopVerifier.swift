@@ -341,7 +341,7 @@ public enum DpopVerifier {
         guard let jti = claims["jti"] as? String, !jti.isEmpty else {
             throw AuthError("DPoP proof is missing a non-empty jti.")
         }
-        guard jtiStore.claim(jti, expiresAt: iat.addingTimeInterval(request.leeway)) else {
+        guard jtiStore.claim(jti, expiresAt: iat.addingTimeInterval(request.leeway + 1)) else {
             throw AuthError("DPoP proof jti has already been used (replay).")
         }
 

@@ -236,7 +236,8 @@ public enum ReactorProtocol {
         guard abs(drift) <= Double(freshnessSkewSeconds) else { return .failure(.stale) }
 
         // 4. The nonce, against the seen-set.
-        seenNonces = seenNonces.filter { $0.value > now }
+        // `>=`: at its expiry instant the delivery can still pass the freshness check above.
+        seenNonces = seenNonces.filter { $0.value >= now }
         if seenNonces[nonce] != nil { return .failure(.replay) }
         seenNonces[nonce] = now.addingTimeInterval(Double(freshnessSkewSeconds) * 2)
 
