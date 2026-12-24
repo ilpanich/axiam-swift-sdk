@@ -1579,6 +1579,20 @@ extension AxiamClient {
         try await rawSend(method: .post, path: path, body: body)
     }
 
+    /// One request of an account operation that carries neither a password nor a single-use
+    /// proof: a `401` refreshes once and sends it once more (§9). Every other account call is
+    /// sent once.
+    func replayableSend(
+        method: HTTPRequestMethod, path: String, body: Data?
+    ) async throws -> HTTPResponseData {
+        let mark = sessionMark()
+        let carried = refreshCount
+        let response = try await rawSend(method: method, path: path, body: body)
+        guard response.status == 401, canRefresh else { return response }
+        try await refreshForReplay(mark, carried: carried)
+        return try await rawSend(method: method, path: path, body: body)
+    }
+
     /// One JSON POST for the §24.1 `setup/register/*` pair (contract 1.45), which — unlike
     /// every other call `webauthnRawSend` carries — MUST NOT ride this client's own session
     /// credential, even when one is configured (§24.1, §24.8): the setup token in the body

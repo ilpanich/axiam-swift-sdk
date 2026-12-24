@@ -118,6 +118,9 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
 
 ### Fixed
 
+- `mfaEnroll`, `resendOwnVerification`, `webauthnRegisterStart` and `listMyProviderLinks` refresh
+  once and send again after a `401`, like other calls. Calls that carry a password or a single-use
+  code or token are still sent once.
 - A sign-in answered `200` without a live `axiam_access` cookie fails with `AuthError` and leaves
   the previous session as it was. Upgrade: a proxy in front of the server must pass `Set-Cookie`,
   and over plain `http` a `Secure` cookie cannot be used.

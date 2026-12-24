@@ -32,7 +32,8 @@ extension AxiamClient {
     public func mfaEnroll() async throws -> MfaEnrollment {
         try ensureOpen()
         try ensureSignedIn()
-        let http = try await webauthnRawSend(path: AccountPath.mfaEnroll, body: Data("{}".utf8))
+        let http = try await replayableSend(
+            method: .post, path: AccountPath.mfaEnroll, body: Data("{}".utf8))
         return try readMfaEnrollment(http, "mfaEnroll")
     }
 
@@ -180,11 +181,9 @@ extension AxiamClient {
         }
         // The empty object, exactly as `mfaEnroll` sends: the server takes the address off
         // the caller's own record, and §25.6 asks for a request carrying NO address field.
-        try await postExpectingNoContent(
-            AccountPath.resendOwnVerification,
-            Data("{}".utf8),
-            "resendOwnVerification"
-        )
+        let http = try await replayableSend(
+            method: .post, path: AccountPath.resendOwnVerification, body: Data("{}".utf8))
+        try expectNoContent(http, "resendOwnVerification")
     }
 
     /// `POST /api/v1/auth/reset` (CONTRACT.md §25.1) — ask for a reset mail.
@@ -292,7 +291,10 @@ extension AxiamClient {
         _ body: Data,
         _ operation: String
     ) async throws {
-        let http = try await webauthnRawSend(path: path, body: body)
+        try expectNoContent(await webauthnRawSend(path: path, body: body), operation)
+    }
+
+    private func expectNoContent(_ http: HTTPResponseData, _ operation: String) throws {
         guard http.status == 200 || http.status == 202 || http.status == 204 else {
             throw webauthnMapError(http, "\(operation) failed")
         }

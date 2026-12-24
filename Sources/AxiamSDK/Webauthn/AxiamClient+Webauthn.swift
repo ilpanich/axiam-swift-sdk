@@ -32,7 +32,9 @@ extension AxiamClient {
         try ensureOpen()
         try ensureSignedIn()
         try requireWebauthnSession("webauthnRegisterStart")
-        return try await webauthnStart(path: WebauthnPath.registerStart, body: Data("{}".utf8))
+        let http = try await replayableSend(
+            method: .post, path: WebauthnPath.registerStart, body: Data("{}".utf8))
+        return try parseWebauthnStartResponse(http)
     }
 
     /// `POST /api/v1/auth/webauthn/register/finish` (CONTRACT.md §24.1) — hand the

@@ -76,4 +76,62 @@ final class RecheckTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - Account operations and a 401
+
+    private typealias Operation = @Sendable (AxiamClient) async throws -> Void
+
+    func testAccountReadsAndStartsRefreshAndReplayOnce() async throws {
+        let operations: [(String, GateTransport.Answer, Operation)] = [
+            ("/mfa/enroll", .body(200, #"{"secret_base32":"s","totp_uri":"otpauth://x"}"#, []), {
+                _ = try await $0.mfaEnroll()
+            }),
+            ("/users/me/resend-verification", .status(204), { try await $0.resendOwnVerification() }),
+            ("/webauthn/register/start", .body(200, #"{"state_token":"s","challenge":{}}"#, []), {
+                _ = try await $0.webauthnRegisterStart()
+            }),
+            ("/users/me/federation-links", .body(200, #"{"links":[],"providers":[]}"#, []), {
+                _ = try await $0.listMyProviderLinks()
+            }),
+        ]
+        for (path, ok, operation) in operations {
+            let transport = GateTransport()
+            let client = try makeClient(transport)
+            _ = try await client.login(email: "a@b.c", password: "pw")
+            transport.answer(path, ok)
+            transport.answerOnce(path, .status(401))
+            do { try await operation(client) } catch { XCTFail("\(path): \(error)") }
+            XCTAssertEqual(transport.count(path), 2, path)
+            XCTAssertEqual(transport.count("/auth/refresh"), 1, path)
+
+            // Once only: a second 401 is the answer.
+            transport.answer(path, .status(401))
+            do { try await operation(client); XCTFail("\(path): expected an error") } catch {}
+            XCTAssertEqual(transport.count(path), 4, path)
+            XCTAssertEqual(transport.count("/auth/refresh"), 2, path)
+        }
+    }
+
+    /// A password or a single-use proof is sent once, and its `401` starts no refresh.
+    func testAProofIsNeverSentAgain() async throws {
+        let operations: [(String, Operation)] = [
+            ("/mfa/confirm", { _ = try await $0.mfaConfirm("123456") }),
+            ("/webauthn/register/finish", {
+                _ = try await $0.webauthnRegisterFinish(
+                    stateToken: Sensitive("s"), credentialName: "k", response: #"{"id":"x"}"#)
+            }),
+            ("/federation-links/complete", {
+                _ = try await $0.completeProviderLink(state: "s", code: Sensitive("c"))
+            }),
+        ]
+        for (path, operation) in operations {
+            let transport = GateTransport()
+            let client = try makeClient(transport)
+            _ = try await client.login(email: "a@b.c", password: "pw")
+            transport.answer(path, .status(401))
+            do { try await operation(client); XCTFail("\(path): expected an error") } catch {}
+            XCTAssertEqual(transport.count(path), 1, path)
+            XCTAssertEqual(transport.count("/auth/refresh"), 0, path)
+        }
+    }
 }

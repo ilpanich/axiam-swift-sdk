@@ -57,12 +57,13 @@ extension AxiamClient {
     /// client holds no session.
     ///
     /// - Throws: ``AxiamError/auth(_:)`` (`401`), ``AxiamError/authz(_:)`` (`403`: not a console
-    ///   sign-in), and the ordinary §2 taxonomy otherwise. Never retried.
+    ///   sign-in), and the ordinary §2 taxonomy otherwise. A `401` refreshes once and reads once
+    ///   more (§9).
     public func listMyProviderLinks() async throws -> MyProviderLinks {
         let operation = "listMyProviderLinks"
         try ensureOpen()
         try requireLinkSession(operation)
-        let http = try await federationLinkSend(.get, FederationLinkPath.list, body: nil)
+        let http = try await replayableSend(method: .get, path: FederationLinkPath.list, body: nil)
         guard http.status == 200 else { throw federationLinkError(http, operation) }
         let wire = try federationLinkDecode(MyFederationLinksWire.self, http, operation)
         return MyProviderLinks(

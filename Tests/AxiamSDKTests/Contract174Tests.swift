@@ -516,6 +516,9 @@ final class Contract174Tests: XCTestCase {
                     .json(status, object: ["error": "e", "message": "refused \(status)"],
                           headers: [("Retry-After", "0")]),
                 ])
+                // The list is a read: its 401 refreshes once and reads once more (§38.1 rule 12).
+                let replayed = suffix == "/users/me/federation-links" && status == 401
+                if replayed { transport.route("POST", "/auth/refresh", [.empty(200)]) }
                 do {
                     _ = try await call(client)
                     XCTFail("\(suffix): HTTP \(status) must throw")
@@ -523,7 +526,9 @@ final class Contract174Tests: XCTestCase {
                     check(error, expected, status)
                     rendered.append(contentsOf: SecretKit.renderings(error))
                 }
-                XCTAssertEqual(wire(transport).count, 1, "\(suffix) HTTP \(status): one request only")
+                XCTAssertEqual(
+                    wire(transport).count, replayed ? 3 : 1,
+                    "\(suffix) HTTP \(status): one request, or list, refresh, list")
             }
             // And a success, for the rendering of the result.
             let (client, transport) = try await makeClient(hook: recorder.hook)
