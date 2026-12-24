@@ -268,6 +268,7 @@ extension AxiamClient {
                     oauthError: "expired_token"))
             }
             try await _sleep(wait)
+            try ensureNotClosedWhileWaiting()
 
             do {
                 return try await devicePollOnce(

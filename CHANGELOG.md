@@ -99,6 +99,8 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
 - The revocation feed makes one fetch for concurrent callers; a clock stepped back no longer stops
   it, the SSF key cache or the decision memo from expiring.
 - An SSF receiver picks the EdDSA key when another key shares its `kid`.
+- `close()` ends a waiting retry and the device-grant and CIBA polling loops with `AuthError`;
+  before, the loops went on waiting until the grant expired.
 - Very large or small timeouts and server polling intervals no longer crash or busy-loop.
 - `AmqpsEndpoint`, its URL error, `AxiamRequestContext` and `DpopVerifier.Request` no longer print
   keys, passwords or tokens.

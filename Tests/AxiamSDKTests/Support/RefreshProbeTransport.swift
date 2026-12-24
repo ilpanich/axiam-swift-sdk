@@ -184,6 +184,8 @@ final class ProbeCounter: @unchecked Sendable {
 
     private var current: Int { lock.lock(); defer { lock.unlock() }; return count }
 
+    var value: Int { current }
+
     func wait(atLeast target: Int, seconds: Double = 5) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while current < target {

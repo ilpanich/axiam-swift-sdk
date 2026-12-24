@@ -560,6 +560,7 @@ extension AxiamClient {
                     oauthError: "expired_token"))
             }
             try await clock.sleep(seconds: wait)
+            try ensureNotClosedWhileWaiting()
             do {
                 return try await cibaPollOnce(
                     authReqID: initiated.authReqID, tenantID: tenantID, configuration: document,

@@ -811,6 +811,15 @@ public actor AxiamClient {
         sessionReplaced()
     }
 
+    /// For a wait inside a call that carries none of this client's session (a retry on the bare
+    /// path, a polling loop): once `close()` has run, nothing more is sent.
+    func ensureNotClosedWhileWaiting() throws {
+        guard !closed else {
+            throw AxiamError.auth(AuthError(
+                "The client was closed while this call was waiting; no further request was sent."))
+        }
+    }
+
     /// §9 rule 9. A client with its own certificate still has a credential after a logout.
     func ensureSignedIn() throws {
         guard !signedOut || config.clientCertificate != nil else {

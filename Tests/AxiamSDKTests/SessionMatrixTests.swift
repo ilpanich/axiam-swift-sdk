@@ -682,6 +682,111 @@ final class SessionMatrixTests: XCTestCase {
         await assertNothingHeld(client, "in flight")
     }
 
+    // MARK: - Row 18
+
+    private enum Change: String, CaseIterable, Sendable {
+        case login, logout, close
+
+        func apply(to client: AxiamClient) async {
+            switch self {
+            case .login: _ = try? await client.login(email: "b@b.c", password: "pw")
+            case .logout: try? await client.logout()
+            case .close: try? await client.close()
+            }
+        }
+    }
+
+    func testRow18AWaitingRetryIsAbandonedWhenTheSessionChanges() async throws {
+        let calls: [(String, String, @Sendable (AxiamClient) async throws -> Void)] = [
+            ("check", "/authz/check", { _ = try await $0.checkAccess("read", resource: "r") }),
+            ("management", "/roles", { _ = try await $0.roles.list() }),
+        ]
+        let failures: [(String, GateTransport.Answer)] = [
+            ("429", .status(429)), ("503", .status(503)), ("network", .dropped),
+        ]
+        for (name, path, call) in calls {
+            for (failure, answer) in failures {
+                for change in Change.allCases {
+                    let label = "\(name) \(failure) \(change)"
+                    let transport = GateTransport()
+                    let client = try makeClient(transport)
+                    try await login(client)
+                    transport.answer(path, answer)
+                    await client._setRetryTestSeams(
+                        jitter: { 0 }, sleep: { [client] _ in await change.apply(to: client) })
+                    await assertAuthError(label) { try await call(client) }
+                    XCTAssertEqual(transport.count(path), 1, label)
+                }
+            }
+        }
+    }
+
+    /// A call on the bare path carries no session, so only `close` ends its retries.
+    func testRow18ACloseAbandonsTheRetryOfACallWithItsOwnToken() async throws {
+        let transport = GateTransport()
+        let client = try makeClient(transport)
+        transport.answer("/register/c1", .status(503))
+        await client._setRetryTestSeams(
+            jitter: { 0 }, sleep: { [client] _ in try await client.close() })
+        await assertAuthError("registration") {
+            _ = try await client.readClientRegistration(
+                registrationClientURI: "http://127.0.0.1/oauth2/register/c1",
+                registrationAccessToken: Sensitive("rat"))
+        }
+        XCTAssertEqual(transport.count("/register/c1"), 1)
+    }
+
+    private func pollingClient(_ transport: GateTransport) throws -> (AxiamClient, OidcConfiguration) {
+        let config = try AxiamConfig(
+            baseURL: URL(string: "http://127.0.0.1")!,
+            tenantID: "11111111-1111-4111-8111-111111111111", oidcClientID: "rp",
+            oidcClientSecret: Sensitive("s"))
+        let configuration = try JSONDecoder().decode(OidcConfiguration.self, from: TestResponse.jsonBody([
+            "issuer": "http://127.0.0.1", "authorization_endpoint": "http://127.0.0.1/a",
+            "token_endpoint": "http://127.0.0.1/oauth2/token", "userinfo_endpoint": "http://127.0.0.1/u",
+            "jwks_uri": "http://127.0.0.1/j", "revocation_endpoint": "http://127.0.0.1/r",
+            "device_authorization_endpoint": "http://127.0.0.1/oauth2/device_authorization",
+            "introspection_endpoint": "http://127.0.0.1/i", "response_types_supported": ["code"],
+            "subject_types_supported": ["public"], "id_token_signing_alg_values_supported": ["EdDSA"],
+            "scopes_supported": ["openid"], "token_endpoint_auth_methods_supported": ["none"],
+            "claims_supported": ["sub"], "grant_types_supported": ["authorization_code"],
+        ]))
+        transport.answer("/oauth2/token", .body(400, #"{"error":"authorization_pending"}"#, []))
+        return (AxiamClient(config: config, transport: transport), configuration)
+    }
+
+    /// The polling loops act for no session of this client (they adopt nothing and carry none of
+    /// its credentials), so only `close` ends them: with an error, before another request.
+    func testRow18ACloseEndsAPollingLoop() async throws {
+        let device = GateTransport()
+        let (client, configuration) = try pollingClient(device)
+        device.answer("/oauth2/device_authorization", .body(200,
+            #"{"device_code":"d","user_code":"u","verification_uri":"https://v","expires_in":600,"interval":1}"#, []))
+        let waits = ProbeCounter()
+        await client._setRetryTestSeams(jitter: { 0 }, sleep: { [client] _ in
+            waits.increment()
+            if waits.value == 2 { try await client.close() }
+            // Ends the test, not the loop under test, should it keep waiting.
+            if waits.value > 5 { throw CancellationError() }
+        })
+        await assertAuthError("device grant") {
+            _ = try await client.deviceLogin(configuration: configuration, onAuthorization: { _ in })
+        }
+        XCTAssertEqual(device.count("/oauth2/token"), 1)
+        XCTAssertEqual(waits.value, 2)
+
+        let ciba = GateTransport()
+        let (other, document) = try pollingClient(ciba)
+        let clock = ClosingClock(client: other)
+        await assertAuthError("CIBA") {
+            _ = try await other.cibaAwait(
+                CibaInitiateResponse(
+                    authReqID: Sensitive("a"), expiresIn: 600, interval: 1, receivedAt: clock.now()),
+                configuration: document, clock: clock)
+        }
+        XCTAssertEqual(ciba.count("/oauth2/token"), 1)
+    }
+
     // MARK: - The acting tenant
 
     func testTheActingTenantDoesNotOutliveItsSession() async throws {
@@ -702,6 +807,22 @@ final class SessionMatrixTests: XCTestCase {
 }
 
 // MARK: - Doubles
+
+/// Closes its client on the second wait.
+private final class ClosingClock: CibaClock, @unchecked Sendable {
+    private let client: AxiamClient
+    private let waits = ProbeCounter()
+
+    init(client: AxiamClient) { self.client = client }
+
+    func now() -> Date { Date() }
+
+    func sleep(seconds: Int) async throws {
+        waits.increment()
+        if waits.value == 2 { try await client.close() }
+        if waits.value > 5 { throw CancellationError() }
+    }
+}
 
 /// Logins answer with numbered cookies and CSRF tokens; any call can be held or re-answered.
 final class GateTransport: HTTPTransport, @unchecked Sendable {

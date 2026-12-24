@@ -122,6 +122,7 @@ extension AxiamClient {
                     operation: operation, attempt: attempt, delay: wait,
                     reason: status.map { "HTTP \($0)" } ?? "transport failure"))
                 try await _sleep(wait)
+                try ensureNotClosedWhileWaiting()
                 continue
             }
 
