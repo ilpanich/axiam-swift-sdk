@@ -230,6 +230,44 @@ final class SsfReceiverTests: XCTestCase {
         }
     }
 
+    /// A key of another kind under the same `kid` does not hide the Ed25519 one.
+    func testTheEdDSAKeyIsFoundBehindAnotherKeyWithTheSameKid() async throws {
+        let key = SetKey.generate()
+        let transport = RoutedTransport()
+        transport.route("GET", "/oauth2/jwks", [
+            .json(200, object: ["keys": [["kid": key.kid, "kty": "RSA", "alg": "RS256"], key.jwk]]),
+        ])
+        let receiver = try await makeReceiver(transport)
+        _ = try await receiver.verifySet(key.signSet(Self.claims()))
+    }
+
+    /// An empty key set is a failed fill, not ten minutes of refusals.
+    func testAnEmptyKeySetIsNotCached() async throws {
+        let key = SetKey.generate()
+        let transport = RoutedTransport()
+        transport.route("GET", "/oauth2/jwks", [Self.jwksReply([])])
+        let clock = TestNow()
+        let receiver = try await makeReceiver(transport, now: { clock.now })
+        await assertNoVerdict(receiver, key.signSet(Self.claims()))
+        transport.route("GET", "/oauth2/jwks", [Self.jwksReply([key])])
+        clock.advance(61)
+        _ = try await receiver.verifySet(key.signSet(Self.claims()))
+    }
+
+    /// A clock stepped back must not keep an old key set alive.
+    func testAClockSteppedBackExpiresTheKeyCache() async throws {
+        let retired = SetKey.generate()
+        let current = SetKey.generate()
+        let transport = RoutedTransport()
+        transport.route("GET", "/oauth2/jwks", [Self.jwksReply([retired]), Self.jwksReply([current])])
+        let clock = TestNow()
+        let receiver = try await makeReceiver(transport, now: { clock.now })
+        _ = try await receiver.verifySet(retired.signSet(Self.claims()))
+        clock.advance(-60)
+        let removed = await reason(receiver, retired.signSet(Self.claims()))
+        XCTAssertEqual(removed, .invalidKey)
+    }
+
     // MARK: - 4. iss, aud
 
     func testAnotherIssuerOrAudienceIsRefused() async throws {

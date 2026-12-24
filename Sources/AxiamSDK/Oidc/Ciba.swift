@@ -297,7 +297,7 @@ public struct SystemCibaClock: CibaClock {
     public func now() -> Date { Date() }
 
     public func sleep(seconds: Int) async throws {
-        try await Task.sleep(nanoseconds: UInt64(max(seconds, 0)) * 1_000_000_000)
+        try await Task.sleep(nanoseconds: SaneInterval.nanoseconds(TimeInterval(seconds)))
     }
 }
 
@@ -543,7 +543,7 @@ extension AxiamClient {
     ) async throws -> OidcTokenSet {
         let document = try await oidcConfiguration(configuration)
         let deadline = initiated.receivedAt.addingTimeInterval(TimeInterval(initiated.expiresIn))
-        var interval = initiated.interval > 0 ? initiated.interval : Self.cibaDefaultIntervalSeconds
+        var interval = SaneInterval.seconds(initiated.interval, otherwise: Self.cibaDefaultIntervalSeconds)
 
         // A `Retry-After` from a `5xx` or `429` poll: a floor for the next wait only (§16.1).
         var retryAfter = 0
@@ -568,12 +568,12 @@ extension AxiamClient {
                 // §34.2 P9: after the 2xx, terminal — never another poll.
                 throw failure.error
             } catch let deferred as CibaPollDeferred {
-                if let hint = deferred.retryAfter { retryAfter = Int(hint.rounded(.up)) }
+                if let hint = deferred.retryAfter { retryAfter = Int(min(hint.rounded(.up), TimeInterval(SaneInterval.maxPollSeconds))) }
                 switch Self.cibaStep(deferred.error) {
                 case .pending, .transient:
                     continue
                 case .slowDown:
-                    interval += Self.cibaSlowDownIncrementSeconds
+                    interval = min(interval + Self.cibaSlowDownIncrementSeconds, SaneInterval.maxPollSeconds)
                 case .terminal:
                     throw deferred.error
                 }
@@ -582,7 +582,7 @@ extension AxiamClient {
                 case .pending, .transient:
                     continue
                 case .slowDown:
-                    interval += Self.cibaSlowDownIncrementSeconds
+                    interval = min(interval + Self.cibaSlowDownIncrementSeconds, SaneInterval.maxPollSeconds)
                 case .terminal:
                     throw error
                 }

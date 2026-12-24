@@ -684,14 +684,15 @@ public actor SsfReceiver {
     /// outage is not one fetch per SET.
     private func key(for kid: String) async throws -> Jwk? {
         let current = now()
+        // A negative age (the clock was stepped back) is expired, and limits nothing.
         if let fetchedAt = keysFetchedAt,
-           current.timeIntervalSince(fetchedAt) >= Self.keyCacheLifetime {
+           !(0..<Self.keyCacheLifetime).contains(current.timeIntervalSince(fetchedAt)) {
             keys = nil
             keysFetchedAt = nil
         }
         if keys == nil {
             if let last = lastCountedFetch,
-               current.timeIntervalSince(last) < Self.forcedRefetchInterval {
+               (0..<Self.forcedRefetchInterval).contains(current.timeIntervalSince(last)) {
                 throw AxiamError.network(NetworkError(
                     "the SSF transmitter's JWKS fetch failed less than a minute ago; no fetch "
                         + "was made and the SET is not judged (CONTRACT.md §34.2 P6)"))
@@ -706,17 +707,19 @@ public actor SsfReceiver {
                 throw error
             }
         }
-        if let found = keys?.first(where: { $0.kid == kid }) {
+        // Another kind of key may share the `kid`: only one that can verify EdDSA answers.
+        if let found = keys?.first(where: { $0.kid == kid && $0.verifiesEdDSA }) {
             return found
         }
-        if let last = lastCountedFetch, current.timeIntervalSince(last) < Self.forcedRefetchInterval {
+        if let last = lastCountedFetch,
+           (0..<Self.forcedRefetchInterval).contains(current.timeIntervalSince(last)) {
             return nil
         }
         lastCountedFetch = current
         let refetched = try await fetchKeys()
         keys = refetched
         keysFetchedAt = current
-        return refetched.first(where: { $0.kid == kid })
+        return refetched.first(where: { $0.kid == kid && $0.verifiesEdDSA })
     }
 
     private func fetchKeys() async throws -> [Jwk] {
@@ -736,6 +739,9 @@ public actor SsfReceiver {
         }
         guard let document = try? JSONDecoder().decode(JwksDocument.self, from: response.body) else {
             throw AxiamError.network(NetworkError("the SSF transmitter's JWKS did not decode"))
+        }
+        guard !document.keys.isEmpty else {
+            throw AxiamError.network(NetworkError("the SSF transmitter's JWKS holds no keys"))
         }
         return document.keys
     }

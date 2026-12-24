@@ -245,7 +245,8 @@ extension AxiamClient {
         // Rule 2: the caller gets the codes before the first poll, always.
         onAuthorization(authorization)
 
-        var interval = authorization.interval
+        var interval = SaneInterval.seconds(
+            authorization.interval, otherwise: Self.deviceDefaultIntervalSeconds)
         // A `Retry-After` from a `429` poll, a minimum for the next wait only (rule 9).
         var retryAfter: TimeInterval = 0
         let deadline = Date().addingTimeInterval(TimeInterval(authorization.expiresIn))
@@ -290,7 +291,7 @@ extension AxiamClient {
                     continue
                 case "slow_down":
                     // Rule 1: permanent, cumulative, never reset.
-                    interval += Self.deviceSlowDownIncrementSeconds
+                    interval = min(interval + Self.deviceSlowDownIncrementSeconds, SaneInterval.maxPollSeconds)
                     continue
                 default:
                     // access_denied, expired_token, invalid_grant — and anything else the server
