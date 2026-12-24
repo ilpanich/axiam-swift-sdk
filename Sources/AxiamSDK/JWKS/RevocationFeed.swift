@@ -96,6 +96,9 @@ public actor RevocationFeed {
 
     private var lastAttempt: Date?
 
+    /// The fetch under way, which every caller that needs one shares.
+    private var flight: Task<Void, Never>?
+
     /// A testing seam only; `nil` means the real clock. Not reachable from configuration.
     private var now: (@Sendable () -> Date)?
 
@@ -173,8 +176,17 @@ public actor RevocationFeed {
     /// Fetches now, whatever the interval says. For tests, and for a caller that wants the
     /// first poll to have happened before it starts serving.
     public func refresh() async {
-        let fetched = await fetch()
+        if let flight { return await flight.value }
+        // Recorded before the fetch: whoever arrives while it runs does not start another.
         lastAttempt = currentDate()
+        let task = Task { await self.fetchAndStore() }
+        flight = task
+        await task.value
+    }
+
+    private func fetchAndStore() async {
+        let fetched = await fetch()
+        flight = nil
         if let fetched {
             entries = fetched
         }
@@ -189,7 +201,9 @@ public actor RevocationFeed {
     /// Attempt, not success: a feed that is down must not be retried on every request, which
     /// would put the request path back on the network — the cost §10.4 exists to avoid.
     private func refreshIfStale() async {
-        if let lastAttempt, currentDate().timeIntervalSince(lastAttempt) < pollInterval {
+        if let flight { return await flight.value }
+        // A negative age (the clock was stepped back) is not fresh.
+        if let lastAttempt, (0..<pollInterval).contains(currentDate().timeIntervalSince(lastAttempt)) {
             return
         }
         await refresh()

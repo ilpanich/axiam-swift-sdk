@@ -521,8 +521,8 @@ actor JwksVerifier {
     /// cancellation). The client's own timeout covers the response head only, so a server that
     /// drips the body would otherwise hold the single flight, and with it the cache, forever.
     private func fetchKeysWithDeadline() async throws -> [Jwk] {
-        let nanoseconds = UInt64(max(requestTimeout, 0) * 1_000_000_000)
-        let seconds = Int(requestTimeout.rounded())
+        let limit = SaneInterval.timeout(requestTimeout)
+        let nanoseconds = SaneInterval.nanoseconds(limit)
         return try await withThrowingTaskGroup(of: [Jwk]?.self) { group in
             group.addTask { [self] in try await self.fetchKeys() }
             group.addTask {
@@ -534,7 +534,7 @@ actor JwksVerifier {
                 throw AuthError("Failed to fetch JWKS.")
             }
             if let keys = first { return keys }
-            throw AuthError("Failed to fetch JWKS: no complete response within \(seconds) s.")
+            throw AuthError("Failed to fetch JWKS: no complete response within \(limit) s.")
         }
     }
 
