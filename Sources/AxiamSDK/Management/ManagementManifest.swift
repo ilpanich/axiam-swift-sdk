@@ -683,12 +683,27 @@ public struct ManifestApi: Sendable {
         var serviceAccountsRead = false
         var serviceAccountMatches: [String: [Existing]] = [:]
         var bindingChanges: [BindingChange] = []
+        var resourceRows: [String: [ResourceRow]]?
+        let resourceKeys = Self.resourceKeys(manifest)
 
         for entity in entities {
             switch entity.kind {
             case .resource:
-                let existing = try await cachedExisting(.resource, cache: &cache)
-                guard let found = existing[entity.matchName] else {
+                if resourceRows == nil { resourceRows = try await readExistingResources() }
+                // §27.6 rule 2: a resource is known by its name WITHIN its parent. A child
+                // of a resource this apply has still to create cannot exist yet.
+                let parentKey = entity.dependsOn.flatMap { resourceKeys.contains($0) ? $0 : nil }
+                let parentID = parentKey.flatMap { resourceIDs[$0] }
+                let matches = parentKey != nil && parentID == nil ? [] : (resourceRows?[entity.name] ?? [])
+                    .filter { $0.parentID == parentID }
+                if matches.count > 1 {
+                    let place = parentKey.map { "under \"\($0)\"" } ?? "with no parent"
+                    throw ManifestError(
+                        "resource \"\(entity.key)\" names \"\(entity.name)\" \(place), and the server holds "
+                        + "\(matches.count) resources of that name there — plan cannot tell which one "
+                        + "this declares (CONTRACT.md §27.6 rule 2)")
+                }
+                guard let found = matches.first else {
                     changes.append(PlannedChange(entity: entity, action: .create))
                     continue
                 }
@@ -1000,7 +1015,9 @@ public struct ManifestApi: Sendable {
         // its action, a resource's its name within its parent, any other kind's its name.
         var keysByName: [[String?]: String] = [:]
         for entity in manifest.entities {
-            let parent = entity.kind == .resource ? entity.dependsOn : nil
+            let parent = entity.kind == .resource
+                ? entity.dependsOn.flatMap { resourceKeys(manifest).contains($0) ? $0 : nil }
+                : nil
             let identity = [String(entity.kind.rawValue), parent, entity.matchName]
             if let other = keysByName.updateValue(entity.key, forKey: identity) {
                 throw ManifestError(
@@ -1129,6 +1146,28 @@ public struct ManifestApi: Sendable {
         let metadata: ManagementJSON?
     }
 
+    private struct ResourceRow {
+        let id: String
+        let parentID: String?
+        let metadata: ManagementJSON?
+    }
+
+    /// The keys a resource's `dependsOn` can name as its parent. A dependency of another
+    /// kind is not a parent.
+    private static func resourceKeys(_ manifest: Manifest) -> Set<String> {
+        Set(manifest.entities.filter { $0.kind == .resource }.map(\.key))
+    }
+
+    /// Every existing resource, grouped by `name`: names repeat under different parents.
+    private func readExistingResources() async throws -> [String: [ResourceRow]] {
+        var out: [String: [ResourceRow]] = [:]
+        for item in try await Self.everyItem({ try await ResourcesApi(client: client, scope: scope).list(page: $0) }) {
+            out[item.name, default: []].append(
+                ResourceRow(id: item.id, parentID: item.parentID, metadata: item.metadata))
+        }
+        return out
+    }
+
     /// Every item of a paginated list: an object on a later page must not be planned as a
     /// `Create`. Ends on an empty page, or once the server's `total` has been read.
     private static func everyItem<Item: Sendable>(
@@ -1152,9 +1191,8 @@ public struct ManifestApi: Sendable {
 
         switch kind {
         case .resource:
-            for item in try await Self.everyItem({ try await ResourcesApi(client: client, scope: scope).list(page: $0) }) {
-                out[item.name] = Existing(id: item.id, description: "", metadata: item.metadata)
-            }
+            // Read through `readExistingResources()`: a name alone does not identify one.
+            break
         case .permission:
             for item in try await Self.everyItem({ try await PermissionsApi(client: client, scope: scope).list(page: $0) }) {
                 out[item.action] = Existing(id: item.id, description: item.description, metadata: nil)

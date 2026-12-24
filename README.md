@@ -2489,6 +2489,11 @@ Incoherence is refused *before the first request*: a duplicate key, a `dependsOn
 nothing, or a dependency cycle throws `ManifestError` from `validate(_:)`, which `plan` calls
 itself. Discovering that halfway through, with no rollback, is strictly worse.
 
+**A resource is identified by its name and its parent** (§27.6 rule 2). `dependsOn` naming
+another declared resource is the parent; without it the resource is a root, and a resource of the
+same name further down the tree is not matched. `plan` refuses two server resources of one name
+under one parent.
+
 **A nested resource's `Create` now carries `parent_id` on the wire** (§13 row 17, fixed in
 this port). Before contract 1.51 this SDK derived the parent link in the DSL — `dependsOn`
 was always set correctly — but never actually SENT `parent_id` when creating the child, so a

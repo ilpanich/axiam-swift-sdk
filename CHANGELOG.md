@@ -26,6 +26,11 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
   the listed scopes are the whole list: any other assignment of that role, including one made by
   hand, is removed. Run `plan` first and read the `remove` lines. Moving or adding a scope needs
   an AXIAM server implementing contract 1.75; an older one answers `409` and nothing is removed.
+- **`manifest` matches a resource by name and parent** (§27.6 rule 2), not by name alone, which
+  could update or bind a namesake elsewhere in the tree. A resource declared without `dependsOn`
+  is a root: if the server holds that name only under a parent, `plan` now shows `create`, so
+  declare the parent chain first and read the `plan`. Two resources of one name under one parent
+  on the server are refused.
 - **`manifest` refuses two roles, groups or service accounts with one name**, and a role that
   holds different `tenant_scope` values when a new scope is to be added.
 - A token, logout token or security event token with a time claim that is not a number from 0 to
