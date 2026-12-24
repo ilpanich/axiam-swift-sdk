@@ -7,6 +7,10 @@ struct StoredCookie: Sendable, Equatable {
     var domain: String
     var path: String
     var secure: Bool
+    /// From `Max-Age` or `Expires`; `nil` for a cookie that lasts as long as the client.
+    var expires: Date? = nil
+
+    var isExpired: Bool { expires.map { $0 <= Date() } ?? false }
 }
 
 /// An in-memory, per-client cookie store (§4 of CONTRACT.md).
@@ -29,6 +33,11 @@ struct CookieJar: Sendable {
         cookies.first(where: { $0.name == name })?.value
     }
 
+    /// Drops the server's own session cookies, keeping any other (a load balancer's).
+    mutating func removeAxiamCookies() {
+        cookies.removeAll { $0.name.hasPrefix("axiam_") || $0.name.hasPrefix("__Host-axiam_") }
+    }
+
     /// Parse and store all `Set-Cookie` header lines returned for a request to `requestURL`.
     mutating func store(setCookieLines: [String], requestURL: URL) {
         for line in setCookieLines {
@@ -39,7 +48,12 @@ struct CookieJar: Sendable {
     }
 
     private mutating func upsert(_ cookie: StoredCookie) {
-        if let idx = cookies.firstIndex(where: {
+        if cookie.isExpired {
+            // RFC 6265 §5.3: an already expired cookie removes the one it names.
+            cookies.removeAll {
+                $0.name == cookie.name && $0.domain == cookie.domain && $0.path == cookie.path
+            }
+        } else if let idx = cookies.firstIndex(where: {
             $0.name == cookie.name && $0.domain == cookie.domain && $0.path == cookie.path
         }) {
             cookies[idx] = cookie
@@ -58,11 +72,21 @@ struct CookieJar: Sendable {
             guard Self.domainMatches(host: host, domain: cookie.domain) else { return false }
             guard Self.pathMatches(requestPath: path, cookiePath: cookie.path) else { return false }
             if cookie.secure && !isSecure { return false }
-            return true
+            return !cookie.isExpired
         }
         guard !matches.isEmpty else { return nil }
         return matches.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
     }
+
+    /// The value of the unexpired cookie `name` that would be sent to `url`.
+    func liveValue(_ name: String, for url: URL) -> String? {
+        guard let header = cookieHeader(for: url) else { return nil }
+        return header.components(separatedBy: "; ")
+            .first { $0.hasPrefix(name + "=") }
+            .map { String($0.dropFirst(name.count + 1)) }
+    }
+
+    func holds(_ name: String, for url: URL) -> Bool { liveValue(name, for: url) != nil }
 
     // MARK: - Parsing
 
@@ -76,6 +100,8 @@ struct CookieJar: Sendable {
         var domain = requestURL.host ?? ""
         var path = "/"
         var secure = false
+        var maxAge: Date?
+        var expiry: Date?
 
         for attr in parts.dropFirst() {
             let lower = attr.lowercased()
@@ -88,9 +114,32 @@ struct CookieJar: Sendable {
             } else if lower.hasPrefix("path=") {
                 let p = String(attr[attr.index(attr.startIndex, offsetBy: 5)...])
                 if !p.isEmpty { path = p }
+            } else if lower.hasPrefix("max-age=") {
+                // RFC 6265 §5.2.2: digits, with an optional `-`; zero or less expires at once.
+                if let seconds = Int64(attr.dropFirst(8)) {
+                    maxAge = seconds <= 0 ? .distantPast : Date().addingTimeInterval(TimeInterval(seconds))
+                }
+            } else if lower.hasPrefix("expires=") {
+                expiry = httpDate(String(attr.dropFirst(8))) ?? expiry
             }
         }
-        return StoredCookie(name: name, value: value, domain: domain.lowercased(), path: path, secure: secure)
+        return StoredCookie(
+            name: name, value: value, domain: domain.lowercased(), path: path, secure: secure,
+            expires: maxAge ?? expiry) // `Max-Age` wins (RFC 6265 §5.3)
+    }
+
+    private static func httpDate(_ text: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        for format in [
+            "EEE, dd MMM yyyy HH:mm:ss zzz", "EEE, dd-MMM-yyyy HH:mm:ss zzz",
+            "EEEE, dd-MMM-yy HH:mm:ss zzz",
+        ] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: text) { return date }
+        }
+        return nil
     }
 
     static func domainMatches(host: String, domain: String) -> Bool {
