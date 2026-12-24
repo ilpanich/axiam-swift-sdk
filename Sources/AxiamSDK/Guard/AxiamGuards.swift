@@ -39,6 +39,9 @@ public struct AxiamGuards: Sendable {
     /// an AXIAM authorization check. `subject_id` is the end user's id (§11.2 rule 2), not the
     /// application's service-account session.
     ///
+    /// A failure of the application's **own** session (expired, refused, signed out) is a
+    /// ``NetworkError`` (503), not an ``AuthError``: the caller's credential was accepted.
+    ///
     /// With `umaChallenge` (§20.3), the ``AuthzError`` a denial throws additionally carries a
     /// formatted `WWW-Authenticate: UMA` value naming a freshly minted ticket — see
     /// ``UmaChallenger`` for why that is opt-in and why a minting failure still denies plainly.
@@ -61,12 +64,20 @@ public struct AxiamGuards: Sendable {
                     "Access denied for '\(action)': the permission token does not cover it.",
                     action: action, resourceID: resource, challenge: uma)
             }
-            let result = try await client.checkAccessInternal(
-                action: action,
-                resource: resource,
-                scope: scope,
-                subjectID: user.userID
-            )
+            let result: AccessResult
+            do {
+                result = try await client.checkAccessInternal(
+                    action: action,
+                    resource: resource,
+                    scope: scope,
+                    subjectID: user.userID
+                )
+            } catch AxiamError.auth(let own) {
+                // The check travels on the application's own session. Its failure says nothing
+                // about the caller, so it is not a 401 for them.
+                throw AxiamError.network(NetworkError(
+                    "authorization unavailable: the application's own session failed: \(own.message)"))
+            }
             guard result.allowed else {
                 // §20.3's UMA challenge wins where both apply: it is per-route opt-in and carries
                 // a live ticket for the exact authority just refused, where §28.5 rule 5's is the

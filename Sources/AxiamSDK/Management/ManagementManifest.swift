@@ -995,12 +995,13 @@ public struct ManifestApi: Sendable {
             }
         }
 
-        // Two specs with one natural name describe one object twice; each would remove the
-        // bindings the other lists (§27.6.1 item 4).
-        var keysByName: [String: String] = [:]
-        for entity in manifest.entities
-        where entity.kind == .role || entity.kind == .group || entity.kind == .serviceAccount {
-            let identity = "\(entity.kind.rawValue):\(entity.matchName)"
+        // Two specs with one natural key describe one object twice; each would remove the
+        // bindings the other lists (§27.6.1 item 4), or create it twice. A permission's key is
+        // its action, a resource's its name within its parent, any other kind's its name.
+        var keysByName: [[String?]: String] = [:]
+        for entity in manifest.entities {
+            let parent = entity.kind == .resource ? entity.dependsOn : nil
+            let identity = [String(entity.kind.rawValue), parent, entity.matchName]
             if let other = keysByName.updateValue(entity.key, forKey: identity) {
                 throw ManifestError(
                     "manifest declares the \(entity.kind.label) named \"\(entity.matchName)\" twice, "
@@ -1128,30 +1129,42 @@ public struct ManifestApi: Sendable {
         let metadata: ManagementJSON?
     }
 
+    /// Every item of a paginated list: an object on a later page must not be planned as a
+    /// `Create`. Ends on an empty page, or once the server's `total` has been read.
+    private static func everyItem<Item: Sendable>(
+        _ list: (PageRequest) async throws -> Page<Item>
+    ) async throws -> [Item] {
+        var items: [Item] = []
+        while true {
+            let page = try await list(PageRequest(offset: items.count, limit: scanLimit))
+            items += page.items
+            if page.isEmpty || (page.total > 0 && items.count >= page.total) { return items }
+        }
+    }
+
     /// Read the tenant's current state for one kind.
     ///
     /// Only the kinds a manifest mentions are scanned: a manifest declaring two permissions
     /// has no business listing every group in the tenant, and on a large tenant that is one
     /// request instead of dozens.
     private func readExisting(_ kind: ManifestKind) async throws -> [String: Existing] {
-        let page = PageRequest(offset: 0, limit: Self.scanLimit)
         var out: [String: Existing] = [:]
 
         switch kind {
         case .resource:
-            for item in try await ResourcesApi(client: client, scope: scope).list(page: page) {
+            for item in try await Self.everyItem({ try await ResourcesApi(client: client, scope: scope).list(page: $0) }) {
                 out[item.name] = Existing(id: item.id, description: "", metadata: item.metadata)
             }
         case .permission:
-            for item in try await PermissionsApi(client: client, scope: scope).list(page: page) {
+            for item in try await Self.everyItem({ try await PermissionsApi(client: client, scope: scope).list(page: $0) }) {
                 out[item.action] = Existing(id: item.id, description: item.description, metadata: nil)
             }
         case .role:
-            for item in try await RolesApi(client: client, scope: scope).list(page: page) {
+            for item in try await Self.everyItem({ try await RolesApi(client: client, scope: scope).list(page: $0) }) {
                 out[item.name] = Existing(id: item.id, description: item.description, metadata: nil)
             }
         case .group:
-            for item in try await GroupsApi(client: client, scope: scope).list(page: page) {
+            for item in try await Self.everyItem({ try await GroupsApi(client: client, scope: scope).list(page: $0) }) {
                 out[item.name] = Existing(id: item.id, description: item.description, metadata: nil)
             }
         case .serviceAccount:
@@ -1167,9 +1180,8 @@ public struct ManifestApi: Sendable {
     /// more than one account can share a name). `plan` fails when a manifest's stated name
     /// matches more than one entry here, rather than picking one.
     private func readExistingServiceAccounts() async throws -> [String: [Existing]] {
-        let page = PageRequest(offset: 0, limit: Self.scanLimit)
         var out: [String: [Existing]] = [:]
-        for item in try await ServiceAccountsApi(client: client, scope: scope).list(page: page) {
+        for item in try await Self.everyItem({ try await ServiceAccountsApi(client: client, scope: scope).list(page: $0) }) {
             out[item.name, default: []].append(
                 Existing(id: item.id, description: item.description ?? "", metadata: nil))
         }
@@ -1327,11 +1339,16 @@ public struct ManifestApi: Sendable {
                 // Restore the previous binding exactly as it was. A failure restoring
                 // it too is reported (`restored: false`) rather than thrown again: the
                 // ORIGINAL assign failure is the one the caller needs to see and fix.
-                do {
+                // In a task of its own: a caller cancelled between the two calls above must
+                // not leave the subject without the role. The task keeps the session pin.
+                let restore = Task {
                     try await assign(
                         subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
                         resourceID: change.serverResourceID,
                         inherit: change.serverInherit, tenantScope: change.serverTenantScope)
+                }
+                do {
+                    try await restore.value
                     throw BindingApplyFailure(restored: true, underlying: error)
                 } catch let failure as BindingApplyFailure {
                     throw failure
