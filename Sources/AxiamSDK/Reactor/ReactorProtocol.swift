@@ -108,6 +108,15 @@ public enum ReactorProtocol {
         return out
     }
 
+    /// HMAC accepts a key of zero bytes, so an empty key is refused (§8 item 1).
+    static func requireSigningKey(_ signingKey: Sensitive<Data>) throws {
+        guard !signingKey.wrapped.isEmpty else {
+            throw NetworkError(
+                "signingKey is empty: a reactor needs the tenant's AMQP signing key (CONTRACT.md §8).",
+                statusCode: 400, isValidation: true)
+        }
+    }
+
     /// The reply as it goes on the wire: the canonical bytes with the `null`
     /// placeholder replaced by the MAC computed over them.
     ///
@@ -115,7 +124,8 @@ public enum ReactorProtocol {
     ///   serialize — `require_mfa` on any event other than `login.post_auth`
     ///   (§22.4 row 7), and a `mutate` carrying an empty patch. Both are refusals
     ///   rather than corrections: the result is NO REPLY, and the registration's
-    ///   failure policy decides.
+    ///   failure policy decides. ``NetworkError`` with ``NetworkError/isValidation`` set for an
+    ///   empty `signingKey`.
     public static func buildReply(
         signingKey: Sensitive<Data>,
         correlationID: String,
@@ -125,6 +135,7 @@ public enum ReactorProtocol {
         nonce: String,
         issuedAt: String
     ) throws -> String {
+        try requireSigningKey(signingKey)
         if case .allowWithStepUp = decision, event != .loginPostAuth {
             throw ReactorReplyError.requireMFAOnWrongEvent(event)
         }
@@ -157,13 +168,16 @@ public enum ReactorProtocol {
     ///   skip replay dedup — a real reactor keeps one for its whole lifetime, and
     ///   building a fresh one per delivery defeats the check entirely, which is
     ///   why ``reactorServe(config:transport:handler:)`` owns one.
+    /// - Throws: ``NetworkError`` with ``NetworkError/isValidation`` set for an empty
+    ///   `signingKey`. A delivery that does not verify is a `.failure`, not a throw.
     public static func verifyEvent(
         signingKey: Sensitive<Data>,
         body: Data,
         expectedTenantID: String,
         now: Date,
         seenNonces: inout [String: Date]
-    ) -> Result<ReactorEvent, ReactorRefusal> {
+    ) throws -> Result<ReactorEvent, ReactorRefusal> {
+        try requireSigningKey(signingKey)
         guard let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
             return .failure(.malformed)
         }

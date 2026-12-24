@@ -60,7 +60,7 @@ public enum AxiamWebhookError: Error, Sendable, Equatable, CustomStringConvertib
         case .timestampHeaderMismatch: return "AxiamWebhookError: X-Axiam-Timestamp disagrees with the signed t="
         case .timestampOutsideTolerance: return "AxiamWebhookError: webhook timestamp is outside the freshness window"
         case .signatureMismatch: return "AxiamWebhookError: webhook signature does not match"
-        case .invalidTolerance: return "AxiamWebhookError: tolerance must not be negative"
+        case .invalidTolerance: return "AxiamWebhookError: tolerance must be finite and not negative"
         }
     }
 }
@@ -136,7 +136,7 @@ public enum AxiamWebhooks {
         tolerance: TimeInterval = defaultTolerance,
         now: Date = Date()
     ) throws -> AxiamWebhookEvent {
-        guard tolerance >= 0 else { throw AxiamWebhookError.invalidTolerance }
+        guard tolerance.isFinite, tolerance >= 0 else { throw AxiamWebhookError.invalidTolerance }
         // A MAC under the empty key can be computed by anybody: with no secret, nothing matches.
         guard !secret.wrapped.isEmpty else { throw AxiamWebhookError.signatureMismatch }
 

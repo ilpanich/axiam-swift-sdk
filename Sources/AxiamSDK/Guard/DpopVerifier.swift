@@ -154,7 +154,8 @@ public enum DpopVerifier {
         /// The token's `cnf.jkt`, when the caller has it. Supplying it performs check 10
         /// inside the call.
         public let expectedJkt: String?
-        /// The `iat` window, applied in both directions.
+        /// The `iat` window, applied in both directions. Finite and not negative, or
+        /// ``DpopVerifier/verifyProof(_:request:jtiStore:)`` refuses the call.
         public let leeway: TimeInterval
         /// Override for the current time, for tests.
         public let now: Date?
@@ -214,13 +215,20 @@ public enum DpopVerifier {
     ///   - jtiStore: The replay guard. Required — there is no default, because every
     ///     default here is either a silent skip of replay protection or a per-process store
     ///     masquerading as a global one.
-    /// - Throws: ``AuthError`` on any failing check.
+    /// - Throws: ``AuthError`` on any failing check; ``NetworkError`` with
+    ///   ``NetworkError/isValidation`` set when `request.leeway` is not finite or is negative.
     /// - Returns: The proof key's `jkt`.
     public static func verifyProof(
         _ proof: String,
         request: Request,
         jtiStore: DpopJtiStore
     ) throws -> String {
+        // NaN or an infinity would make the freshness comparison accept or refuse everything.
+        guard request.leeway.isFinite, request.leeway >= 0 else {
+            throw NetworkError(
+                "DPoP leeway must be finite and not negative (CONTRACT.md §10.1).",
+                statusCode: 400, isValidation: true)
+        }
         guard !proof.isEmpty else {
             throw AuthError("DPoP proof is missing or empty.")
         }
@@ -308,7 +316,7 @@ public enum DpopVerifier {
         let now = request.now ?? Date()
         guard abs(now.timeIntervalSince(iat)) <= request.leeway else {
             throw AuthError(
-                "DPoP proof iat is outside the \(Int(request.leeway))s freshness window.")
+                "DPoP proof iat is outside the \(request.leeway)s freshness window.")
         }
 
         // Check 9 — ath ties the proof to this specific access token.

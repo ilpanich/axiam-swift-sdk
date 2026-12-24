@@ -161,6 +161,40 @@ final class ReactorTests: XCTestCase {
             clock: { at }, nonceSource: { nonce })
     }
 
+    // MARK: - §8 the empty signing key
+
+    func testAnEmptySigningKeyIsRefusedBySignVerifyAndAtStart() async throws {
+        let empty = Sensitive(Data())
+        XCTAssertThrowsError(try ReactorProtocol.buildReply(
+            signingKey: empty, correlationID: correlationID, tenantID: tenantID,
+            event: .loginPostAuth, decision: .allow, nonce: "n", issuedAt: "2026-01-01T00:00:00Z"))
+        var seen: [String: Date] = [:]
+        XCTAssertThrowsError(try ReactorProtocol.verifyEvent(
+            signingKey: empty, body: Data("{}".utf8), expectedTenantID: tenantID,
+            now: verifiedAt, seenNonces: &seen)) { error in
+            XCTAssertEqual((error as? NetworkError)?.isValidation, true)
+        }
+        let transport = UntouchedTransport()
+        do {
+            try await reactorServe(
+                config: ReactorConfig(tenantID: tenantID, reactorID: reactorID, signingKey: empty),
+                transport: transport) { _ in .allow }
+            XCTFail("a reactor started with the empty key")
+        } catch let error as NetworkError {
+            XCTAssertTrue(error.isValidation)
+            XCTAssertTrue(error.message.contains("signingKey is empty"), error.message)
+        }
+    }
+
+    /// A transport that must never be asked for anything.
+    private struct UntouchedTransport: ReactorTransport {
+        func nextDelivery() async throws -> ReactorDelivery? {
+            XCTFail("consumed before the key was checked")
+            return nil
+        }
+        func publishReply(destination: String, correlationID: String, body: Data) async throws {}
+    }
+
     // MARK: - §22.13 sign direction
 
     func testEveryCommittedReplyVectorReproducesItsBytesAndMAC() throws {
@@ -307,7 +341,7 @@ final class ReactorTests: XCTestCase {
         XCTAssertEqual(parsed["reason"] as? String, reason)
     }
 
-    func testRequireMFAOnAnyOtherEventIsRefused() {
+    func testRequireMFAOnAnyOtherEventIsRefused() throws {
         // Refused rather than corrected: the result is NO REPLY, and the
         // registration's failure_policy decides.
         XCTAssertThrowsError(
@@ -321,7 +355,7 @@ final class ReactorTests: XCTestCase {
         }
     }
 
-    func testAnEmptyMutateIsRefused() {
+    func testAnEmptyMutateIsRefused() throws {
         XCTAssertThrowsError(
             try ReactorProtocol.buildReply(
                 signingKey: signingKey, correlationID: correlationID, tenantID: tenantID,
@@ -344,11 +378,11 @@ final class ReactorTests: XCTestCase {
             resigned["hmac_signature"] as? String, vector["hmac_signature_hex"] as? String)
     }
 
-    func testEveryCommittedEventVectorVerifies() {
+    func testEveryCommittedEventVectorVerifies() throws {
         var seen: [String: Date] = [:]
         for (name, raw) in node("server_to_reactor") {
             let vector = raw as! [String: Any]
-            let result = ReactorProtocol.verifyEvent(
+            let result = try ReactorProtocol.verifyEvent(
                 signingKey: signingKey, body: wireBody(vector), expectedTenantID: tenantID,
                 now: verifiedAt, seenNonces: &seen)
             guard case .success(let event) = result else {
@@ -362,16 +396,16 @@ final class ReactorTests: XCTestCase {
         }
     }
 
-    func testAnEventFailsUnderAnyOtherKey() {
+    func testAnEventFailsUnderAnyOtherKey() throws {
         var seen: [String: Date] = [:]
-        let result = ReactorProtocol.verifyEvent(
+        let result = try ReactorProtocol.verifyEvent(
             signingKey: Sensitive(Data(repeating: 1, count: 32)),
             body: wireBody(node("server_to_reactor", "login_post_auth")),
             expectedTenantID: tenantID, now: verifiedAt, seenNonces: &seen)
         XCTAssertEqual(result.refusal, .badSignature)
     }
 
-    func testTamperingWithAnySignedFieldInvalidatesTheEvent() {
+    func testTamperingWithAnySignedFieldInvalidatesTheEvent() throws {
         for field in ["payload", "timeout_ms", "tenant_id", "nonce"] {
             var message = node("server_to_reactor", "login_post_auth")["message"]
                 as! [String: Any]
@@ -388,14 +422,14 @@ final class ReactorTests: XCTestCase {
             let body = try! JSONSerialization.data(
                 withJSONObject: message, options: [.sortedKeys, .withoutEscapingSlashes])
             var seen: [String: Date] = [:]
-            let result = ReactorProtocol.verifyEvent(
+            let result = try ReactorProtocol.verifyEvent(
                 signingKey: signingKey, body: body, expectedTenantID: tenantID,
                 now: verifiedAt, seenNonces: &seen)
             XCTAssertEqual(result.refusal, .badSignature, "tampering with \(field) was accepted")
         }
     }
 
-    func testKeyVersionBelowTwoIsRefusedBeforeTheSignature() {
+    func testKeyVersionBelowTwoIsRefusedBeforeTheSignature() throws {
         var message = node("server_to_reactor", "login_post_auth")["message"] as! [String: Any]
         message["key_version"] = 1
         let body = try! JSONSerialization.data(
@@ -404,19 +438,19 @@ final class ReactorTests: XCTestCase {
         // Not badSignature: the version check comes first, and reporting it as a
         // signature failure would send an operator looking at the wrong key.
         XCTAssertEqual(
-            ReactorProtocol.verifyEvent(
+            try ReactorProtocol.verifyEvent(
                 signingKey: signingKey, body: body, expectedTenantID: tenantID,
                 now: verifiedAt, seenNonces: &seen).refusal,
             .keyVersionTooOld)
     }
 
-    func testFreshnessIsRefusedInBothDirections() {
+    func testFreshnessIsRefusedInBothDirections() throws {
         let body = wireBody(node("server_to_reactor", "login_post_auth"))
         let skew = Double(vectors["freshness_skew_secs"] as! Int)
         var seen: [String: Date] = [:]
 
         XCTAssertEqual(
-            ReactorProtocol.verifyEvent(
+            try ReactorProtocol.verifyEvent(
                 signingKey: signingKey, body: body, expectedTenantID: tenantID,
                 now: verifiedAt.addingTimeInterval(skew + 1), seenNonces: &seen).refusal,
             .stale)
@@ -425,7 +459,7 @@ final class ReactorTests: XCTestCase {
         // message held for later.
         seen = [:]
         XCTAssertEqual(
-            ReactorProtocol.verifyEvent(
+            try ReactorProtocol.verifyEvent(
                 signingKey: signingKey, body: body, expectedTenantID: tenantID,
                 now: verifiedAt.addingTimeInterval(-skew - 1), seenNonces: &seen).refusal,
             .stale)
@@ -433,29 +467,29 @@ final class ReactorTests: XCTestCase {
         // And the boundary itself is inside the window.
         seen = [:]
         XCTAssertNil(
-            ReactorProtocol.verifyEvent(
+            try ReactorProtocol.verifyEvent(
                 signingKey: signingKey, body: body, expectedTenantID: tenantID,
                 now: verifiedAt.addingTimeInterval(skew), seenNonces: &seen).refusal)
     }
 
-    func testARepeatedNonceIsRefusedAsAReplay() {
+    func testARepeatedNonceIsRefusedAsAReplay() throws {
         let body = wireBody(node("server_to_reactor", "login_post_auth"))
         var seen: [String: Date] = [:]
         XCTAssertNil(
-            ReactorProtocol.verifyEvent(
+            try ReactorProtocol.verifyEvent(
                 signingKey: signingKey, body: body, expectedTenantID: tenantID,
                 now: verifiedAt, seenNonces: &seen).refusal)
         XCTAssertEqual(
-            ReactorProtocol.verifyEvent(
+            try ReactorProtocol.verifyEvent(
                 signingKey: signingKey, body: body, expectedTenantID: tenantID,
                 now: verifiedAt, seenNonces: &seen).refusal,
             .replay)
     }
 
-    func testAnEventForAnotherTenantIsRefusedAfterTheMAC() {
+    func testAnEventForAnotherTenantIsRefusedAfterTheMAC() throws {
         var seen: [String: Date] = [:]
         XCTAssertEqual(
-            ReactorProtocol.verifyEvent(
+            try ReactorProtocol.verifyEvent(
                 signingKey: signingKey,
                 body: wireBody(node("server_to_reactor", "login_post_auth")),
                 expectedTenantID: "99999999-9999-9999-9999-999999999999",
@@ -463,7 +497,7 @@ final class ReactorTests: XCTestCase {
             .tenantMismatch)
     }
 
-    func testAnUnregisteredOperationIsRefusedAfterTheMAC() {
+    func testAnUnregisteredOperationIsRefusedAfterTheMAC() throws {
         // Also how §22.7's exclusion refuses: those operations are in no registry,
         // so a delivery naming one never reaches a handler. Validly signed, so the
         // registry check is what actually fires.
@@ -471,25 +505,25 @@ final class ReactorTests: XCTestCase {
         message["event"] = "authz.check"
         var seen: [String: Date] = [:]
         XCTAssertEqual(
-            ReactorProtocol.verifyEvent(
+            try ReactorProtocol.verifyEvent(
                 signingKey: signingKey, body: signEvent(message), expectedTenantID: tenantID,
                 now: verifiedAt, seenNonces: &seen).refusal,
             .unknownEvent)
     }
 
-    func testAnUnparseableIssuedAtIsMalformedNotStale() {
+    func testAnUnparseableIssuedAtIsMalformedNotStale() throws {
         // Validly signed, so the MAC is not the defect — a body that got past the
         // MAC and still carries a timestamp nobody can read is malformed, not
         // late, and saying "stale" would send an operator to check clock drift.
         var seen: [String: Date] = [:]
         XCTAssertEqual(
-            ReactorProtocol.verifyEvent(
+            try ReactorProtocol.verifyEvent(
                 signingKey: signingKey, body: eventAt("yesterday"), expectedTenantID: tenantID,
                 now: verifiedAt, seenNonces: &seen).refusal,
             .malformed)
     }
 
-    func testABodyMissingASignedFieldIsMalformed() {
+    func testABodyMissingASignedFieldIsMalformed() throws {
         for field in ["tenant_id", "event", "correlation_id", "payload", "timeout_ms",
                       "nonce", "issued_at"] {
             var message = node("server_to_reactor", "login_post_auth")["message"]
@@ -499,30 +533,30 @@ final class ReactorTests: XCTestCase {
                 withJSONObject: message, options: [.sortedKeys, .withoutEscapingSlashes])
             var seen: [String: Date] = [:]
             XCTAssertEqual(
-                ReactorProtocol.verifyEvent(
+                try ReactorProtocol.verifyEvent(
                     signingKey: signingKey, body: body, expectedTenantID: tenantID,
                     now: verifiedAt, seenNonces: &seen).refusal,
                 .malformed, "a body missing \(field) was not malformed")
         }
     }
 
-    func testABodyThatIsNotJSONIsMalformed() {
+    func testABodyThatIsNotJSONIsMalformed() throws {
         var seen: [String: Date] = [:]
         XCTAssertEqual(
-            ReactorProtocol.verifyEvent(
+            try ReactorProtocol.verifyEvent(
                 signingKey: signingKey, body: Data("<html>".utf8), expectedTenantID: tenantID,
                 now: verifiedAt, seenNonces: &seen).refusal,
             .malformed)
     }
 
-    func testAnEventWithNoSignatureAtAllIsRefused() {
+    func testAnEventWithNoSignatureAtAllIsRefused() throws {
         var message = node("server_to_reactor", "login_post_auth")["message"] as! [String: Any]
         message.removeValue(forKey: "hmac_signature")
         let body = try! JSONSerialization.data(
             withJSONObject: message, options: [.sortedKeys, .withoutEscapingSlashes])
         var seen: [String: Date] = [:]
         XCTAssertEqual(
-            ReactorProtocol.verifyEvent(
+            try ReactorProtocol.verifyEvent(
                 signingKey: signingKey, body: body, expectedTenantID: tenantID,
                 now: verifiedAt, seenNonces: &seen).refusal,
             .badSignature)

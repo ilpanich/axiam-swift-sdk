@@ -92,6 +92,18 @@ final class DpopProofTests: XCTestCase {
         DpopVerifier.Request(httpMethod: method, httpURI: uri, accessToken: token)
     }
 
+    func testALeewayThatIsNotFiniteIsRefused() throws {
+        for leeway in [TimeInterval.infinity, .nan, -1] {
+            let request = DpopVerifier.Request(
+                httpMethod: method, httpURI: uri, accessToken: token, leeway: leeway)
+            XCTAssertThrowsError(
+                try DpopVerifier.verifyProof(try goodProof(), request: request, jtiStore: store), "\(leeway)"
+            ) { error in
+                XCTAssertEqual((error as? NetworkError)?.isValidation, true, "\(error)")
+            }
+        }
+    }
+
     // MARK: - The happy path
 
     func testWellFormedProofVerifiesAndReturnsThumbprint() throws {

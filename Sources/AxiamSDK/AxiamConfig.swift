@@ -245,6 +245,16 @@ public struct AxiamConfig: Sendable {
         // §6: a plaintext base URL is refused up front (SEC-073).
         try Self.validateSecureBaseURL(baseURL)
 
+        // §10.1 "A tolerance that is not finite": none of these has a value NaN or an infinity
+        // could mean. (`oidcClockSkew` and `decisionMemoTtl` are clamped to their documented
+        // maxima below.)
+        for (name, value) in [
+            ("requestTimeout", requestTimeout), ("oidcDiscoveryTTL", oidcDiscoveryTTL),
+            ("revocationPollInterval", revocationPollInterval ?? 0),
+        ] where !value.isFinite {
+            throw NetworkError("AxiamConfig: \(name) must be finite.", statusCode: 400, isValidation: true)
+        }
+
         // CONTRACT.md §28.5 rule 2: refused at construction, before either option can reach a
         // guard. Both checks run only when `resourceMetadataUrl` is actually set — §28 stays
         // opt-in, and a deployment that never sets it never reaches this branch.

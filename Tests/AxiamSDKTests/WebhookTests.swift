@@ -248,6 +248,16 @@ final class WebhookTests: XCTestCase {
         }
     }
 
+    func testAToleranceThatIsNotFiniteIsRefused() {
+        for tolerance in [TimeInterval.infinity, .nan] {
+            expectFailure(.invalidTolerance) {
+                try AxiamWebhooks.verify(
+                    secret: self.secret, signatureHeader: self.header(), body: self.body,
+                    tolerance: tolerance)
+            }
+        }
+    }
+
     func testDefaultToleranceIs300Seconds() {
         XCTAssertEqual(AxiamWebhooks.defaultTolerance, 300)
     }
