@@ -51,6 +51,8 @@ public actor AxiamClient {
     private var signInsStarted = 0
     private var adoptedSignIn = 0
     private var logouts = 0
+    /// Changes of the acting tenant, so that A to B and back to A still counts as a change.
+    private var tenantSwitches = 0
     /// Set by ``logout()`` and cleared by the next session: until then an authenticated call
     /// makes no request (§9 rule 9).
     private var signedOut = false
@@ -69,7 +71,9 @@ public actor AxiamClient {
     /// rule 1, contract 1.51). `nil` sends no header at all — byte for byte what every
     /// request sent before contract 1.51. Seeded from ``AxiamConfig/actingTenant`` and
     /// changed only through ``actingTenant(_:)``.
-    private var actingTenant: String?
+    private var actingTenant: String? {
+        didSet { if actingTenant != oldValue { tenantSwitches &+= 1 } }
+    }
 
     /// Whether a `401` on this client's own credential should attempt the §9 single-flight
     /// refresh. `false` for a device-authenticated client (§6.1 rule 6: no refresh token
@@ -879,7 +883,7 @@ public actor AxiamClient {
 
     /// What a request is sent under (§9 rule 8).
     func sessionMark() -> SessionMark {
-        SessionMark(epoch: generation, actingTenant: actingTenant)
+        SessionMark(epoch: generation, actingTenant: actingTenant, tenantSwitches: tenantSwitches)
     }
 
     /// A request belongs to the session it was sent under: after a login, logout, close or
@@ -1880,4 +1884,5 @@ final class RefreshExchange: @unchecked Sendable {
 struct SessionMark: Equatable, Sendable {
     let epoch: Int
     let actingTenant: String?
+    let tenantSwitches: Int
 }

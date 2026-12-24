@@ -21,12 +21,8 @@ final class PollSessionTests: XCTestCase {
 
     private static let tokens = #"{"access_token":"x","token_type":"Bearer","expires_in":900}"#
 
-    private func setUp(_ transport: GateTransport) throws -> (AxiamClient, OidcConfiguration) {
-        let config = try AxiamConfig(
-            baseURL: URL(string: "http://127.0.0.1")!,
-            tenantID: "11111111-1111-4111-8111-111111111111", oidcClientID: "rp",
-            oidcClientSecret: Sensitive("s"))
-        let configuration = try JSONDecoder().decode(OidcConfiguration.self, from: TestResponse.jsonBody([
+    static func configuration() throws -> OidcConfiguration {
+        try JSONDecoder().decode(OidcConfiguration.self, from: TestResponse.jsonBody([
             "issuer": "http://127.0.0.1", "authorization_endpoint": "http://127.0.0.1/a",
             "token_endpoint": "http://127.0.0.1/oauth2/token", "userinfo_endpoint": "http://127.0.0.1/u",
             "jwks_uri": "http://127.0.0.1/j", "revocation_endpoint": "http://127.0.0.1/r",
@@ -36,6 +32,14 @@ final class PollSessionTests: XCTestCase {
             "scopes_supported": ["openid"], "token_endpoint_auth_methods_supported": ["none"],
             "claims_supported": ["sub"], "grant_types_supported": ["authorization_code"],
         ]))
+    }
+
+    private func setUp(_ transport: GateTransport) throws -> (AxiamClient, OidcConfiguration) {
+        let config = try AxiamConfig(
+            baseURL: URL(string: "http://127.0.0.1")!,
+            tenantID: "11111111-1111-4111-8111-111111111111", oidcClientID: "rp",
+            oidcClientSecret: Sensitive("s"))
+        let configuration = try Self.configuration()
         transport.answer("/oauth2/token", .body(400, #"{"error":"authorization_pending"}"#, []))
         transport.answer("/oauth2/device_authorization", .body(200,
             #"{"device_code":"d","user_code":"u","verification_uri":"https://v","expires_in":600,"interval":1}"#, []))

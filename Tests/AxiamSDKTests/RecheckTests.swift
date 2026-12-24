@@ -134,4 +134,35 @@ final class RecheckTests: XCTestCase {
             XCTAssertEqual(transport.count("/auth/refresh"), 0, path)
         }
     }
+
+    // MARK: - A tenant switched away and back
+
+    func testAPollIsAbandonedByATenantSwitchedAwayAndBack() async throws {
+        let transport = GateTransport()
+        let client = try makeClient(transport)
+        let (first, second) = (UUID(), UUID())
+        try await client.actingTenant(first)
+        let configuration = try PollSessionTests.configuration()
+        transport.answer("/oauth2/token", .body(400, #"{"error":"authorization_pending"}"#, []))
+        transport.answer("/oauth2/device_authorization", .body(200,
+            #"{"device_code":"d","user_code":"u","verification_uri":"https://v","expires_in":600,"interval":1}"#, []))
+        let waits = ProbeCounter()
+        await client._setRetryTestSeams(jitter: { 0 }, sleep: { [client] _ in
+            waits.increment()
+            if waits.value == 2 {
+                try await client.actingTenant(second)
+                try await client.actingTenant(first)
+            }
+            // Ends the test, not the loop under test, should it keep waiting.
+            if waits.value > 5 { throw CancellationError() }
+        })
+        do {
+            _ = try await client.deviceLogin(configuration: configuration, onAuthorization: { _ in })
+            XCTFail("expected AuthError")
+        } catch AxiamError.auth {
+        } catch {
+            XCTFail("\(error)")
+        }
+        XCTAssertEqual(transport.count("/oauth2/token"), 1)
+    }
 }

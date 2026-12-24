@@ -118,6 +118,8 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
 
 ### Fixed
 
+- A tenant switched away and back (A, B, A) counts as a change: polls and requests in flight
+  across it are abandoned.
 - `mfaEnroll`, `resendOwnVerification`, `webauthnRegisterStart` and `listMyProviderLinks` refresh
   once and send again after a `401`, like other calls. Calls that carry a password or a single-use
   code or token are still sent once.
