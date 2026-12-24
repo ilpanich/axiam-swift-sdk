@@ -7,8 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement of conformance.
+**Do not release it before the first AXIAM server release that implements contract 1.75.**
+
+### Breaking, and how to upgrade
+
+- **A §10 guard needs an audience.** `makeAuthenticator()` and `makeGuards()` now throw, and
+  refuse to start without `expectedAudience` / `expectedAudiences`. Change the call to
+  `let guards = try client.makeGuards()`, and set `expectedAudience: "axiam:user"` (people) or
+  `"axiam:m2m"` (machines). `acceptAnyTenantAudience: true` keeps the old behaviour and admits
+  tokens of every service of the tenant.
+- **UMA permission tokens (RPTs) are refused by the guards.** A UMA resource server sets
+  `acceptPermissionTokens: true`; `requireAccess` then allows only what the token lists, and
+  `requireRole` / `requireScope` refuse such a token.
+- **`verifyEvent` (reactor) now `throws`** for an empty signing key: add `try`.
+- **`BindingAction` has a new case, `remove`**: an exhaustive `switch` over it needs one.
+- **`manifest.apply` removes assignments.** For a subject and a role the manifest names together,
+  the listed scopes are the whole list: any other assignment of that role, including one made by
+  hand, is removed. Run `plan` first and read the `remove` lines. Moving or adding a scope needs
+  an AXIAM server implementing contract 1.75; an older one answers `409` and nothing is removed.
+- **`manifest` refuses two roles, groups or service accounts with one name**, and a role that
+  holds different `tenant_scope` values when a new scope is to be added.
+- A token, logout token or security event token with a time claim that is not a number from 0 to
+  253402300799, or without a non-empty `sub` where one is required, is refused.
+- **An SSF receiver refuses a SET older than its replay window**, or with `iat` more than 300 s
+  ahead. Keep the clock synchronized, and use a shared persistent `SsfReplayStore` where the
+  receiver restarts or has several instances.
+- A resource server with `resourceMetadataUrl` must name exactly one audience.
+- **After `logout()`, authenticated calls throw `AuthError` without a request** until the next
+  login (a client with a client certificate excepted). Code that called them anyway, or called
+  `logout()` twice, now sees that error.
+- A request in flight while another login, logout or `actingTenant(_:)` happens is not refreshed
+  or sent again; it throws `AuthError`.
+
+### Added
+
+- `AxiamConfig.expectedAudiences`, `acceptAnyTenantAudience`, `acceptPermissionTokens`,
+  `AxiamUser.permissions`, `SsfReceiver.maximumIssuedAtLead`, `BindingAction.remove`.
+- One role on several scopes in a manifest (resources and tenant-wide).
+
 ### Security
 
+- Guards: a stated audience is required and RPTs are refused by default (H-059).
+- The JWK decides the signature algorithm: a key that is not an Ed25519 signing key verifies
+  nothing, and one unreadable JWKS entry no longer rejects the whole set (CA-07).
+- A captured security event token cannot be replayed after the window (H-116).
+- Empty AMQP signing keys and non-finite tolerances are refused (H-046).
+- Time claims are range-checked before any conversion (a huge `iat` in a security event token
+  stopped the process), and ID and logout tokens require a non-empty subject (H-046).
+- A logout token or security event token with a `nbf` in the future is refused.
+- A refresh overtaken by a login, logout or close no longer restores the old session; its callers
+  get `AuthError`. `logout()` clears local state and cookies even when the request fails.
+- A `401` or retryable failure that arrives after another login is no longer replayed under the
+  new session, and a late response no longer changes its cookies, CSRF token or decision memo.
+- A reactor nonce and a DPoP `jti` are kept through the last instant their message is accepted.
 - OPAQUE: a password holding a NUL character is refused before the native library is called, which would
   otherwise use only the part before it. **Upgrade note:** an account enrolled with such a password was enrolled
   with the truncated value.

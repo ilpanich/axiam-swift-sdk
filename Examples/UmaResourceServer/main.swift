@@ -12,9 +12,11 @@
 //      it, so a user token cannot stand in. This SDK implements no client-credentials
 //      grant of its own (§12 is deferred here), so the PAT arrives from the environment,
 //      obtained by whatever mints tokens for this deployment.
-//   2. Register the resource this service guards. The returned id IS the AXIAM resource
+//   2. Sign this service in as its service account, with its device certificate (§6.1): the
+//      guard's authorization check is sent on this client's own session.
+//   3. Register the resource this service guards. The returned id IS the AXIAM resource
 //      id — there is no parallel resource store to keep in sync.
-//   3. Build the §11 guard with a UmaChallenger, so a denial carries a fresh ticket, and
+//   4. Build the §11 guard with a UmaChallenger, so a denial carries a fresh ticket, and
 //      admit the permission token (RPT) that ticket is redeemed for.
 //
 // Its counterpart is Examples/UmaClient, which consumes that header.
@@ -41,18 +43,29 @@ guard let baseURL = URL(string: baseURLString) else {
 // Protection API would refuse them anyway.
 let pat = Sensitive(env("AXIAM_PAT", default: "a-protection-api-token"))
 
+// The tenant UUID, not the slug: a guard compares it with the token's `tenant_id`. The
+// certificate is this service's own identity, and `orgID` goes with it.
+let certificate = ClientCertificate.pem(
+    certificate: try Data(contentsOf: URL(fileURLWithPath: env("AXIAM_CLIENT_CERT", default: "service.crt"))),
+    privateKey: try Data(contentsOf: URL(fileURLWithPath: env("AXIAM_CLIENT_KEY", default: "service.key"))))
+
 // A guard states the audience it serves. An RPT is refused unless this resource server opts
 // in with `acceptPermissionTokens`: it names what its user may do, and the guard denies
 // anything outside that list without asking the server (CONTRACT.md §11.2 rule 12).
 let config = try AxiamConfig(
     baseURL: baseURL,
-    tenantSlug: env("AXIAM_TENANT_SLUG", default: "acme"),
+    tenantID: env("AXIAM_TENANT_ID", default: "11111111-1111-1111-1111-111111111111"),
+    orgID: env("AXIAM_ORG_ID", default: "11111111-1111-1111-1111-111111111111"),
+    clientCertificate: certificate,
     expectedAudience: "axiam:user",
     acceptPermissionTokens: true)
 let client = try AxiamClient(config: config)
 
 do {
-    // ---- 2. Registration ----
+    // ---- 2. The service's own sign-in ----
+    _ = try await client.authenticateDevice()
+
+    // ---- 3. Registration ----
     //
     // Registering the same name twice creates two resources, so a real service registers
     // once at provisioning time and stores the id, or reconciles by listing. Inline here
@@ -69,7 +82,7 @@ do {
     let invoiceID = registered.id ?? "(the server assigns one on registration)"
     print("registered invoice-7 as \(invoiceID)")
 
-    // ---- 3. The challenger ----
+    // ---- 4. The challenger ----
     //
     // `asURI` names where the caller should redeem the ticket. Read it from the discovery
     // document rather than assembling it by hand — a deployment is free to move its

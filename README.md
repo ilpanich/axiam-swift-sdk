@@ -383,6 +383,12 @@ try await client.shutdown()   // release the underlying HTTP client
 Tokens are delivered by the server via `httpOnly` cookies and managed by the client's
 in-memory cookie jar (§4); your code never handles raw token strings.
 
+A refresh still in flight when you log in, log out or close is discarded: it restores nothing,
+and the calls waiting on it fail with `AuthError` rather than run under the new session. The
+same holds for any request still in flight across a login, logout or tenant switch: it is not
+sent again. `logout()` clears the cookies and CSRF token whatever the server answers, and an
+authenticated call after it throws without making a request.
+
 ### Organization-level principals (§5.2)
 
 The `AxiamUser` a completed login hands back reports whether the account it signed in is an
@@ -648,6 +654,7 @@ to **one poll interval**, for one cacheable fetch per interval.
 let config = try AxiamConfig(
     baseURL: URL(string: "https://axiam.example.com")!,
     tenantID: tenantID,
+    expectedAudience: "axiam:user",      // every guard states its audience (§10.1)
     revocationFeedEnabled: true          // default false — omit it and nothing below happens
 )
 let client = try AxiamClient(config: config)
@@ -704,8 +711,9 @@ returns an `AxiamUser`, plus declarative helper factories. This keeps the core d
 (no Vapor in the core).
 
 ```swift
-let authenticator = client.makeAuthenticator()          // §10
-let guards        = client.makeGuards()                 // §11 factories
+// Both throw unless the config states expectedAudience(s) or acceptAnyTenantAudience.
+let authenticator = try client.makeAuthenticator()      // §10
+let guards        = try client.makeGuards()             // §11 factories
 
 // A guard handler: (AxiamRequestContext) async throws -> AxiamUser
 let requireAuth   = guards.requireAuth()
@@ -729,8 +737,10 @@ verified and before any authorization call. Bearer-authenticated requests are ex
 treated as state-changing (fail closed), so a cookie-only request then needs the CSRF header.
 
 - `requireAuth` — authenticated identity required (401 on failure).
-- `requireAccess(action, resource:)` — the **authenticated end user** (`subject_id`) must pass
+- `requireAccess(action, resource:)` — the **authenticated caller** (`subject_id`) must pass
   an AXIAM authorization check; 403 on deny. Argument order is `(action, resource)` (§1/§11).
+  The check is asked about the caller, but sent with this client's own session, so the client
+  must be signed in (as a service account allowed to check for others).
 - `requireRole(_:)` — local check against the verified token's `roles` claim (no server round-trip);
   documented as coarser than, and not a substitute for, `requireAccess`. It reads `roles` and
   nothing else, never `scope` (§11.2 rule 11(a)). A token with no `roles` claim, or one that is
@@ -755,23 +765,24 @@ documented here:
 
 ### What the guard checks (§10.1 minimum local-verification set)
 
-`authenticate(_:presentedProofs:)` applies **all twelve** rules; a signature check alone is not
+`authenticate(_:presentedProofs:)` applies all of these rules; a signature check alone is not
 a guard.
 
 | # | Claim | Rule |
 |---|---|---|
-| 1 | signature | Against the org JWKS (`GET /oauth2/jwks`, cached 300s, fetched single-flight), with `alg` pinned to **EdDSA before key lookup** — `alg: none` and HS-family confusion never reach a key. |
+| 1 | signature | Against the org JWKS (`GET /oauth2/jwks`, cached 300s, fetched single-flight), with `alg` pinned to **EdDSA before key lookup** — `alg: none` and HS-family confusion never reach a key. The JWK must allow it too: `kty` `OKP`, `crv` `Ed25519`, and `alg`, where stated, `EdDSA`. An entry that cannot be read is skipped, not the whole set. |
 | 2 | `exp` | **Required.** Absent or non-numeric ⇒ reject. An absent `exp` is a permanent credential, not "no expiry constraint". |
 | 3 | `nbf` | Honoured when present; a future `nbf` rejects. Absent `nbf` is fine. |
 | 4 | `tenant_id` | **Required** and matched against the configured `tenantID` (never the slug). |
 | 5 | `iss` | Checked only when `AxiamConfig.expectedIssuer` is set. |
-| 6 | `aud` | Checked only when `AxiamConfig.expectedAudience` is set (string and array forms both honoured). |
+| 6 | `aud` | **Required**: one of `AxiamConfig.expectedAudience` / `expectedAudiences` (string and array forms both honoured), unless `acceptAnyTenantAudience`. A guard with neither, or both, does not start. |
 | 7 | clock skew | One named 60s constant, `AxiamRequestAuthenticator.clockSkewTolerance`, on rules 2 and 3. Not settable. |
 | 8 | subject of the decision | The guard decides on the CALLER'S credential and no other. On failure it rejects — it never retries, refreshes, or falls back to a different credential (in particular not this SDK client's own session). This is a runtime refusal on the credential actually presented, not a compile-time guarantee: nothing in the guard's signature stops a caller from threading a different credential through, the check is what stops it at the call. |
 | 9 | `cnf` | A token carrying `cnf` is **not** a bearer token. See below — this rule is where contract 1.51 found and fixed a real defect at this entry point. |
 | 10 | header `typ` | When present it must be `at+jwt` (case-insensitive, an `application/` prefix allowed). `JWT`, `axiam-mfa-challenge+jwt`, `logout+jwt` and everything else is refused; an absent `typ` is accepted. **Access-token path only.** |
 | 11 | `purpose` | A token carrying a `purpose` member **at all** is refused, `"purpose": null` included: presence is read from the verified payload, not from a decoded optional. **Access-token path only.** |
 | 12 | `kid` | The header must carry a `kid` and the key is selected by it: no single-key fallback. An unknown `kid` causes at most one JWKS re-fetch per 60 s cooldown window (§12.4 rule 2) and is then refused, so a key rotation is picked up without a fetch per forged token. A failed or empty JWKS fetch is rate-limited by the same window, during which keys already held keep verifying tokens, so a JWKS outage costs one fetch per window, not one per token. |
+| 14 | `permissions` | A UMA permission token (RPT) is refused unless `AxiamConfig.acceptPermissionTokens`. Admitted, it carries only its unexpired entries in `AxiamUser.permissions`, and narrows: `requireAccess` denies anything outside them without a check call, `requireRole` and `requireScope` refuse it. |
 
 When the JWKS endpoint fails, the held keys keep verifying for up to 600 s (300 s cache TTL plus 300 s
 maximum staleness), and a failed fetch is retried at most once a minute; past that, tokens are refused.
@@ -786,6 +797,9 @@ subject to them, and tests pin that. The back-channel logout token is selected b
 refused by rule 10, as the 1.67 server itself refuses them by default. Holders refresh within
 one access-token lifetime (15 minutes by default); upgrade the server first, or accept one
 refresh cycle.
+
+Every time claim (`exp`, `nbf`, `iat`) must be a JSON number from 0 to 253402300799, and `sub`
+a non-empty string.
 
 Every rule fails **closed** — a required claim that is absent, unparseable, or of the wrong JSON
 type rejects the token.
@@ -841,9 +855,12 @@ let config = try AxiamConfig(
     tenantID: "6f1c…-uuid",             // matched against the token's tenant_id claim
     tenantSlug: "acme",
     expectedIssuer: "https://id.example.com",   // optional; unset ⇒ `iss` not checked
-    expectedAudience: "axiam:user"              // optional; unset ⇒ `aud` not checked
+    expectedAudience: "axiam:user"              // "axiam:m2m" for a service that serves machines
 )
 ```
+
+Use `expectedAudiences: ["axiam:user", "axiam:m2m"]` to serve both. `acceptAnyTenantAudience:
+true` instead admits a token issued for any other service of the tenant.
 
 `JwksVerifier.verifySignatureOnlyUnchecked(token:)` is the raw signature primitive §10.1 permits
 for integrators writing their own policy. As its name says, it checks **no** claims — it is not a
@@ -863,6 +880,8 @@ a bearer token (§10.1 rule 9). Check 6 compares `htu` against the request URI w
 fragment removed and **no further normalisation**: a normalising comparison is where two
 unequal URIs become equal, and §21.7.2 is explicit that the strict comparison is the required
 one even though the server's own comparison is defined differently.
+
+A leeway that is negative or not finite is refused.
 
 *Generating* is the client half, and it is not offered. It would mean this SDK holding and
 managing a signing key on the application's behalf, and an application that does DPoP already
@@ -1450,8 +1469,11 @@ not hand-roll it on every denial:
 
 ```swift
 let challenger = UmaChallenger(realm: "invoices", asURI: configuration.issuer, pat: pat)
-let guardFn = client.makeGuards().requireAccess(
+let guardFn = try client.makeGuards().requireAccess(
     "invoices:read", resource: invoiceID, umaChallenge: challenger)
+
+// The resource server that redeems this ticket's RPT must opt in:
+// AxiamConfig(…, expectedAudience: "axiam:user", acceptPermissionTokens: true)
 
 // A denial now throws an AuthzError whose `challenge` carries
 //   UMA realm="invoices", as_uri="…", ticket="…"
@@ -1512,6 +1534,7 @@ do {
 - **`X-Axiam-Delivery` is the at-least-once dedup key.** A retry replays a *valid* signature
   inside the freshness window, so keep a short-lived seen-set of delivery ids if handling must be
   effectively-once.
+- An empty secret, and a tolerance that is negative or not finite, are refused.
 - Verification is fail-closed and quiet: `AxiamWebhookError` never carries the expected
   signature or the secret. A header with no `v1` is a failure, never a pass.
 - For tests, inject the clock: `AxiamWebhooks.verify(..., now: Date(timeIntervalSince1970: …))`.
@@ -2189,6 +2212,9 @@ derivation would hand you the tools §22.1 forbids using. A reactor that can bin
 is a reactor that can bind itself to `*.token.pre_issue` and read another
 tenant's issuance events.
 
+**An empty signing key is refused** before anything is consumed, and `verifyEvent` and
+`buildReply` throw for one.
+
 **It fails closed on its own errors** (§22.10 rule 2). A handler that throws, a
 body it cannot verify, or a window that has closed all produce **no reply**, and
 the registration's `failure_policy` decides. A runtime that answered `.allow` for
@@ -2440,8 +2466,9 @@ Four properties, all load-bearing:
   tie-break on key is what makes a plan stable across runs, and therefore readable as a diff.
   Nesting a resource inside another derives the parent link, which is the one thing nesting is
   for here.
-- **Omission is never deletion.** `ChangeAction` has no `delete` case at all, so an incomplete
-  manifest cannot become a destructive one.
+- **Omission never deletes an object.** `ChangeAction` has no `delete` case. Role bindings are
+  the one exception, described below: `apply` removes assignments of a role the manifest names
+  that it does not list. Run `plan` first and read the `remove` lines.
 
 Incoherence is refused *before the first request*: a duplicate key, a `dependsOn` naming
 nothing, or a dependency cycle throws `ManifestError` from `validate(_:)`, which `plan` calls
@@ -2481,21 +2508,25 @@ let report = try await client.manifest.apply(manifest)
 - **`resources[].metadata`** compares by JSON value equality of the whole object — never a
   key-by-key merge, so `apply` can remove a key by stating a smaller object.
 - **A role binding is a plain key (`RoleBindingSpec(role:)`) or scoped
-  (`RoleBindingSpec(role:resource:inherit:)`)**. `inherit` defaults to `true` and is sent on
-  the wire **only when `false`** — an inheritable binding's request body stays byte-for-byte
-  a pre-1.51 body. There is no update endpoint for a binding: a changed resource/`inherit`
-  is **unassign, then assign**, and if the assign fails the previous binding is assigned
-  again and both outcomes are reported in `ApplyReport.failedBinding`/`appliedBindings`. A
-  server `tenant_scope` on the binding is carried across a rebind unchanged — a manifest
-  binding says nothing about it, and dropping it would silently widen an organization-level
-  account's reach.
+  (`RoleBindingSpec(role:resource:inherit:)`)**, keyed on (subject, role, resource), so one role
+  can be bound on several resources and tenant-wide at once. `inherit` defaults to `true` and is
+  sent **only when `false`**. A changed `inherit` is unassign then assign, and if the assign
+  fails the previous binding is assigned again and both outcomes are reported.
+- **The listed scopes of a role are complete.** For a subject and a role the manifest names
+  together, every other assignment of that role is removed (`BindingAction.remove`), assignments
+  made by hand included. New assignments are made before old ones are removed, so a move never
+  leaves a gap. A role or subject the manifest does not name is left alone.
+- **`tenant_scope`** is never dropped: a new scope for a role already held carries the held one.
+  If the held assignments differ, `plan` fails; make that assignment with `roles.assignTo…`.
+- **One role on several scopes needs an AXIAM server implementing contract 1.75.** An older one
+  answers the second assignment `409`; `apply` stops there and removes nothing.
 - **`service_accounts[]`** reconciles by `name`, which the server does **not** enforce
   (only `client_id` is unique): `plan` fails, before any write, when a stated name matches
   more than one existing account. A `Create`'s one-time `client_secret` reaches
   `PlannedChange.serviceAccountSecret` as `Sensitive<String>`, exactly once, even when a
   later action of the same `apply` fails; a re-run is `NoChange` and never rotates.
 - **Refused before any request** (zero wire calls): a manifest binding one role to one
-  subject twice (`has_role` is `UNIQUE(subject, role)`, with no resource component), and a
+  subject twice on one scope, two roles, groups or service accounts with one name, and a
   global role bound with `inherit: false` (the server refuses this with `400` — a global
   role ignores resource scope — and this SDK checks it client-side too, since it needs no
   server state).
@@ -2548,7 +2579,7 @@ let report = try await client.manifest.apply(manifest)
   `ApplyReport.networkFailureReasonCode` carries its `reason_code` (`stale_version`,
   `strands_profile`, `duplicate_vlan`, … — open, never parsed from the message); run `apply`
   again, which re-reads. `networkFailureError` is the `AxiamError` as given.
-- **No pruning.** This SDK's manifest never deletes (`ChangeAction` has no `delete`), so a
+- **No pruning.** The namespace never deletes (`ChangeAction` has no `delete`), so a
   segment or profile the manifest does not state is left alone.
 - **Human-only.** The namespace answers a service-account token `401`.
 
@@ -2725,6 +2756,10 @@ for refused in page.refused {
 _ = try await receiver.poll(streamID: streamID, options: SsfPollOptions(ack: ack, setErrs: errs))
 ```
 
+A SET is accepted only while its `iat` is no older than the replay window and at most 300 s
+ahead (`SsfReceiver.maximumIssuedAtLead`); a `nbf`, if present, is bounded the same way. Keep
+the receiver's clock synchronized.
+
 A SET that verified is **recorded** (replay window: seven days, never less): one re-offered
 because it was not acknowledged reads as `replayed` — acknowledge it rather than reporting it
 in `setErrs`, since this receiver did accept it (contract 1.59, §34.2 P2). Nothing is
@@ -2754,8 +2789,9 @@ throws`: a shared store that cannot answer must **throw**, never return `true`; 
 then raises a `NetworkError` with no reason code and the SET is not accepted. The default
 `InMemorySsfReplayStore` always answers; it is bounded by the window in **time**, not in
 count — every `jti` accepted in the last seven days is held — and is lost on restart. A
-receiver with several instances, or more events than one process should hold, supplies a
-shared persistent store.
+receiver that restarts, has several instances, or sees more events than one process should hold
+must supply a shared persistent store; the store is asked to keep each `jti` for the window plus
+600 s.
 
 ## CIBA (§33)
 

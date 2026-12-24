@@ -16,8 +16,12 @@
 //   * Ordering is DERIVED, not declared. By kind, then dependency, then key — so shuffling
 //     the declarations below changes nothing, and two runs of the same manifest produce the
 //     same plan in the same order.
-//   * Omission is never deletion. `ChangeAction` has no `delete` case at all, so an
-//     incomplete manifest cannot become a destructive one.
+//   * Omission never deletes an object (`ChangeAction` has no `delete` case). Role bindings
+//     are the exception: the scopes listed for a role on a subject are the whole list, so
+//     `apply` removes any other assignment of that role to that subject. Read the `remove`
+//     lines of the plan before applying.
+//   * One role can be bound on several scopes (needs an AXIAM server implementing
+//     contract 1.75).
 //
 // The manifest is built with §27.7's Swift form: a `@resultBuilder` DSL. That is sugar over
 // a plain value — it lowers to the same `Manifest` a config file decodes into and goes
@@ -46,9 +50,15 @@ func env(_ key: String, default fallback: String) -> String {
 // `ManifestApi.ordered` derives apply order from kind and `dependsOn`, so this comes out
 // resource, permission, role, group.
 let documentsTenant = Manifest {
+    // The same role on two folders, and nothing else of the tree: were this group also
+    // assigned `editor` tenant-wide on the server, `apply` would remove that assignment.
     Declare.group(
         "editors", name: "editors", description: "People who may edit documents",
-        dependsOn: "editor")
+        dependsOn: "editor",
+        roles: [
+            RoleBindingSpec(role: "editor", resource: "drafts"),
+            RoleBindingSpec(role: "editor", resource: "published"),
+        ])
 
     Declare.role(
         "editor", name: "editor", description: "Read and write documents",
@@ -105,6 +115,9 @@ do {
           + "\(plan.pending.count) would change):")
     for change in plan.changes {
         print("  \(change.describe)")
+    }
+    for binding in plan.bindingChanges {
+        print("  \(binding.describe)")
     }
 
     if plan.isConverged {
