@@ -11,7 +11,8 @@ final class PagingCapTests: XCTestCase {
         func execute(_ spec: HTTPRequestSpec, timeout: TimeInterval) async throws -> HTTPResponseData {
             if spec.url.path.hasSuffix("/auth/login") {
                 return HTTPResponseData(
-                    status: 200, headers: [], body: TestResponse.jsonBody(TestKit.loginSuccessBody()))
+                    status: 200, headers: [TestKit.sessionCookie],
+                    body: TestResponse.jsonBody(TestKit.loginSuccessBody()))
             }
             let query = URLComponents(url: spec.url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
@@ -41,7 +42,8 @@ final class PagingCapTests: XCTestCase {
         func execute(_ spec: HTTPRequestSpec, timeout: TimeInterval) async throws -> HTTPResponseData {
             if spec.url.path.hasSuffix("/auth/login") {
                 return HTTPResponseData(
-                    status: 200, headers: [], body: TestResponse.jsonBody(TestKit.loginSuccessBody()))
+                    status: 200, headers: [TestKit.sessionCookie],
+                    body: TestResponse.jsonBody(TestKit.loginSuccessBody()))
             }
             let count = lock.locked { () -> Int in served += 1; return served }
             let row = #"{"id":"org-1","name":"acme","slug":"acme","metadata":{},"#

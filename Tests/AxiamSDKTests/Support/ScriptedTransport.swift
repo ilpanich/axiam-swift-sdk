@@ -50,6 +50,7 @@ final class ScriptedTransport: HTTPTransport, @unchecked Sendable {
 
         var headers: [(String, String)] = [("Content-Type", "application/json")]
         if let hint { headers.append(("Retry-After", hint)) }
+        if status == 200, spec.url.path.hasSuffix("/auth/login") { headers.append(TestKit.sessionCookie) }
         let data = (try? JSONSerialization.data(withJSONObject: currentBody)) ?? Data()
         return HTTPResponseData(status: status, headers: headers, body: data)
     }

@@ -44,13 +44,13 @@ final class SessionResetOnCompletionTests: XCTestCase {
     func testWebauthnAuthenticateFinishResetsTheActingTenantGate() async throws {
         try await withClient(router: { request, _ in
             if request.uri.hasSuffix("/auth/login") {
-                return .json(200, Self.restrictedLoginBody())
+                return .json(200, Self.restrictedLoginBody(), headers: [TestKit.sessionCookie])
             }
             if request.uri.hasSuffix("/webauthn/authenticate/finish") {
                 return .json(200, [
                     "access_token": "tok", "refresh_token": "rtok",
                     "session_id": "sess-1", "expires_in": 900,
-                ])
+                ], headers: [TestKit.sessionCookie])
             }
             return .json(404, [:])
         }) { client, _ in
@@ -77,7 +77,7 @@ final class SessionResetOnCompletionTests: XCTestCase {
     func testARefusedWebauthnAuthenticateFinishLeavesTheGateAsItWas() async throws {
         try await withClient(router: { request, _ in
             if request.uri.hasSuffix("/auth/login") {
-                return .json(200, Self.restrictedLoginBody())
+                return .json(200, Self.restrictedLoginBody(), headers: [TestKit.sessionCookie])
             }
             if request.uri.hasSuffix("/webauthn/authenticate/finish") {
                 return .json(400, ["error": "validation_error", "message": "bad assertion"])
@@ -110,7 +110,7 @@ final class SessionResetOnCompletionTests: XCTestCase {
     func testSsoCompleteOauth2ResetsTheActingTenantGate() async throws {
         try await withClient(router: { request, _ in
             if request.uri.hasSuffix("/auth/login") {
-                return .json(200, Self.restrictedLoginBody())
+                return .json(200, Self.restrictedLoginBody(), headers: [TestKit.sessionCookie])
             }
             if request.uri.hasSuffix("/auth/federation/oauth2/callback") {
                 return .json(200, Self.ssoCompleteBody(), headers: [
@@ -131,7 +131,7 @@ final class SessionResetOnCompletionTests: XCTestCase {
     func testARefusedSsoCompleteOauth2LeavesTheGateAsItWas() async throws {
         try await withClient(router: { request, _ in
             if request.uri.hasSuffix("/auth/login") {
-                return .json(200, Self.restrictedLoginBody())
+                return .json(200, Self.restrictedLoginBody(), headers: [TestKit.sessionCookie])
             }
             if request.uri.hasSuffix("/auth/federation/oauth2/callback") {
                 return .json(401, ["error": "authentication_failed", "message": "bad code"])
@@ -155,7 +155,7 @@ final class SessionResetOnCompletionTests: XCTestCase {
     func testSsoCompleteHandoffResetsTheActingTenantGate() async throws {
         try await withClient(router: { request, _ in
             if request.uri.hasSuffix("/auth/login") {
-                return .json(200, Self.restrictedLoginBody())
+                return .json(200, Self.restrictedLoginBody(), headers: [TestKit.sessionCookie])
             }
             if request.uri.hasSuffix("/auth/federation/handoff") {
                 return .json(200, Self.ssoCompleteBody(), headers: [
@@ -182,7 +182,7 @@ final class SessionResetOnCompletionTests: XCTestCase {
     func testSsoCompleteOidcCallbackAdoptsTheCookieAndResetsTheGate() async throws {
         try await withClient(router: { request, _ in
             if request.uri.hasSuffix("/auth/login") {
-                return .json(200, Self.restrictedLoginBody())
+                return .json(200, Self.restrictedLoginBody(), headers: [TestKit.sessionCookie])
             }
             if request.uri.hasSuffix("/auth/federation/oidc/callback") {
                 return .json(200, Self.ssoCompleteBody(), headers: [
@@ -194,12 +194,10 @@ final class SessionResetOnCompletionTests: XCTestCase {
             guard case .authenticated = try await client.login(email: "a@b.test", password: "pw") else {
                 return XCTFail("expected authenticated")
             }
-            let before = await client._cookieCount()
-
             _ = try await client.ssoComplete(code: "c1", state: "s1")
 
-            let after = await client._cookieCount()
-            XCTAssertGreaterThan(after, before, "the completion's Set-Cookie must land in the jar")
+            let access = await client._cookieValue("axiam_access")
+            XCTAssertEqual(access, "oidc-tok", "the completion's Set-Cookie must land in the jar")
             try await client.actingTenant(UUID(uuidString: Self.otherTenant)!)
         }
     }

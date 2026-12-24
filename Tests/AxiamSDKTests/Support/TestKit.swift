@@ -38,6 +38,9 @@ enum TestKit {
         )
     }
 
+    /// The access cookie every AXIAM sign-in answer sets; without one the SDK refuses it.
+    static let sessionCookie = ("Set-Cookie", "axiam_access=test-access; Path=/; HttpOnly")
+
     static func loginSuccessBody() -> [String: Any] {
         [
             "session_id": "sess-123",

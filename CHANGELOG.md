@@ -118,6 +118,9 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
 
 ### Fixed
 
+- A sign-in answered `200` without a live `axiam_access` cookie fails with `AuthError` and leaves
+  the previous session as it was. Upgrade: a proxy in front of the server must pass `Set-Cookie`,
+  and over plain `http` a `Secure` cookie cannot be used.
 - `oidcExchange` refuses an answer without an `id_token` (`AuthError`, `oauthError`
   `id_token_missing`) and returns none of its other tokens. Upgrade: request the `openid` scope,
   which `oidcBegin` always adds.

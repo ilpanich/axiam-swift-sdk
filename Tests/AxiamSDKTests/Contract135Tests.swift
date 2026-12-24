@@ -100,7 +100,9 @@ final class Contract135Tests: XCTestCase {
                 var body = Data(#"{"session_id":"sess-1","expires_in":900,"user":"#.utf8)
                 body.append(user)
                 body.append(Data("}".utf8))
-                return json(200, body)
+                let answer = json(200, body)
+                return HTTPResponseData(
+                    status: 200, headers: answer.headers + [TestKit.sessionCookie], body: answer.body)
             }
 
             return json(404, Data(#"{"message":"not found"}"#.utf8))

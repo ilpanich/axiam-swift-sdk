@@ -42,7 +42,9 @@ final class ActingTenantTests: XCTestCase {
                     body.append(userJSON)
                     body.append(Data("}".utf8))
                     return HTTPResponseData(
-                        status: 200, headers: [("Content-Type", "application/json")], body: body)
+                        status: 200,
+                        headers: [("Content-Type", "application/json"), TestKit.sessionCookie],
+                        body: body)
                 }
                 if path.hasSuffix("/auth/refresh") || path.hasSuffix("/auth/logout") {
                     return HTTPResponseData(status: 200, headers: [], body: Data("{}".utf8))

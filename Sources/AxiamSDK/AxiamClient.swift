@@ -817,7 +817,6 @@ public actor AxiamClient {
         accessToken: String? = nil
     ) throws {
         try ensureSignInCurrent(answer.ticket)
-        adoptedSignIn = answer.ticket.number
         var next = SessionState()
         // Nothing of the previous session survives; other cookies (a load balancer's) do.
         next.cookies = session.cookies
@@ -833,6 +832,14 @@ public actor AxiamClient {
                 .compactMap { CookieJar.parse(setCookie: $0, requestURL: answer.url) }
                 .first { $0.name == "axiam_access" }?.value
         }
+        // Rule l: a sign-in that brought no credential this client can use fails here, before
+        // anything of the previous session is touched.
+        if deviceToken == nil,
+           next.cookies.liveValue("axiam_access", for: answer.url)?.isEmpty != false {
+            throw AxiamError.auth(AuthError(
+                "The sign-in was answered without a session cookie; nothing was changed."))
+        }
+        adoptedSignIn = answer.ticket.number
         token = token ?? accessToken
         let claims = token.map(SessionState.claims) ?? [:]
         next.user = user
@@ -1714,6 +1721,12 @@ extension AxiamClient {
 extension AxiamClient {
     func _setRefreshStartHook(_ hook: (@Sendable () async -> Void)?) { _refreshStartHook = hook }
     func _cookieCount() -> Int { session.cookies.count }
+    /// As time passing would: the access cookie is no longer live.
+    func _expireAccessCookie() {
+        session.cookies.store(
+            setCookieLines: ["axiam_access=; Path=/; Max-Age=0"],
+            requestURL: config.baseURL.appendingPathComponent("api/v1/auth/login"))
+    }
     func _setActingTenant(_ tenantID: UUID) { actingTenant = tenantID.uuidString }
     func _cookieValue(_ name: String) -> String? { session.cookies.value(named: name) }
     func _csrfToken() -> String? { session.csrfToken }

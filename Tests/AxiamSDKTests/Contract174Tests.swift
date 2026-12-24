@@ -25,7 +25,7 @@ final class Contract174Tests: XCTestCase {
         hook: TelemetryHook? = nil
     ) async throws -> (AxiamClient, RoutedTransport) {
         let transport = RoutedTransport()
-        transport.route("POST", "/auth/login", [.json(200, object: TestKit.loginSuccessBody())])
+        transport.route("POST", "/auth/login", [.json(200, object: TestKit.loginSuccessBody(), headers: [TestKit.sessionCookie])])
         let config = try AxiamConfig(
             baseURL: Self.baseURL,
             tenantID: ManagementFixture.tenantID,

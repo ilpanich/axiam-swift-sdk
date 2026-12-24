@@ -361,7 +361,9 @@ final class AccountLifecycleTests: XCTestCase {
         ])
 
         try await withClient(router: { _, _ in
-            TestResponse(status: 200, headers: [("Content-Type", "application/json")], body: body)
+            TestResponse(
+                status: 200, headers: [("Content-Type", "application/json"), TestKit.sessionCookie],
+                body: body)
         }) { client, _ in
             guard case let .authenticated(principal) = try await client.login(
                 email: "root@example.com", password: "pw") else {
@@ -375,7 +377,7 @@ final class AccountLifecycleTests: XCTestCase {
     /// direction: the application then offers no cross-tenant action.
     func testAnAbsentOrganizationLevelFlagIsFalse() async throws {
         try await withClient(router: { _, _ in
-            .json(200, TestKit.loginSuccessBody())
+            .json(200, TestKit.loginSuccessBody(), headers: [TestKit.sessionCookie])
         }) { client, _ in
             guard case let .authenticated(principal) = try await client.login(
                 email: "alice@example.com", password: "pw") else {
@@ -392,7 +394,7 @@ final class AccountLifecycleTests: XCTestCase {
     /// than a convention.
     func testOrganizationLevelIsNeverSentOnTheLoginRequest() async throws {
         try await withClient(router: { _, _ in
-            .json(200, TestKit.loginSuccessBody())
+            .json(200, TestKit.loginSuccessBody(), headers: [TestKit.sessionCookie])
         }) { client, server in
             _ = try await client.login(email: "alice@example.com", password: "pw")
 

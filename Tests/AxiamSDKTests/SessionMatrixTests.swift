@@ -221,9 +221,10 @@ final class SessionMatrixTests: XCTestCase {
         for (label, answer) in [
             ("204", GateTransport.Answer.reply(204, [])), ("500", .reply(500, [])), ("timeout", .dropped),
         ] {
-            let transport = GateTransport(accessMaxAge: 0)
+            let transport = GateTransport()
             let client = try makeClient(transport)
             try await login(client)
+            await client._expireAccessCookie()
             transport.answer("/auth/logout", answer)
             _ = try? await client.logout()
             await assertSignedOut(client, transport, label)
@@ -458,10 +459,11 @@ final class SessionMatrixTests: XCTestCase {
             }),
         ]
         for (label, path, body, signIn) in signIns {
-            let transport = GateTransport(accessMaxAge: 0)
+            let transport = GateTransport()
             let client = try makeClient(transport)  // slug only
             transport.answer(path, .signIn(body))
             try await signIn(client)
+            await client._expireAccessCookie()
             try await client.refresh()
             let sent = transport.body(last: "/auth/refresh")
             // The login result's tenant where it names one, the access token's claim otherwise.
@@ -617,9 +619,10 @@ final class SessionMatrixTests: XCTestCase {
     }
 
     func testRow17ALogoutWithAnExpiredAccessCookieEndsTheSessionAtTheServer() async throws {
-        let transport = GateTransport(accessMaxAge: 0)
+        let transport = GateTransport()
         let client = try makeClient(transport)
         try await login(client)
+        await client._expireAccessCookie()
         try await client.logout()
         XCTAssertEqual(transport.authPaths, ["login", "refresh", "logout"])
         XCTAssertEqual(transport.header("Cookie", last: "/auth/refresh"), "axiam_refresh=r-1")
@@ -650,9 +653,10 @@ final class SessionMatrixTests: XCTestCase {
     }
 
     func testRow17ARefusedRefreshMeansTheSessionIsAlreadyOver() async throws {
-        let transport = GateTransport(accessMaxAge: 0)
+        let transport = GateTransport()
         let client = try makeClient(transport)
         try await login(client)
+        await client._expireAccessCookie()
         transport.answer("/auth/refresh", .status(401))
         try await client.logout()
         XCTAssertEqual(transport.authPaths, ["login", "refresh"])
@@ -661,9 +665,10 @@ final class SessionMatrixTests: XCTestCase {
 
     func testRow17AFailedRefreshIsReportedAndStillClears() async throws {
         for (label, answer) in [("500", GateTransport.Answer.status(500)), ("network", .dropped)] {
-            let transport = GateTransport(accessMaxAge: 0)
+            let transport = GateTransport()
             let client = try makeClient(transport)
             try await login(client)
+            await client._expireAccessCookie()
             transport.answer("/auth/refresh", answer)
             do {
                 try await client.logout()
@@ -675,9 +680,10 @@ final class SessionMatrixTests: XCTestCase {
     }
 
     func testRow17ALogoutDuringARefreshUsesItsResult() async throws {
-        let transport = GateTransport(accessMaxAge: 0)
+        let transport = GateTransport()
         let client = try makeClient(transport)
         try await login(client)
+        await client._expireAccessCookie()
         let gate = transport.hold("/auth/refresh")
         let refresh = Task { try await client.refresh() }
         await gate.arrived.wait()
@@ -860,11 +866,6 @@ final class GateTransport: HTTPTransport, @unchecked Sendable {
     private var answers: [String: Answer] = [:]
     private var onceAnswers: [String: [Answer]] = [:]
     private var sessions = 0
-    private let accessMaxAge: Int?
-
-    init(accessMaxAge: Int? = nil) {
-        self.accessMaxAge = accessMaxAge
-    }
 
     /// `a-2` from an access cookie value.
     static func number(_ cookie: String) -> String {
@@ -923,11 +924,9 @@ final class GateTransport: HTTPTransport, @unchecked Sendable {
         return (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
     }
 
-    /// `accessMaxAge` ages the sign-in's access cookie only: a refreshed one is live.
-    private func sessionHeaders(_ n: String, expiring: Bool = true) -> [(String, String)] {
-        let age = expiring ? accessMaxAge.map { "; Max-Age=\($0)" } ?? "" : ""
+    private func sessionHeaders(_ n: String) -> [(String, String)] {
         return [
-            ("Set-Cookie", "axiam_access=\(Self.access("a-\(n)")); Path=/\(age)"),
+            ("Set-Cookie", "axiam_access=\(Self.access("a-\(n)")); Path=/"),
             ("Set-Cookie", "axiam_refresh=r-\(n); Path=/api/v1/auth/refresh"),
             ("X-CSRF-Token", "csrf-\(n)"),
         ]
@@ -963,7 +962,7 @@ final class GateTransport: HTTPTransport, @unchecked Sendable {
             let spent = cookie.components(separatedBy: "; ")
                 .first { $0.hasPrefix("axiam_refresh=r-") }
                 .map { String($0.dropFirst("axiam_refresh=r-".count)) } ?? "?"
-            var headers = sessionHeaders(spent, expiring: false)
+            var headers = sessionHeaders(spent)
             headers[2] = ("X-CSRF-Token", "csrf-\(spent)r")
             fallback = (200, headers, #"{"expires_in":900}"#)
         } else if path.hasSuffix("/auth/logout") {

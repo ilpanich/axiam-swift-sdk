@@ -305,7 +305,9 @@ private final class CancellingRebindTransport: HTTPTransport, @unchecked Sendabl
             HTTPResponseData(status: status, headers: [], body: Data(text.utf8))
         }
         if path.hasSuffix("/auth/login") {
-            return ok(String(data: TestResponse.jsonBody(TestKit.loginSuccessBody()), encoding: .utf8)!)
+            return HTTPResponseData(
+                status: 200, headers: [TestKit.sessionCookie],
+                body: TestResponse.jsonBody(TestKit.loginSuccessBody()))
         }
         if spec.method == .get {
             let offset = URLComponents(url: spec.url, resolvingAgainstBaseURL: false)?

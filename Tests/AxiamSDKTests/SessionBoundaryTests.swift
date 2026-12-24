@@ -104,9 +104,10 @@ final class SessionBoundaryTests: XCTestCase {
     /// The access cookie lives only as long as the token: once it is gone from the jar the
     /// refresh cookie still renews the session.
     func testAnExpiredAccessCookieIsStillRefreshed() async throws {
-        let transport = SessionTransport(accessMaxAge: 0, rejectFirst: true)
+        let transport = SessionTransport(rejectFirst: true)
         let client = try makeClient(transport)
         _ = try await client.login(email: "a@b.c", password: "pw")
+        await client._expireAccessCookie()
         _ = try await client.checkAccess("read", resource: "r")
         XCTAssertEqual(transport.refreshes, 1)
         XCTAssertEqual(transport.others, 2)
@@ -125,17 +126,15 @@ private final class SessionTransport: HTTPTransport, @unchecked Sendable {
     private let holdFirst: Bool
     private let heldStatus: Int
     private let logout: Logout
-    private let accessMaxAge: Int?
     private let rejectFirst: Bool
 
     init(
         holdFirst: Bool = false, heldStatus: Int = 401, logout: Logout = .noContent,
-        accessMaxAge: Int? = nil, rejectFirst: Bool = false
+        rejectFirst: Bool = false
     ) {
         self.holdFirst = holdFirst
         self.heldStatus = heldStatus
         self.logout = logout
-        self.accessMaxAge = accessMaxAge
         self.rejectFirst = rejectFirst
     }
 
@@ -148,12 +147,11 @@ private final class SessionTransport: HTTPTransport, @unchecked Sendable {
         let path = spec.url.path
         if path.hasSuffix("/auth/login") {
             let n = lock.locked { () -> Int in logins += 1; return logins }
-            let age = accessMaxAge.map { "; Max-Age=\($0)" } ?? ""
             let body = (try? JSONSerialization.data(withJSONObject: TestKit.loginSuccessBody())) ?? Data()
             return HTTPResponseData(
                 status: 200,
                 headers: [
-                    ("Set-Cookie", "axiam_access=login-\(n); Path=/\(age)"),
+                    ("Set-Cookie", "axiam_access=login-\(n); Path=/"),
                     ("Set-Cookie", "axiam_refresh=r-\(n); Path=/api/v1/auth/refresh"),
                     ("X-CSRF-Token", "csrf-login-\(n)"),
                 ],
