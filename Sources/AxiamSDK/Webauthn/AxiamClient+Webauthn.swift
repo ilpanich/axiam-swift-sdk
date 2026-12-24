@@ -30,6 +30,7 @@ extension AxiamClient {
     /// retry it.
     public func webauthnRegisterStart() async throws -> WebauthnChallenge {
         try ensureOpen()
+        try ensureSignedIn()
         try requireWebauthnSession("webauthnRegisterStart")
         return try await webauthnStart(path: WebauthnPath.registerStart, body: Data("{}".utf8))
     }
@@ -58,6 +59,7 @@ extension AxiamClient {
         currentPassword: Sensitive<String>? = nil
     ) async throws -> WebauthnCredential {
         try ensureOpen()
+        try ensureSignedIn()
         try requireWebauthnSession("webauthnRegisterFinish")
 
         var extraFields = ["credential_name": credentialName]

@@ -333,10 +333,17 @@ final class D5ConformanceTests: XCTestCase {
         XCTAssertEqual(transport.requestCount, 1, "the second check came from the memo")
 
         try await client.logout()
+        // Signed out (§9 rule 9): neither the memo nor the server answers.
         let afterLogout = transport.requestCount
+        await XCTAssertThrowsErrorAsync(try await client.checkAccess("read", resource: "r-1"))
+        XCTAssertEqual(transport.requestCount, afterLogout)
 
+        transport.setBody(TestKit.loginSuccessBody())
+        _ = try await client.login(email: "u", password: "p")
+        transport.setBody(["allowed": true, "reason_code": "allowed"])
+        let afterLogin = transport.requestCount
         _ = try await client.checkAccess("read", resource: "r-1")
-        XCTAssertEqual(transport.requestCount, afterLogout + 1,
+        XCTAssertEqual(transport.requestCount, afterLogin + 1,
                        "the memo did not survive the credential change")
     }
 

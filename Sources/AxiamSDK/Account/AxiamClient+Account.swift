@@ -31,6 +31,7 @@ extension AxiamClient {
     /// scanning the URI, reading a code — is not something a helper can wait for.
     public func mfaEnroll() async throws -> MfaEnrollment {
         try ensureOpen()
+        try ensureSignedIn()
         let http = try await webauthnRawSend(path: AccountPath.mfaEnroll, body: Data("{}".utf8))
         return try readMfaEnrollment(http, "mfaEnroll")
     }
@@ -56,6 +57,7 @@ extension AxiamClient {
         currentPassword: Sensitive<String>? = nil
     ) async throws -> Bool {
         try ensureOpen()
+        try ensureSignedIn()
         let body = try accountEncode(MfaConfirmRequestBody(
             totp_code: totpCode,
             current_password: currentPassword?.wrapped
@@ -166,6 +168,7 @@ extension AxiamClient {
     /// Refused client-side with **no wire call** when there is no session.
     public func resendOwnVerification() async throws {
         try ensureOpen()
+        try ensureSignedIn()
         guard hasActiveSession else {
             throw AxiamError.auth(AuthError(
                 "resendOwnVerification requires an authenticated session: it resends the "

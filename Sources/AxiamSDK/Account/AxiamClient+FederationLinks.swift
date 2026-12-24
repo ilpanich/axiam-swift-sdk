@@ -203,7 +203,8 @@ extension AxiamClient {
         _ path: String,
         body: Data?
     ) async throws -> HTTPResponseData {
-        try await executeRequest(
+        try ensureSignedIn()
+        return try await executeRequest(
             method: method, url: config.baseURL.appendingPathComponent(path), body: body)
     }
 
