@@ -475,7 +475,9 @@ public struct AxiamConfig: Sendable {
     /// listeners do — negotiates it; X25519 next, as the classical fallback; then P-256 (for
     /// FIPS-mode and hardware peers) and P-384. BoringSSL sends key shares for the first group
     /// and for the first classical one, so a classical-only server answers without a
-    /// `HelloRetryRequest`. Nothing here *requires* the hybrid group (rule 2).
+    /// `HelloRetryRequest`. Nothing here *requires* the hybrid group (rule 2). These are also
+    /// swift-nio-ssl's own default groups, so replacing its list drops none (rule 7).
+    /// `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` are absent: its BoringSSL has neither.
     static let keyExchangeGroups: [NIOTLSCurve] = [
         .x25519_MLKEM768,
         .x25519,

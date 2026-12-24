@@ -106,6 +106,11 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > connection's TLS handle, so the SDK cannot read which group a connection negotiated. Against
 > AXIAM 1.5.0 or later, whose listeners take the client's first supported group, it is
 > `X25519MLKEM768` whenever `rest` reads `true`.
+> **The two further hybrid groups (draft rules 7 and 8) are declined:** `SecP256r1MLKEM768` and
+> `SecP384r1MLKEM1024` are not offered, and there is no `preferStrongestKex` setting, because the
+> BoringSSL bundled with swift-nio-ssl (2.39.1, the latest release) implements neither group —
+> naming either code point fails to build an `NIOSSLContext`, which the test suite asserts. The
+> offered classical groups are swift-nio-ssl's own defaults, so none is lost.
 >
 > **Contract 1.74 (§34.18, security audit 2026-12-16 remediation): implemented.** (a) own-account
 > step-up: `UpdateUserRequest.currentPassword` (`Sensitive`), an optional `currentPassword:` on
