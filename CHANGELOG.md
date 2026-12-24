@@ -39,6 +39,26 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
   `logout()` twice, now sees that error.
 - A request in flight while another login, logout or `actingTenant(_:)` happens is not refreshed
   or sent again; it throws `AuthError`.
+- **A sign-in that is overtaken throws.** When a logout, a close or another sign-in completes
+  while a sign-in is on the wire, the late one keeps nothing and throws `AuthError`. Of two
+  concurrent logins the first to complete wins.
+- **The acting tenant ends with its session.** A logout, or a sign-in replacing a session, sets it
+  back to `AxiamConfig.actingTenant`. Call `actingTenant(_:)` again after it.
+- **`logout()` may send a refresh first** (access token expired, or logout answered `401`), and
+  throws if that refresh fails other than with `401`. The client is signed out either way.
+- **`refresh()` on a device-certificate session throws `AuthError` without a request**; call
+  `authenticateDevice()` again.
+- **`requireAccess` answers `NetworkError` (503), not `AuthError` (401),** when the application's
+  own session has failed.
+- **`listAll()`, `manifest.plan` and `manifest.apply` stop with `AuthError`** when the session or
+  acting tenant changes between two of their requests.
+- **`requestTimeout` now covers the response body.** A large or slow response that used to finish
+  after the timeout now fails with `NetworkError`.
+- **`verifyLogoutToken` refuses an `iat` older than 300 s** (plus `oidcClockSkew`).
+- **`manifest` also refuses two permissions with one action, and two resources with one name under
+  one parent.**
+- `oidcBegin` adds `openid` to a scope that lacks it, so an ID token now comes back where none did.
+- An empty SSF key set is a failed fetch (`NetworkError`, no verdict), not a refused SET.
 
 ### Added
 
@@ -70,6 +90,25 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
   (CONTRACT.md §10.1 rule 4). **Upgrade note:** a slug-only guard rejects every token.
 - `verifyLogoutToken` refuses a logout token without `exp`, and a NaN `oidcClockSkew` is read as the default
   instead of disabling the time checks.
+- Session credentials are committed in one place. A late answer of an earlier session (refresh,
+  logout, sign-in, or any other call) can no longer change a newer one, and a refresh cannot send
+  the new session's single-use refresh cookie.
+- `logout()` also ends the session at the server when the access token has expired.
+- A successful refresh clears the decision memo, as does the moment a new session is adopted.
+- A logout token carrying `"nonce": null` is refused.
+- The revocation feed makes one fetch for concurrent callers; a clock stepped back no longer stops
+  it, the SSF key cache or the decision memo from expiring.
+- An SSF receiver picks the EdDSA key when another key shares its `kid`.
+- Very large or small timeouts and server polling intervals no longer crash or busy-loop.
+- `AmqpsEndpoint`, its URL error, `AxiamRequestContext` and `DpopVerifier.Request` no longer print
+  keys, passwords or tokens.
+
+### Fixed
+
+- Cookies honour `Max-Age` and `Expires`.
+- After an SSO or WebAuthn sign-in, a client configured with slugs can refresh.
+- `manifest.plan` reads every page, not only the first 200 entries.
+- A manifest rebind cancelled between its two calls still restores the previous assignment.
 
 ## [1.7.1] - 2026-12-22
 

@@ -386,8 +386,21 @@ in-memory cookie jar (§4); your code never handles raw token strings.
 A refresh still in flight when you log in, log out or close is discarded: it restores nothing,
 and the calls waiting on it fail with `AuthError` rather than run under the new session. The
 same holds for any request still in flight across a login, logout or tenant switch: it is not
-sent again. `logout()` clears the cookies and CSRF token whatever the server answers, and an
+sent again. `logout()` clears the cookies and CSRF token **before** it sends, so the client is
+signed out whatever the server answers, a login made meanwhile is not touched, and an
 authenticated call after it throws without making a request.
+
+The server ends a session only for a valid access token. If the access token has expired (or the
+logout is answered `401`) and a refresh cookie is held, `logout()` refreshes once with the
+detached credentials and then logs out once. A refresh refused with `401` means the session is
+already over. Any other failure is thrown: the server session may still be alive.
+
+A sign-in that another sign-in, a logout or a close overtakes keeps nothing and throws
+`AuthError` (the first one to complete wins). A new sign-in or a logout also resets the acting
+tenant to the configured one. `listAll()`, `manifest.plan` and `manifest.apply` stop with
+`AuthError` when the session or acting tenant changes between two of their requests.
+
+`requestTimeout` is a deadline for the whole exchange, response body included.
 
 ### Organization-level principals (§5.2)
 
@@ -740,7 +753,8 @@ treated as state-changing (fail closed), so a cookie-only request then needs the
 - `requireAccess(action, resource:)` — the **authenticated caller** (`subject_id`) must pass
   an AXIAM authorization check; 403 on deny. Argument order is `(action, resource)` (§1/§11).
   The check is asked about the caller, but sent with this client's own session, so the client
-  must be signed in (as a service account allowed to check for others).
+  must be signed in (as a service account allowed to check for others). A failure of that own
+  session is a `NetworkError` (503), never an `AuthError`: the caller's token was accepted.
 - `requireRole(_:)` — local check against the verified token's `roles` claim (no server round-trip);
   documented as coarser than, and not a substitute for, `requireAccess`. It reads `roles` and
   nothing else, never `scope` (§11.2 rule 11(a)). A token with no `roles` claim, or one that is
@@ -992,7 +1006,7 @@ struct AxiamMiddleware: AsyncMiddleware {
 }
 
 // Registered on the bare app, never behind AxiamMiddleware — it serves itself unauthenticated.
-app.get("well-known", "oauth-protected-resource", "mcp") { _ -> Response in
+app.get(".well-known", "oauth-protected-resource", "mcp") { _ -> Response in
     var headers = HTTPHeaders()
     headers.add(name: .contentType, value: "application/json")
     headers.add(name: .cacheControl, value: "public, max-age=3600")
@@ -1282,7 +1296,8 @@ let verified = try await client.verifyLogoutToken(postedToken)
 // because a library with no durable store would drop a real second logout after a restart.
 ```
 
-`verifyLogoutToken` rejects a replayed ID token twice over: it requires the back-channel logout
+`verifyLogoutToken` refuses a token whose `iat` is more than five minutes (plus the clock skew)
+old. It rejects a replayed ID token twice over: it requires the back-channel logout
 `events` key, and it rejects any token carrying a `nonce` (Back-Channel Logout 1.0 §2.4 forbids
 one, and its presence is the documented signature of exactly that replay).
 
