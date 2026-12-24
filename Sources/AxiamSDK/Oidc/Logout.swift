@@ -71,6 +71,9 @@ extension AxiamClient {
             configuration: try await oidcDiscover())
     }
 
+    /// How old a logout token's `iat` may be, the bound the other AXIAM SDKs apply.
+    static let maxLogoutTokenAge: TimeInterval = 300
+
     /// Verify a back-channel logout token the OP POSTed to this relying party's own endpoint
     /// (§12.7.3).
     ///
@@ -88,7 +91,7 @@ extension AxiamClient {
     /// 4. `nonce` is **absent**. Back-Channel Logout 1.0 §2.4 forbids it, and its presence is
     ///    the documented signature of an ID token being replayed — rejected, not ignored.
     /// 5. At least one of `sid` and `sub` is present. A token naming neither identifies nothing.
-    /// 6. `exp` is present and in the future, and `iat` recent.
+    /// 6. `exp` is present and in the future, and `iat` at most five minutes old.
     ///
     /// **When ``VerifiedLogoutToken/sid`` is present, end that session only.** Falling back to
     /// "every session for `sub`" when a `sid` was supplied is the same over-reach the server
@@ -154,7 +157,8 @@ extension AxiamClient {
         }
 
         // Rule 4 — reject, do not ignore.
-        guard wire.nonce == nil else {
+        // The member's presence, so that `"nonce": null` is refused too.
+        guard claims["nonce"] == nil else {
             throw AxiamError.auth(AuthError(
                 "logout token carries a `nonce`, which Back-Channel Logout 1.0 §2.4 forbids: "
                 + "this is the documented signature of an ID token being replayed"))
@@ -189,6 +193,10 @@ extension AxiamClient {
         let issuedAt = Date(timeIntervalSince1970: iat)
         guard issuedAt <= now.addingTimeInterval(skew) else {
             throw AxiamError.auth(AuthError("logout token `iat` is in the future", oauthError: "token_expired"))
+        }
+
+        guard now.timeIntervalSince(issuedAt) <= Self.maxLogoutTokenAge + skew else {
+            throw AxiamError.auth(AuthError("logout token `iat` is too old", oauthError: "token_expired"))
         }
 
         return VerifiedLogoutToken(
