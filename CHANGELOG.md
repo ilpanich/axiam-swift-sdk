@@ -112,6 +112,8 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
 
 ### Fixed
 
+- `logout` waits for a running refresh also when the access token is still valid, and ends the
+  session with what the refresh returned. If that refresh fails, the logout is still sent once.
 - **A walk with a limit above 200 no longer skips rows.** The server returns at most 200 rows
   a page; `…All(page:)` and `Page.nextRequest` now continue at the offset plus the rows received.
   `PageRequest.next()` sees no page and still advances by `limit`: use it only up to 200.
