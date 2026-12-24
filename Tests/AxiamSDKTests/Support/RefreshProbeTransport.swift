@@ -103,6 +103,10 @@ final class RefreshProbeTransport: HTTPTransport, @unchecked Sendable {
             return json(200, ["allowed": true])
         }
 
+        if path.hasSuffix("/auth/logout") {
+            return json(204, [:])
+        }
+
         return json(404, [:])
     }
 

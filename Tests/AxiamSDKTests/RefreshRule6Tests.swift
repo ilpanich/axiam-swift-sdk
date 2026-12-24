@@ -18,6 +18,63 @@ import Foundation
 /// **wire-call count**, not just the returned value.
 final class RefreshRule6Tests: XCTestCase {
 
+    // MARK: §9 rule 8 — a late refresh does not bring a session back (contract 1.75)
+
+    /// Starts a refresh, holds its response on the wire, runs `overtake`, then releases it.
+    /// Returns the client, the transport and whether the refresh's caller got an `AuthError`.
+    private func overtakenRefresh(
+        fail: Bool = false, _ overtake: (AxiamClient) async throws -> Void
+    ) async throws -> (AxiamClient, RefreshProbeTransport, Bool) {
+        let transport = RefreshProbeTransport(parkFirstRefresh: true, failRefresh: fail)
+        let client = AxiamClient(config: try TestKit.makeConfig(port: 0), transport: transport)
+        _ = try await client.login(email: "a@b.c", password: "pw")
+        let caller = Task { try await client.refresh() }
+        await transport.awaitRefreshStarted()
+        try await overtake(client)
+        transport.release()
+        do {
+            try await caller.value
+            return (client, transport, false)
+        } catch AxiamError.auth {
+            return (client, transport, true)
+        }
+    }
+
+    func testARefreshOvertakenByALoginIsDiscarded() async throws {
+        for fail in [false, true] {
+            let (client, transport, refused) = try await overtakenRefresh(fail: fail) {
+                _ = try await $0.login(email: "other@b.c", password: "pw")
+            }
+            XCTAssertTrue(refused)
+            let cookie = await client._cookieValue("axiam_access")
+            XCTAssertEqual(cookie, "login")
+            let signedIn = await client._hasSession()
+            XCTAssertTrue(signedIn, "a stale 401 must not end the new session")
+            if !fail {
+                try await client.refresh()
+                XCTAssertEqual(transport.count("refresh"), 2, "the new session refreshes on its own")
+            }
+            try await client.close()
+        }
+    }
+
+    func testARefreshOvertakenByALogoutIsDiscarded() async throws {
+        let (client, _, refused) = try await overtakenRefresh { try await $0.logout() }
+        XCTAssertTrue(refused)
+        let cookies = await client._cookieCount()
+        XCTAssertEqual(cookies, 0)
+        let signedIn = await client._hasSession()
+        XCTAssertFalse(signedIn)
+        try await client.close()
+    }
+
+    func testARefreshOvertakenByCloseIsDiscarded() async throws {
+        let (client, _, refused) = try await overtakenRefresh { try await $0.close() }
+        XCTAssertTrue(refused)
+        let cookies = await client._cookieCount()
+        XCTAssertEqual(cookies, 0)
+    }
+
     // MARK: 6a / 6b — the bookkeeping window
 
     /// The slot legitimately holds an already-settled `Task` between that task settling and the
