@@ -24,6 +24,13 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
   and a stale delivery is now reported as stale before its signature is checked.
 - Upgrade order: the server, then the SDK, then switch `requireV2` on.
 
+### Fixed: a manifest `apply` treats a `404` on an unassign as removed
+
+- A 1.75 server answers `404` when a role is unassigned on a scope the subject does not hold it on.
+  `manifest.apply` counts that as removed (for a `remove` and for the first half of a `rebind`,
+  which then restores nothing) and goes on; other errors are reported as before. A direct
+  `roles.unassignFrom*` call still fails with `ManagementFailure.notFound`.
+
 ### Breaking, and how to upgrade
 
 - **A §10 guard needs an audience.** `makeAuthenticator()` and `makeGuards()` now throw, and

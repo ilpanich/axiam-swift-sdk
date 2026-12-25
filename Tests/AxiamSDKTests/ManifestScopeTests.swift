@@ -202,4 +202,62 @@ final class ManifestScopeTests: XCTestCase {
         }
         XCTAssertEqual(transport.count, before)
     }
+
+    // MARK: - S2-R6: a 404 on an unassign
+
+    private static let gone: Reply = (404, #"{"error":"not_found","message":"Entity not found: role_assignment with id role-1"}"#)
+
+    func testA404OnARemoveCountsAsDoneAndTheRunGoesOn() async throws {
+        for kind in Self.kinds {
+            let held = [Held(resource: "res-a"), Held(), Held(resource: "res-b")]
+            let (report, writes) = try await apply(kind, [Self.at("b")], held: held, writes: [Self.gone, Self.gone])
+            XCTAssertTrue(report.isComplete, report.describe.joined(separator: "\n"))
+            XCTAssertEqual(writes.map(\.method), ["DELETE", "DELETE"])
+        }
+    }
+
+    func testA404OnAnUpdateGoesOnToTheAssign() async throws {
+        for kind in Self.kinds {
+            let held = [Held(resource: "res-a")]
+            let (report, writes) = try await apply(kind, [Self.at("a", inherit: false)], held: held, writes: [Self.gone, Self.ok])
+            XCTAssertTrue(report.isComplete, report.describe.joined(separator: "\n"))
+            XCTAssertEqual(writes.map(\.method), ["DELETE", "POST"])
+        }
+    }
+
+    func testAnUpdateWhoseAssignFailsAfterA404RestoresNothing() async throws {
+        for kind in Self.kinds {
+            let held = [Held(resource: "res-a")]
+            let (report, writes) = try await apply(
+                kind, [Self.at("a", inherit: false)], held: held,
+                writes: [Self.gone, (403, #"{"error":"forbidden"}"#), Self.ok])
+            XCTAssertEqual(writes.map(\.method), ["DELETE", "POST"])
+            XCTAssertEqual(report.failedBinding?.change.action, .rebind)
+            XCTAssertNil(report.failedBinding?.restored)
+        }
+    }
+
+    func testAnyOtherErrorOnAnUnassignIsStillReported() async throws {
+        for kind in Self.kinds {
+            let held = [Held(resource: "res-a"), Held()]
+            let (report, _) = try await apply(
+                kind, [Self.at("a")], held: held, writes: [(403, #"{"error":"forbidden"}"#)])
+            XCTAssertEqual(report.failedBinding?.change.action, .remove)
+        }
+    }
+
+    func testADirectUnassignStillReportsThe404() async throws {
+        let (client, _) = try await ManagementFixture.signedIn([Self.gone, Self.gone])
+        for call in [
+            { try await client.roles.unassignFromGroup(roleID: "role-1", groupID: "subject-1", resourceID: "res-a") },
+            { try await client.roles.unassignFromServiceAccount(roleID: "role-1", serviceAccountID: "subject-1", resourceID: "res-a") },
+        ] as [@Sendable () async throws -> Void] {
+            do {
+                try await call()
+                XCTFail("expected a 404")
+            } catch AxiamError.authz(let error) {
+                XCTAssertEqual(error.managementFailure, .notFound)
+            }
+        }
+    }
 }

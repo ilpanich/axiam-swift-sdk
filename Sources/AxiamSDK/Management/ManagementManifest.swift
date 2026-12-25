@@ -1349,7 +1349,7 @@ public struct ManifestApi: Sendable {
             return BindingOutcome(change: change)
 
         case .remove:
-            try await unassign(
+            try await unassignForPlan(
                 subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
                 resourceID: change.serverResourceID)
             return BindingOutcome(change: change)
@@ -1359,7 +1359,7 @@ public struct ManifestApi: Sendable {
             // unassign, then assign, and the subject holds no such role between the two
             // calls. If the assign fails, the SDK MUST attempt to assign the previous
             // binding again... and report both outcomes."
-            try await unassign(
+            let removed = try await unassignForPlan(
                 subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
                 resourceID: change.serverResourceID)
             do {
@@ -1374,6 +1374,8 @@ public struct ManifestApi: Sendable {
                     tenantScope: change.serverTenantScope)
                 return BindingOutcome(change: change)
             } catch {
+                // Nothing was removed by this run, so there is nothing to restore.
+                guard removed else { throw error }
                 // Restore the previous binding exactly as it was. A failure restoring
                 // it too is reported (`restored: false`) rather than thrown again: the
                 // ORIGINAL assign failure is the one the caller needs to see and fix.
@@ -1426,6 +1428,24 @@ public struct ManifestApi: Sendable {
                 tenantScope: tenantScope))
         default:
             throw ManifestError("performBinding: unsupported subject kind \(subjectKind)")
+        }
+    }
+
+    /// ``unassign(subjectKind:subjectID:roleID:resourceID:)`` for `apply` (contract 1.75,
+    /// S2-R6): a `404` says the assignment the plan wanted gone is not there, so the step is
+    /// done and this answers `false`. Every other error is thrown. The `404`'s error code is
+    /// `not_found` whatever is missing and its message is not for branching (§36.4), so an
+    /// unknown role or subject is not told apart; either way nothing is left to remove.
+    @discardableResult
+    private func unassignForPlan(
+        subjectKind: ManifestKind, subjectID: String, roleID: String, resourceID: String?
+    ) async throws -> Bool {
+        do {
+            try await unassign(
+                subjectKind: subjectKind, subjectID: subjectID, roleID: roleID, resourceID: resourceID)
+            return true
+        } catch AxiamError.authz(let error) where error.managementFailure == .notFound {
+            return false
         }
     }
 

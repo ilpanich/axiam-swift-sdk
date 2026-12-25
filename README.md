@@ -2578,7 +2578,9 @@ let report = try await client.manifest.apply(manifest)
 - **The listed scopes of a role are complete.** For a subject and a role the manifest names
   together, every other assignment of that role is removed (`BindingAction.remove`), assignments
   made by hand included. New assignments are made before old ones are removed, so a move never
-  leaves a gap. A role or subject the manifest does not name is left alone.
+  leaves a gap. A role or subject the manifest does not name is left alone. A `404` on an
+  unassign means the assignment is already gone: `apply` counts it as removed and goes on. A
+  direct `roles.unassignFrom*` call still fails with `ManagementFailure.notFound`.
 - **`tenant_scope`** is never dropped: a new scope for a role already held carries the held one.
   If the held assignments differ, `plan` fails; make that assignment with `roles.assignTo…`.
 - **One role on several scopes needs an AXIAM server implementing contract 1.75.** An older one
