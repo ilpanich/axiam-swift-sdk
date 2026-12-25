@@ -1,26 +1,43 @@
 import Foundation
 import Crypto
 
+/// Which signature of `X-Axiam-Signature` was verified (§13.3 rules 9 and 10, contract 1.75).
+public enum AxiamWebhookSignatureVersion: String, Sendable, Equatable {
+    /// `HMAC-SHA256` over `t` and the body. Covers neither the delivery id nor the event type.
+    case v1
+    /// `HMAC-SHA-512` over `t`, the delivery id, the event type and the body.
+    case v2
+}
+
 /// A webhook delivery whose signature has been verified (§13 of CONTRACT.md).
+///
+/// Only signed data is returned (§13.3 rule 10): an unsigned header value is never in here.
 public struct AxiamWebhookEvent: Sendable, Equatable {
-    /// The `X-Axiam-Event` value, when the caller supplied it.
+    /// After ``AxiamWebhookSignatureVersion/v2``, the signed `X-Axiam-Event` value. After `v1`,
+    /// the string member `event` of the (signed) JSON body, or `nil`.
     public let eventType: String?
-    /// The `X-Axiam-Delivery` value, when the caller supplied it.
+    /// The signed `X-Axiam-Delivery` value, after ``AxiamWebhookSignatureVersion/v2`` only;
+    /// `nil` after `v1`.
     ///
-    /// This is the **at-least-once dedup key**: AXIAM retries a failed delivery, and a retry
-    /// replays a *valid* signature inside the freshness window, so a receiver that must not act
-    /// twice has to keep a short-lived seen-set of delivery ids itself.
+    /// This is the **at-least-once dedup key**: AXIAM retries a failed delivery under the same
+    /// delivery id, so a receiver that must not act twice keeps a seen-set itself.
     public let deliveryID: String?
     /// The signed unix-seconds timestamp taken from the `t=` field of `X-Axiam-Signature`.
     public let timestamp: Int64
     /// The exact raw body bytes that were verified.
     public let body: Data
+    /// Which signature was verified.
+    public let signatureVersion: AxiamWebhookSignatureVersion
 
-    public init(eventType: String?, deliveryID: String?, timestamp: Int64, body: Data) {
+    public init(
+        eventType: String?, deliveryID: String?, timestamp: Int64, body: Data,
+        signatureVersion: AxiamWebhookSignatureVersion = .v1
+    ) {
         self.eventType = eventType
         self.deliveryID = deliveryID
         self.timestamp = timestamp
         self.body = body
+        self.signatureVersion = signatureVersion
     }
 
     /// The raw body decoded as UTF-8, when it is valid UTF-8.
@@ -34,10 +51,11 @@ public struct AxiamWebhookEvent: Sendable, Equatable {
 /// "could not check, assume fine" outcome.
 public enum AxiamWebhookError: Error, Sendable, Equatable, CustomStringConvertible {
     /// The `X-Axiam-Signature` header could not be parsed: empty, no `t=` field, more than one
-    /// `t=` field, or no `v1=` field that hex-decodes.
+    /// `t=` field, or no `v1=` / `v2=` field that decodes to its length.
     case malformedSignatureHeader
-    /// The header parsed but carried no `v1=` signature at all. "Nothing to verify" is a
-    /// failure, never a pass (§13.3 rule 3).
+    /// The header parsed but carried no signature that could be checked: neither `v1=` nor
+    /// `v2=`, or `requireV2` was set and `v2` could not be checked (no `v2=`, or the delivery id
+    /// or event type was not supplied). "Nothing to verify" is a failure (§13.3 rules 3 and 9).
     case missingSignature
     /// The `t=` field is not a decimal integer.
     case invalidTimestamp
@@ -47,7 +65,8 @@ public enum AxiamWebhookError: Error, Sendable, Equatable, CustomStringConvertib
     /// `abs(now - t)` exceeds the tolerance — the delivery is stale **or** future-dated
     /// (§13.3 rule 5).
     case timestampOutsideTolerance
-    /// No supplied `v1=` matched the recomputed HMAC.
+    /// No signature of the checked version matched the recomputed HMAC, or, for `v2`, the
+    /// delivery id or event type is not visible ASCII of the allowed length.
     case signatureMismatch
     /// A negative tolerance was passed.
     case invalidTolerance
@@ -55,7 +74,7 @@ public enum AxiamWebhookError: Error, Sendable, Equatable, CustomStringConvertib
     public var description: String {
         switch self {
         case .malformedSignatureHeader: return "AxiamWebhookError: malformed X-Axiam-Signature header"
-        case .missingSignature: return "AxiamWebhookError: X-Axiam-Signature carries no v1 signature"
+        case .missingSignature: return "AxiamWebhookError: X-Axiam-Signature carries no signature that can be checked"
         case .invalidTimestamp: return "AxiamWebhookError: X-Axiam-Signature t= is not an integer"
         case .timestampHeaderMismatch: return "AxiamWebhookError: X-Axiam-Timestamp disagrees with the signed t="
         case .timestampOutsideTolerance: return "AxiamWebhookError: webhook timestamp is outside the freshness window"
@@ -72,11 +91,20 @@ public enum AxiamWebhookError: Error, Sendable, Equatable, CustomStringConvertib
 /// | Header | Value |
 /// |---|---|
 /// | `X-Axiam-Timestamp` | unix seconds, decimal ASCII |
-/// | `X-Axiam-Signature` | `t=<unix_seconds>,v1=<hex_lowercase>` |
+/// | `X-Axiam-Signature` | `t=<unix_seconds>,v1=<hex>[,v1=<hex>],v2=<hex>[,v2=<hex>]` |
 /// | `X-Axiam-Event` | event type |
 /// | `X-Axiam-Delivery` | delivery UUID (at-least-once dedup key) |
 ///
-/// where `v1 = HMAC-SHA256(secret_utf8_bytes, "<timestamp>.<raw_body>")`, hex-encoded lowercase.
+/// where `v1 = HMAC-SHA256(secret, "<t>.<raw_body>")` and `v2 = HMAC-SHA-512(secret,
+/// "axiam-webhook-v2\n<t>\n<X-Axiam-Delivery>\n<X-Axiam-Event>\n<raw_body>")`. `v2` covers the
+/// delivery id and the event type; `v1` covers neither. After a secret change the server signs
+/// with the new and the previous secret, so a version may occur twice. A server older than 1.75
+/// sends `v1` only.
+///
+/// When the header has a `v2` and both the delivery id and the event type are supplied, only
+/// `v2` is checked: a mismatch fails even where a `v1` matches. Set `requireV2` once your server
+/// is at 1.75; without it, somebody who captured a delivery can strip the new signature and
+/// replay the body for up to five minutes under another delivery id.
 ///
 /// ## The body must be the raw bytes off the wire
 ///
@@ -86,17 +114,27 @@ public enum AxiamWebhookError: Error, Sendable, Equatable, CustomStringConvertib
 /// body as `Data`/`ByteBuffer` **before** any JSON decoding — e.g. Vapor's
 /// `request.body.data`, not `request.content.decode(...)`.
 ///
+/// ## Deduplication
+///
+/// The SDK ships no store. Key on the webhook plus ``AxiamWebhookEvent/deliveryID``, only from a
+/// result verified with `v2`; keep it at least as long as the webhook retries and never less
+/// than 24 hours; mark it done after the work succeeded; never key on the signature, `t` or the
+/// body. With a `v1` result there is no safe key.
+///
 /// ```swift
 /// let event = try AxiamWebhooks.verify(
 ///     secret: Sensitive(webhookSecret),      // §7: the plaintext webhook secret
 ///     headers: requestHeaders,               // case-insensitive lookup
-///     body: rawBodyData                      // raw bytes, never re-serialized JSON
+///     body: rawBodyData,                     // raw bytes, never re-serialized JSON
+///     requireV2: true                        // server 1.75 or later
 /// )
-/// guard await seen.insert(event.deliveryID) else { return }   // §13.3 rule 7: dedup is yours
-/// handle(event)
+/// let key = event.deliveryID.map { "\(webhookName):\($0)" }   // nil unless verified with v2
+/// if let key, await seen.contains(key) { return }
+/// try await handle(event)
+/// if let key { await seen.insert(key, keepFor: .hours(24)) }   // only after the work succeeded
 /// ```
 public enum AxiamWebhooks {
-    /// The delivery header carrying `t=<unix_seconds>,v1=<hex>`.
+    /// The delivery header carrying `t=<unix_seconds>,v1=<hex>,v2=<hex>`.
     public static let signatureHeaderName = "X-Axiam-Signature"
     /// The delivery header carrying the (redundant) unix-seconds timestamp.
     public static let timestampHeaderName = "X-Axiam-Timestamp"
@@ -119,10 +157,12 @@ public enum AxiamWebhooks {
     ///   - body: the **raw request body bytes**, exactly as received. See the type's discussion.
     ///   - timestampHeader: the optional `X-Axiam-Timestamp` value. When supplied it MUST equal
     ///     the signed `t=` field; only `t=` is covered by the MAC.
-    ///   - eventType: the optional `X-Axiam-Event` value, echoed into the returned event.
-    ///   - deliveryID: the optional `X-Axiam-Delivery` value, echoed into the returned event.
+    ///   - eventType: the `X-Axiam-Event` value exactly as received; an input of `v2`.
+    ///   - deliveryID: the `X-Axiam-Delivery` value exactly as received; an input of `v2`.
     ///   - tolerance: the two-sided freshness window. Defaults to ``defaultTolerance`` (300 s).
     ///   - now: injection seam for tests. Defaults to the current time.
+    ///   - requireV2: refuse a delivery that cannot be checked with `v2` (§13.3 rule 9).
+    ///     Off by default; recommended once the server is at 1.75.
     /// - Returns: the verified ``AxiamWebhookEvent``.
     /// - Throws: ``AxiamWebhookError`` — fail-closed, and never carrying the expected signature.
     @discardableResult
@@ -134,18 +174,20 @@ public enum AxiamWebhooks {
         eventType: String? = nil,
         deliveryID: String? = nil,
         tolerance: TimeInterval = defaultTolerance,
-        now: Date = Date()
+        now: Date = Date(),
+        requireV2: Bool = false
     ) throws -> AxiamWebhookEvent {
         guard tolerance.isFinite, tolerance >= 0 else { throw AxiamWebhookError.invalidTolerance }
         // A MAC under the empty key can be computed by anybody: with no secret, nothing matches.
         guard !secret.wrapped.isEmpty else { throw AxiamWebhookError.signatureMismatch }
 
-        // 1. Parse the header into its `t` field and its (hex-decoded) `v1` candidates.
+        // 1. Parse the header into its `t` field and its signature candidates.
         let parsed = try parseSignatureHeader(signatureHeader)
 
-        // 2. `t` must be a decimal integer. The MAC covers the field's *text*, so the recomputation
-        //    below uses the raw field rather than a re-rendered integer.
-        guard let timestamp = Int64(parsed.timestampField) else {
+        // 2. `t` is digits only. The MAC covers the field's *text*, so the recomputation below
+        //    uses the raw field rather than a re-rendered integer.
+        guard parsed.timestampField.utf8.allSatisfy({ (0x30...0x39).contains($0) }),
+              let timestamp = Int64(parsed.timestampField) else {
             throw AxiamWebhookError.invalidTimestamp
         }
 
@@ -157,30 +199,40 @@ public enum AxiamWebhooks {
             }
         }
 
-        // 3. Recompute HMAC-SHA256(secret, "<t>.<raw body>") without copying the body.
-        var mac = HMAC<SHA256>(key: SymmetricKey(data: Data(secret.wrapped.utf8)))
-        mac.update(data: Data((parsed.timestampField + ".").utf8))
-        mac.update(data: body)
-        let expected = Array(mac.finalize())
-
-        // 4. Constant-time compare over the DECODED bytes, against every candidate, with no early
-        //    exit on the first match or mismatch.
-        var matches = 0
-        for candidate in parsed.signatures {
-            matches |= ConstantTime.equals(candidate, expected) ? 1 : 0
-        }
-        guard matches == 1 else { throw AxiamWebhookError.signatureMismatch }
-
-        // 5. Two-sided freshness: a future-dated `t` is rejected just like a stale one.
+        // 3. Two-sided freshness: a future-dated `t` is rejected just like a stale one.
         let skew = abs(now.timeIntervalSince1970 - Double(timestamp))
         guard skew <= tolerance else { throw AxiamWebhookError.timestampOutsideTolerance }
 
+        let key = SymmetricKey(data: Data(secret.wrapped.utf8))
+
+        // 4. `v2` decides when it can be checked (§13.3 rule 9).
+        if parsed.hasV2, let deliveryID, let eventType {
+            guard isSignedValue(deliveryID, atMost: 128), isSignedValue(eventType, atMost: 255) else {
+                throw AxiamWebhookError.signatureMismatch
+            }
+            var mac = HMAC<SHA512>(key: key)
+            mac.update(data: Data(
+                "axiam-webhook-v2\n\(parsed.timestampField)\n\(deliveryID)\n\(eventType)\n".utf8))
+            mac.update(data: body)
+            guard matches(parsed.v2Signatures, Array(mac.finalize())) else {
+                throw AxiamWebhookError.signatureMismatch
+            }
+            return AxiamWebhookEvent(
+                eventType: eventType, deliveryID: deliveryID, timestamp: timestamp, body: body,
+                signatureVersion: .v2)
+        }
+
+        // 5. Otherwise `v1`, unless the receiver requires `v2`. Nothing from an unsigned header
+        //    is returned.
+        guard !requireV2, parsed.hasV1 else { throw AxiamWebhookError.missingSignature }
+        var mac = HMAC<SHA256>(key: key)
+        mac.update(data: Data((parsed.timestampField + ".").utf8))
+        mac.update(data: body)
+        guard matches(parsed.signatures, Array(mac.finalize())) else {
+            throw AxiamWebhookError.signatureMismatch
+        }
         return AxiamWebhookEvent(
-            eventType: eventType,
-            deliveryID: deliveryID,
-            timestamp: timestamp,
-            body: body
-        )
+            eventType: bodyEvent(body), deliveryID: nil, timestamp: timestamp, body: body)
     }
 
     /// Convenience overload taking an unwrapped secret; wraps it in ``Sensitive`` (§7).
@@ -193,7 +245,8 @@ public enum AxiamWebhooks {
         eventType: String? = nil,
         deliveryID: String? = nil,
         tolerance: TimeInterval = defaultTolerance,
-        now: Date = Date()
+        now: Date = Date(),
+        requireV2: Bool = false
     ) throws -> AxiamWebhookEvent {
         try verify(
             secret: Sensitive(secret),
@@ -203,12 +256,14 @@ public enum AxiamWebhooks {
             eventType: eventType,
             deliveryID: deliveryID,
             tolerance: tolerance,
-            now: now
+            now: now,
+            requireV2: requireV2
         )
     }
 
     /// Convenience overload that pulls all four `X-Axiam-*` headers out of a header dictionary
-    /// (case-insensitive lookup, as HTTP header names are case-insensitive).
+    /// (case-insensitive lookup, as HTTP header names are case-insensitive). The delivery id and
+    /// event type are read here, so `v2` is checked whenever the delivery carries it.
     ///
     /// - Throws: ``AxiamWebhookError/malformedSignatureHeader`` when `X-Axiam-Signature` is absent.
     @discardableResult
@@ -217,7 +272,8 @@ public enum AxiamWebhooks {
         headers: [String: String],
         body: Data,
         tolerance: TimeInterval = defaultTolerance,
-        now: Date = Date()
+        now: Date = Date(),
+        requireV2: Bool = false
     ) throws -> AxiamWebhookEvent {
         guard let signature = header(signatureHeaderName, in: headers) else {
             throw AxiamWebhookError.malformedSignatureHeader
@@ -230,27 +286,34 @@ public enum AxiamWebhooks {
             eventType: header(eventHeaderName, in: headers),
             deliveryID: header(deliveryHeaderName, in: headers),
             tolerance: tolerance,
-            now: now
+            now: now,
+            requireV2: requireV2
         )
     }
 
     // MARK: - Internals
 
-    /// A parsed `X-Axiam-Signature`: its single `t` field (as written) and its hex-decoded `v1`
-    /// candidates.
+    /// A parsed `X-Axiam-Signature`: its single `t` field (as written) and its hex-decoded
+    /// candidates of each version.
     struct ParsedSignatureHeader {
         let timestampField: String
         let signatures: [[UInt8]]
+        let v2Signatures: [[UInt8]]
+        /// Whether the header names the version at all, even with a value that cannot match.
+        let hasV1: Bool
+        let hasV2: Bool
     }
 
-    /// Parse `t=<unix>,v1=<hex>[,v1=<hex>…]`.
+    /// Parse `t=<unix>,v1=<hex>[,v1=<hex>…][,v2=<hex>…]`.
     ///
-    /// Unknown keys and future schemes are ignored for forward compatibility, but the header MUST
-    /// carry exactly one `t` and at least one `v1` that hex-decodes; anything else fails closed
-    /// (§13.3 rule 3, rule 4).
+    /// Unknown keys are ignored for forward compatibility, but the header MUST carry exactly one
+    /// `t` and at least one `v1` or `v2` that decodes to its length; anything else fails closed
+    /// (§13.3 rules 3 and 4). A candidate that does not decode matches nothing and does not stop
+    /// the others.
     static func parseSignatureHeader(_ header: String) throws -> ParsedSignatureHeader {
         var timestampFields: [String] = []
-        var signatureFields: [String] = []
+        var v1Fields: [String] = []
+        var v2Fields: [String] = []
 
         for rawPart in header.split(separator: ",", omittingEmptySubsequences: true) {
             let part = rawPart.trimmingCharacters(in: .whitespaces)
@@ -259,7 +322,8 @@ public enum AxiamWebhooks {
             let value = part[part.index(after: separator)...].trimmingCharacters(in: .whitespaces)
             switch key {
             case "t": timestampFields.append(value)
-            case "v1": signatureFields.append(value)
+            case "v1": v1Fields.append(value)
+            case "v2": v2Fields.append(value)
             default: continue // forward compatibility: ignore unknown keys/schemes
             }
         }
@@ -267,16 +331,39 @@ public enum AxiamWebhooks {
         guard timestampFields.count == 1, !timestampFields[0].isEmpty else {
             throw AxiamWebhookError.malformedSignatureHeader
         }
-        guard !signatureFields.isEmpty else {
+        guard !v1Fields.isEmpty || !v2Fields.isEmpty else {
             throw AxiamWebhookError.missingSignature
         }
 
-        // A candidate that is not valid hex cannot match anything; drop it. If that leaves no
-        // candidate at all, fail closed rather than pretending there was nothing to check.
-        let decoded = signatureFields.compactMap { hexDecode($0) }
-        guard !decoded.isEmpty else { throw AxiamWebhookError.malformedSignatureHeader }
+        let v1 = v1Fields.compactMap { hexDecode($0) }.filter { $0.count == 32 }
+        let v2 = v2Fields.compactMap { hexDecode($0) }.filter { $0.count == 64 }
+        guard !v1.isEmpty || !v2.isEmpty else { throw AxiamWebhookError.malformedSignatureHeader }
 
-        return ParsedSignatureHeader(timestampField: timestampFields[0], signatures: decoded)
+        return ParsedSignatureHeader(
+            timestampField: timestampFields[0], signatures: v1, v2Signatures: v2,
+            hasV1: !v1Fields.isEmpty, hasV2: !v2Fields.isEmpty)
+    }
+
+    /// Constant-time compare over the DECODED bytes, against every candidate, with no early exit
+    /// on the first match or mismatch.
+    private static func matches(_ candidates: [[UInt8]], _ expected: [UInt8]) -> Bool {
+        var matches = 0
+        for candidate in candidates {
+            matches |= ConstantTime.equals(candidate, expected) ? 1 : 0
+        }
+        return matches == 1
+    }
+
+    /// Visible ASCII (0x21-0x7E), 1 to `maximum` bytes: no value can shift a line of the `v2`
+    /// input.
+    private static func isSignedValue(_ value: String, atMost maximum: Int) -> Bool {
+        (1...maximum).contains(value.utf8.count)
+            && value.utf8.allSatisfy { (0x21...0x7E).contains($0) }
+    }
+
+    /// The string member `event` of the (already verified) JSON body.
+    private static func bodyEvent(_ body: Data) -> String? {
+        ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["event"] as? String
     }
 
     /// Decode an even-length hex string (either case) to bytes; `nil` when it is not valid hex.

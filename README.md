@@ -1537,10 +1537,23 @@ the §2 taxonomy stays at exactly three cases.
 
 ## Webhook signature verification (§13)
 
-AXIAM signs every webhook delivery with a `t=<unix_seconds>,v1=<hex>` header, where
-`v1 = HMAC-SHA256(secret, "<timestamp>.<raw_body>")`. `AxiamWebhooks.verify(...)` recomputes it,
-compares in constant time over the decoded bytes, and enforces a two-sided freshness window
-(default 300s):
+AXIAM signs every webhook delivery:
+
+```
+X-Axiam-Signature: t=<unix_seconds>,v1=<hex>,v2=<hex>
+v1 = HMAC-SHA256(secret, "<t>.<raw_body>")
+v2 = HMAC-SHA-512(secret, "axiam-webhook-v2\n<t>\n<X-Axiam-Delivery>\n<X-Axiam-Event>\n<raw_body>")
+```
+
+`v2` covers the delivery id and the event type; `v1` covers neither. After a secret change the
+server signs with the new and the previous secret until the grace window ends, so a version may
+occur twice. `AxiamWebhooks.verify(...)` checks the signature in constant time over the decoded
+bytes, with a two-sided freshness window (default 300s).
+
+Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers (the `headers:` form reads them itself).
+When your AXIAM server is 1.75 or later, switch on `requireV2`: without it, somebody who captured
+a delivery can strip the new signature and replay the body for up to five minutes under another
+delivery id.
 
 ```swift
 // In your webhook receiver — `rawBody` is the UNPARSED request body.
@@ -1548,12 +1561,15 @@ do {
     let event = try AxiamWebhooks.verify(
         secret: Sensitive(webhookSecret),   // the webhook's plaintext secret
         headers: requestHeaders,            // X-Axiam-Signature/-Timestamp/-Event/-Delivery
-        body: rawBody                       // Data, exactly as received
+        body: rawBody,                      // Data, exactly as received
+        requireV2: true                     // server 1.75 or later
     )
-    if await seen.insertIfAbsent(event.deliveryID) {   // dedup is the receiver's job
-        handle(event)
-    }
-} catch let error as AxiamWebhookError {
+    // Deduplicate on (this webhook, deliveryID); `deliveryID` is nil unless v2 was verified.
+    let key = event.deliveryID.map { "orders-webhook:\($0)" }
+    if let key, await seen.contains(key) { return .init(status: .noContent) }
+    try await handle(event)
+    if let key { await seen.insert(key, keepFor: .hours(24)) }   // only after the work succeeded
+} catch is AxiamWebhookError {
     return .init(status: .badRequest)       // fail closed; never "assume valid"
 }
 ```
@@ -1562,12 +1578,13 @@ do {
   changes key order and whitespace, which changes the MAC input and makes every signature fail.
   Read the body as `Data` *before* any JSON decoding (Vapor: `request.body.data`, not
   `request.content.decode(...)`).
-- **`X-Axiam-Delivery` is the at-least-once dedup key.** A retry replays a *valid* signature
-  inside the freshness window, so keep a short-lived seen-set of delivery ids if handling must be
-  effectively-once.
+- **Deduplication.** The SDK ships no store. The key is the webhook plus `deliveryID`, only from
+  a result verified with `v2`; keep it at least as long as the webhook retries and never less than
+  24 hours; mark it done after the work succeeded. Never key on the signature, `t` or the body.
+  With a `v1` result there is no safe key. Give each webhook its own secret.
 - An empty secret, and a tolerance that is negative or not finite, are refused.
 - Verification is fail-closed and quiet: `AxiamWebhookError` never carries the expected
-  signature or the secret. A header with no `v1` is a failure, never a pass.
+  signature or the secret. A header with neither `v1` nor `v2` is a failure, never a pass.
 - For tests, inject the clock: `AxiamWebhooks.verify(..., now: Date(timeIntervalSince1970: …))`.
 
 ### Wiring into Vapor

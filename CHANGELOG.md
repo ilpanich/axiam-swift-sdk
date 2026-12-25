@@ -10,6 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement of conformance.
 **Do not release it before the first AXIAM server release that implements contract 1.75.**
 
+### Security: webhook signature v2 (CONTRACT §13, contract 1.75)
+
+- `AxiamWebhooks.verify` checks the `v2` signature, which covers the delivery id and the event
+  type. With a `v2` present and both values supplied (the `headers:` form reads them itself), a
+  wrong `v2` is refused whatever `v1` says. A header with only `v2` is accepted.
+- New: the parameter `requireV2` (off by default) on all three `verify` forms, refusing a delivery
+  that cannot be checked with `v2`; the enum `AxiamWebhookSignatureVersion`; the member
+  `AxiamWebhookEvent.signatureVersion` (the public initializer takes it with a `.v1` default).
+- **Behaviour changes:** `deliveryID` is now `nil` unless the result was verified with `v2`, so it
+  is `nil` for every delivery of a server older than 1.75; do not deduplicate on a `v1` result.
+  After `v1`, `eventType` is the body's `event` member, not the header. `t` must be digits only,
+  and a stale delivery is now reported as stale before its signature is checked.
+- Upgrade order: the server, then the SDK, then switch `requireV2` on.
+
 ### Breaking, and how to upgrade
 
 - **A §10 guard needs an audience.** `makeAuthenticator()` and `makeGuards()` now throw, and
