@@ -34,8 +34,14 @@ struct CookieJar: Sendable {
     }
 
     /// Drops the server's own session cookies, keeping any other (a load balancer's).
+    ///
+    /// The provider sign-in's binding names the browser, not a session, and stays: a link offer is
+    /// accepted after the sign-in to the account, and only with it (§38.1 rule 17).
     mutating func removeAxiamCookies() {
-        cookies.removeAll { $0.name.hasPrefix("axiam_") || $0.name.hasPrefix("__Host-axiam_") }
+        cookies.removeAll {
+            ($0.name.hasPrefix("axiam_") || $0.name.hasPrefix("__Host-axiam_"))
+                && !$0.name.hasSuffix("axiam_fed_bind")
+        }
     }
 
     /// Parse and store all `Set-Cookie` header lines returned for a request to `requestURL`.

@@ -302,7 +302,25 @@ struct ErrorBody: Decodable {
     let message: String?
     let action: String?
     let resource_id: String?
-    /// The `409` sub-code (§36.4, contract 1.62): which conflict this is. Absent from a server
-    /// that predates it, and from every other status.
+    /// The sub-code: which conflict a `409` is (§36.4, contract 1.62), and which refusal a `401`,
+    /// `403` or `409` of the provider links is (§38, contract 1.75).
     let reason_code: String?
+    /// The link offer on the `409` of a provider sign-in (§38.1 rule 17). A secret.
+    let link_offer: Sensitive<String>?
+
+    private enum CodingKeys: String, CodingKey {
+        case error, message, action, resource_id, reason_code, link_offer
+    }
+
+    /// A member of another type is read as absent and does not hide the others.
+    init(from decoder: any Decoder) throws {
+        let members = try decoder.container(keyedBy: CodingKeys.self)
+        func string(_ key: CodingKeys) -> String? { try? members.decode(String.self, forKey: key) }
+        error = string(.error)
+        message = string(.message)
+        action = string(.action)
+        resource_id = string(.resource_id)
+        reason_code = string(.reason_code)
+        link_offer = string(.link_offer).map { Sensitive($0) }
+    }
 }

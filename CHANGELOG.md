@@ -10,6 +10,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement of conformance.
 **Do not release it before the first AXIAM server release that implements contract 1.75.**
 
+### Added: provider linking without a password, and link offers (CONTRACT §38, contract 1.75)
+
+Additive; the released operations send the same requests.
+
+- **Step-up at a linked provider**: `startProviderLinkStepUp(linkID:redirectURI:)` and
+  `completeProviderLinkStepUp(state:code:)`. The token or the current password goes into the new type
+  `LinkProof` (`.stepUpToken(_:)`, `.password(_:)`) for `startProviderLinkWithProof`,
+  `unlinkProviderWithProof` and `linkProviderIdTokenWithProof`.
+- **Native attempts that start at the server**: `startNativeProviderLink(provider:)`; pass its
+  `nonce` and `state` to `linkProviderIdTokenWithProof`.
+- **Link offers at sign-in**: `AuthzError.linkOffer` on the `409` of `ssoComplete`,
+  `ssoCompleteOauth2` and `ssoCompleteHandoff`; `getProviderLinkOffer(_:)`,
+  `declineProviderLinkOffer(_:)` and `acceptProviderLinkOffer(_:proof:)`.
+- `MyProviderLinks` has `stepUp` and `firstPassword`, `LinkedProvider` has `canStepUp`; all optional.
+- `AuthzError.serverMessage`, `AuthError.reasonCode`, and `AuthzError.reasonCode` on a `403` of these
+  operations. New types: `ProviderLinkStepUp`, `NativeProviderLinkStart`, `ProviderLinkOffer`,
+  `LinkStepUpKind`, `FirstPasswordKind`.
+- A sign-in keeps the browser-binding cookie of a provider sign-in (`__Host-axiam_fed_bind`); before,
+  it dropped it with the previous session's cookies. A logout still drops it.
+- An error body with a member of an unexpected type no longer hides its other members.
+
 ### Security: webhook signature v2 (CONTRACT §13, contract 1.75)
 
 - `AxiamWebhooks.verify` checks the `v2` signature, which covers the delivery id and the event

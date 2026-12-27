@@ -455,11 +455,11 @@ extension AxiamClient {
 
     func oidcMapError(_ response: HTTPResponseData) -> AxiamError {
         let errBody = try? JSONDecoder().decode(ErrorBody.self, from: response.body)
-        return ErrorMapper.map(
+        return ErrorMapper.withLinkDetails(ErrorMapper.map(
             status: response.status,
             message: errBody?.message ?? errBody?.error ?? "HTTP \(response.status)",
             action: errBody?.action,
-            resourceID: errBody?.resource_id)
+            resourceID: errBody?.resource_id), errBody)
     }
 
     func oidcDecode<T: Decodable>(_ type: T.Type, _ data: Data, _ context: String) throws -> T {

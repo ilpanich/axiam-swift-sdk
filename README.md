@@ -2165,7 +2165,7 @@ try await client.unlinkProvider(linkID: linked.link.id, currentPassword: Sensiti
   `409` (identity linked elsewhere, or the last way into the account) is surfaced, never turned
   into an unlink and re-link.
 - **Step-up.** Start, native link and unlink take the current password; an account with no
-  password of its own is refused `403` and must set one first.
+  password of its own is refused `403` and uses the operations below.
 - `currentPassword`, `invitationToken`, `code`, `idToken` and `nonce` are `Sensitive`; `state`,
   `authorizeURL` and `externalAccount` are not secret.
 
@@ -2173,6 +2173,63 @@ Errors (§38.2): `400` → validation `NetworkError` (one generic answer for a r
 token); `401` → `AuthError`; `403` → `AuthzError`; `404` → `AuthzError` with
 `managementFailure == .notFound`; `409` → `AuthzError` with `.conflict`; `429` → `NetworkError`
 with `statusCode == 429`.
+
+### An account without a password (contract 1.75, §38.1 rules 14 to 16)
+
+`stepUp` of `listMyProviderLinks()` says how the account confirms a change: `.password`, `.provider`
+or `.unavailable`. With `.provider`, sign in again at a linked provider whose `canStepUp` is `true`
+and use the token once, within five minutes:
+
+```swift
+let step = try await client.startProviderLinkStepUp(linkID: link.id, redirectURI: callbackURL)
+// … run step.authorizeURL; at the callback compare `state` with step.state first …
+let confirmed = try await client.completeProviderLinkStepUp(state: step.state, code: Sensitive(code))
+let start = try await client.startProviderLinkWithProof(
+    federationConfigID: github.id, redirectURI: callbackURL,
+    proof: .stepUpToken(confirmed.stepUpToken))
+```
+
+`LinkProof.password(_:)` is the other proof; `unlinkProviderWithProof` and
+`linkProviderIdTokenWithProof` take one too. The SDK never chooses a proof or starts a step-up.
+A `403` is an `AuthzError` with `errorCode` (`step_up_required`, `step_up_unavailable`),
+`reasonCode` and `serverMessage`. Whether an account without a password can set one by "forgot
+password" depends on its providers. Show the server's message, or use `firstPassword` of
+`listMyProviderLinks()`; do not add advice of your own.
+
+**Native link, new code** (rule 16). Call `startNativeProviderLink(provider:)` first, give
+`nonceSHA256` to the provider's SDK and ask it for a new sign-in, then
+`linkProviderIdTokenWithProof(provider:idToken:nonce:proof:state:)` with the `nonce` and `state` of
+the start.
+
+### An address that already has an account (contract 1.75, §38.1 rules 17 and 18)
+
+A first provider sign-in whose address belongs to an account is refused with `409`, which may carry
+an offer to link the two. The person signs in to the account once, in the ordinary way, and accepts:
+
+```swift
+do {
+    _ = try await client.ssoComplete(code: code, state: state)
+} catch let AxiamError.authz(refused) {
+    guard let token = refused.linkOffer else { throw AxiamError.authz(refused) }
+    let offer = try await client.getProviderLinkOffer(token)
+    // Show BOTH names before asking for a password. The offer does not say whether the account has one.
+    showProviderAccount(offer.providerName, offer.externalName, offer.externalAccount)
+    if case .mfaRequired = try await client.login(email: offer.email, password: password) {
+        try await client.verifyMfa(totpCode)
+    }
+    _ = try await client.acceptProviderLinkOffer(token)   // or declineProviderLinkOffer(token)
+}
+```
+
+Use one `AxiamClient` for all of it. An offer lives fifteen minutes. `logout()` empties the cookie
+jar and with it the cookie the offer needs, so after `409` `signed_in_to_another_account` sign in as
+the other person without logging out; the offer can still be used. `401` with `reasonCode`
+`link_offer_invalid` means that it cannot; `401` without one is a wrong proof. A session from before
+the offer, or from a provider, needs a `proof`: on `403` `step_up_required` with `reasonCode`
+`current_password` send the password, without it a step-up token. SAML and Apple return to your
+callback page instead, with `error=account_exists`, `state` and `axiam_link_offer`: compare `state`
+before you use the offer. An offer, a step-up token and a nonce are `Sensitive` and are in no log or
+error.
 
 ## Pushed Authorization Requests (§26, RFC 9126)
 
