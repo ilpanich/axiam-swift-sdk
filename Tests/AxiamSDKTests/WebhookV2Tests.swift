@@ -59,7 +59,7 @@ final class WebhookV2Tests: XCTestCase {
 
     func testEveryVector() throws {
         let all = try vectors()
-        XCTAssertEqual(all.count, 17)
+        XCTAssertEqual(all.count, 40)
         for vector in all {
             try check(vector, Result { try vector.verify() })
         }
@@ -94,6 +94,24 @@ final class WebhookV2Tests: XCTestCase {
         for bad in ["v2=", "v2=zz", "v2=00"] {
             XCTAssertThrowsError(try v1Only.verify(header: v1Only.signature_header + "," + bad), bad)
         }
+    }
+
+    /// §13.3 rule 3: only spaces and tabs are removed, and only ASCII hex is hex.
+    func testOnlySpacesTabsAndAsciiHexAreRead() throws {
+        let mixed = try vector("mixed")
+        let hex = try XCTUnwrap(mixed.signature_header.components(separatedBy: "v2=").last)
+        XCTAssertEqual(
+            try mixed.verify(header: "\tt = 1785700000\t, v2 =\t\(hex) ").signatureVersion, .v2)
+        XCTAssertThrowsError(try mixed.verify(header: "\u{a0}t=1785700000,v2=\(hex)"))
+        XCTAssertThrowsError(try mixed.verify(header: "t=1785700000,v2=\(hex)\u{a0}"))
+        let fullWidth = hex.replacingOccurrences(of: "0", with: "\u{ff10}")
+        XCTAssertThrowsError(try mixed.verify(header: "t=1785700000,v2=\(fullWidth)"))
+    }
+
+    /// Bytes decide, not grapheme clusters: a combining mark after `=` does not hide the `v2`.
+    func testACombiningMarkDoesNotHideAnElement() throws {
+        let v1Only = try vector("v1_only_default")
+        XCTAssertThrowsError(try v1Only.verify(header: v1Only.signature_header + ",v2=\u{301}00"))
     }
 
     func testTheSecondOfTwoSignaturesMayMatchAndABadOneStopsNothing() throws {

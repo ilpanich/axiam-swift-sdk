@@ -40,14 +40,17 @@ Additive; the released operations send the same requests.
   that cannot be checked with `v2`; the enum `AxiamWebhookSignatureVersion`; the member
   `AxiamWebhookEvent.signatureVersion` (the public initializer takes it with a `.v1` default).
 - **Behaviour changes:** `deliveryID` is now `nil` unless the result was verified with `v2`, so it
-  is `nil` for every delivery of a server older than 1.75; do not deduplicate on a `v1` result.
+  is `nil` for every delivery of a server older than AXIAM 1.8.0; do not deduplicate on a `v1` result.
   After `v1`, `eventType` is the body's `event` member, not the header. `t` must be digits only,
-  and a stale delivery is now reported as stale before its signature is checked.
+  and a stale delivery is now reported as stale before its signature is checked. Only spaces and
+  tabs are removed around an element, a key and a value.
+- An element without `=` is a key with an empty value: a second, bare `t` is refused, and a bare
+  `v2` counts as a `v2` that does not match.
 - After `v1`, `eventType` is `nil` for AXIAM's user events, whose body has no `event`. Do not use
   the `X-Axiam-Event` header in its place.
 - Deduplicate on webhook plus `deliveryID` from a `v2` result only: claim it atomically with a short
   lease before the work, and extend it to at least 24 hours after the work succeeded.
-- Upgrade order: the server, then the SDK, then switch `requireV2` on.
+- Upgrade order: the server (AXIAM 1.8.0 or later), then the SDK, then switch `requireV2` on.
 
 ### Fixed: a manifest `apply` treats a `404` on an unassign as removed
 

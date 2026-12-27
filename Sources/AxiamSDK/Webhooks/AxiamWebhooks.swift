@@ -99,12 +99,12 @@ public enum AxiamWebhookError: Error, Sendable, Equatable, CustomStringConvertib
 /// where `v1 = HMAC-SHA256(secret, "<t>.<raw_body>")` and `v2 = HMAC-SHA-512(secret,
 /// "axiam-webhook-v2\n<t>\n<X-Axiam-Delivery>\n<X-Axiam-Event>\n<raw_body>")`. `v2` covers the
 /// delivery id and the event type; `v1` covers neither. After a secret change the server signs
-/// with the new and the previous secret, so a version may occur twice. A server older than 1.75
-/// sends `v1` only.
+/// with the new and the previous secret, so a version may occur twice. A server older than
+/// AXIAM 1.8.0 sends `v1` only.
 ///
 /// When the header has a `v2` and both the delivery id and the event type are supplied, only
 /// `v2` is checked: a mismatch fails even where a `v1` matches. Set `requireV2` once your server
-/// is at 1.75; without it, somebody who captured a delivery can strip the new signature and
+/// is AXIAM 1.8.0 or later; without it, somebody who captured a delivery can strip the new signature and
 /// replay the body for up to five minutes under another delivery id.
 ///
 /// ## The body must be the raw bytes off the wire
@@ -119,8 +119,9 @@ public enum AxiamWebhookError: Error, Sendable, Equatable, CustomStringConvertib
 ///
 /// The SDK ships no store. Key on the webhook plus ``AxiamWebhookEvent/deliveryID``, only from a
 /// result verified with `v2`; keep it at least as long as the webhook retries and never less
-/// than 24 hours. Claim it in one atomic step before the work, with a short lease, mark it done
-/// after the work succeeded and release it after a failure; never key on the signature, `t` or
+/// than 24 hours. Claim it in one atomic step before the work, with a lease shorter than the retry
+/// time that remains, mark it done after the work succeeded and release it after a failure. Answer a
+/// key that is done with `2xx` and one in progress with `503`. Never key on the signature, `t` or
 /// the body. With a `v1` result there is no safe key. `seen` below is your store.
 ///
 /// ```swift
@@ -128,11 +129,11 @@ public enum AxiamWebhookError: Error, Sendable, Equatable, CustomStringConvertib
 ///     secret: Sensitive(webhookSecret),      // §7: the plaintext webhook secret
 ///     headers: requestHeaders,               // case-insensitive lookup
 ///     body: rawBodyData,                     // raw bytes, never re-serialized JSON
-///     requireV2: true                        // server 1.75 or later
+///     requireV2: true                        // AXIAM 1.8.0 or later
 /// )
 /// // nil unless verified with v2
 /// guard let key = event.deliveryID.map({ "\(webhookName):\($0)" }) else { return try await handle(event) }
-/// switch try await seen.claim(key, lease: .minutes(5)) {
+/// switch try await seen.claim(key, lease: .minutes(1)) {
 /// case .done: return
 /// case .inProgress: throw StillInProgress()       // answer 503: AXIAM sends it again
 /// case .claimed: break
@@ -169,7 +170,7 @@ public enum AxiamWebhooks {
     ///   - tolerance: the two-sided freshness window. Defaults to ``defaultTolerance`` (300 s).
     ///   - now: injection seam for tests. Defaults to the current time.
     ///   - requireV2: refuse a delivery that cannot be checked with `v2` (§13.3 rule 9).
-    ///     Off by default; recommended once the server is at 1.75.
+    ///     Off by default; recommended once the server is AXIAM 1.8.0 or later.
     /// - Returns: the verified ``AxiamWebhookEvent``.
     /// - Throws: ``AxiamWebhookError`` — fail-closed, and never carrying the expected signature.
     @discardableResult
@@ -313,6 +314,7 @@ public enum AxiamWebhooks {
 
     /// Parse `t=<unix>,v1=<hex>[,v1=<hex>…][,v2=<hex>…]`.
     ///
+    /// An element without `=` is a key with an empty value, and only spaces and tabs are removed.
     /// Unknown keys are ignored for forward compatibility, but the header MUST carry exactly one
     /// `t` and at least one `v1` or `v2` that decodes to its length; anything else fails closed
     /// (§13.3 rules 3 and 4). A candidate that does not decode matches nothing and does not stop
@@ -322,11 +324,11 @@ public enum AxiamWebhooks {
         var v1Fields: [String] = []
         var v2Fields: [String] = []
 
-        for rawPart in header.split(separator: ",", omittingEmptySubsequences: true) {
-            let part = rawPart.trimmingCharacters(in: .whitespaces)
-            guard let separator = part.firstIndex(of: "=") else { continue }
-            let key = part[part.startIndex..<separator].trimmingCharacters(in: .whitespaces)
-            let value = part[part.index(after: separator)...].trimmingCharacters(in: .whitespaces)
+        // Over the bytes: a `Character` would join a separator with a combining mark after it.
+        for element in Array(header.utf8).split(separator: UInt8(ascii: ",")) {
+            let separator = element.firstIndex(of: UInt8(ascii: "=")) ?? element.endIndex
+            let key = trimmed(element[..<separator])
+            let value = trimmed(element[separator...].dropFirst())
             switch key {
             case "t": timestampFields.append(value)
             case "v1": v1Fields.append(value)
@@ -349,6 +351,14 @@ public enum AxiamWebhooks {
         return ParsedSignatureHeader(
             timestampField: timestampFields[0], signatures: v1, v2Signatures: v2,
             hasV1: !v1Fields.isEmpty, hasV2: !v2Fields.isEmpty)
+    }
+
+    /// Without the spaces and tabs around it.
+    private static func trimmed(_ bytes: ArraySlice<UInt8>) -> String {
+        func isBlank(_ byte: UInt8) -> Bool { byte == 0x20 || byte == 0x09 }
+        let start = bytes.firstIndex { !isBlank($0) } ?? bytes.endIndex
+        let end = bytes.lastIndex { !isBlank($0) }.map { $0 + 1 } ?? start
+        return String(decoding: bytes[start..<end], as: UTF8.self)
     }
 
     /// Constant-time compare over the DECODED bytes, against every candidate, with no early exit

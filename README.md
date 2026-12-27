@@ -1554,9 +1554,12 @@ occur twice. `AxiamWebhooks.verify(...)` checks the signature in constant time o
 bytes, with a two-sided freshness window (default 300s).
 
 Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers (the `headers:` form reads them itself).
-When your AXIAM server is 1.75 or later, switch on `requireV2`: without it, somebody who captured
+When your server is AXIAM 1.8.0 or later, switch on `requireV2`: without it, somebody who captured
 a delivery can strip the new signature and replay the body for up to five minutes under another
 delivery id.
+
+A `v1` or `v2` value that is not hex of its length does not match, but it is present: with both
+values given, a delivery whose only `v2` is malformed is refused even beside a good `v1`.
 
 ```swift
 // In your webhook receiver — `rawBody` is the UNPARSED request body.
@@ -1565,15 +1568,16 @@ do {
         secret: Sensitive(webhookSecret),   // the webhook's plaintext secret
         headers: requestHeaders,            // X-Axiam-Signature/-Timestamp/-Event/-Delivery
         body: rawBody,                      // Data, exactly as received
-        requireV2: true                     // server 1.75 or later
+        requireV2: true                     // AXIAM 1.8.0 or later
     )
     // Deduplicate on (this webhook, deliveryID); `deliveryID` is nil unless v2 was verified.
     guard let key = event.deliveryID.map({ "orders-webhook:\($0)" }) else {
         try await handle(event)
         return .init(status: .noContent)
     }
-    // One atomic step: set if absent, with a lease longer than the work takes.
-    switch try await seen.claim(key, lease: .minutes(5)) {
+    // One atomic step: set if absent, with a lease that is longer than the work takes and
+    // shorter than the retry time that remains.
+    switch try await seen.claim(key, lease: .minutes(1)) {
     case .done: return .init(status: .noContent)
     case .inProgress: return .init(status: .serviceUnavailable)   // AXIAM sends it again
     case .claimed: break
@@ -1597,9 +1601,13 @@ do {
   `request.content.decode(...)`).
 - **Deduplication.** The SDK ships no store. The key is the webhook plus `deliveryID`, only from
   a result verified with `v2`; keep it at least as long as the webhook retries and never less than
-  24 hours. Claim the key in one atomic step before the work (set if absent, with a short lease,
-  for example Redis `SET key value NX EX 300`), mark it done after the work succeeded and release
-  it when the work failed: a separate read and write lets two concurrent deliveries both run. The
+  24 hours. A key that is done is answered `2xx`. One that is in progress is answered `503`, so
+  that AXIAM sends the delivery again: a `2xx` there loses the event if the first copy fails. A new
+  one is claimed in one atomic step before the work (set if absent, with a short lease, for example
+  Redis `SET key value NX EX 60`), marked done after the work succeeded and released when the work
+  failed: a separate read and write lets two concurrent deliveries both run. The lease is **shorter
+  than the retry time that remains**, or a crash during the work loses the event: AXIAM retries at
+  most `retry_policy.max_retries` times (default 5, may be 0). The
   `seen` store above is your code. Never key on the signature, `t` or the body. With a `v1` result
   there is no safe key. Give each webhook its own secret.
 - **After `v1`, `eventType` is `nil` for AXIAM's user events:** their body has no `event` member.
