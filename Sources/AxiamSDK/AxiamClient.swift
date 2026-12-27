@@ -324,9 +324,11 @@ public actor AxiamClient {
     ///
     /// The server ends a session only for a valid access token. When it has expired, or the
     /// logout is answered `401`, and a refresh cookie is held, the session is refreshed once with
-    /// the detached credentials — used for this logout only — and the logout is sent once. A
-    /// refresh refused with `401` means the session is already over, and the logout succeeds. Any
-    /// other failure is thrown: the server session may still be alive.
+    /// the detached credentials — used for this logout only — and the logout is sent once.
+    ///
+    /// The call succeeds only when the server answers `204`. Everything else is thrown, a refused
+    /// refresh included: the session may still be live at the server, so do not tell the person
+    /// that they are signed out.
     ///
     /// A device-certificate token (``authenticateDevice()``) names no session: it is discarded,
     /// nothing is sent, and the logout succeeds.
@@ -367,28 +369,18 @@ public actor AxiamClient {
         if let inFlight {
             _ = await inFlight.task.result // bounded by the transport's total deadline
             if inFlight.exchange.sent {
-                var refused = false
-                var failure: Error?
                 do {
                     if let error = inFlight.exchange.failure { throw error }
                     if let response = inFlight.exchange.response {
-                        renewed = try store(response, into: &held, url: refreshURL)
-                        refused = !renewed
+                        try store(response, into: &held, url: refreshURL)
+                        renewed = true
                     }
                 } catch {
-                    failure = error
-                }
-                // It failed or was refused: the access token held is still tried, once.
-                if refused || failure != nil {
-                    if held.hasUsableAccessToken(for: url) {
-                        let response = try await sendDetached(url, held, actingHeader: actingHeader)
-                        if (200..<300).contains(response.status) || (refused && response.status == 401) {
-                            return
-                        }
-                        throw failure ?? mapError(response)
-                    }
-                    if let failure { throw failure }
-                    return // refused: the session is already over
+                    // It failed or was refused: the access token held is still tried, once.
+                    guard held.hasUsableAccessToken(for: url) else { throw error }
+                    let response = try await sendDetached(url, held, actingHeader: actingHeader)
+                    guard response.status == 204 else { throw mapError(response) }
+                    return
                 }
             }
         }
@@ -396,15 +388,15 @@ public actor AxiamClient {
         let canRenew = !renewed && held.deviceAccessToken == nil
             && held.cookies.holds("axiam_refresh", for: refreshURL)
         if canRenew, !held.hasUsableAccessToken(for: url) {
-            guard try await renew(&held, actingHeader: actingHeader) else { return }
+            try await renew(&held, actingHeader: actingHeader)
             renewed = true
         }
         var response = try await sendDetached(url, held, actingHeader: actingHeader)
         if response.status == 401, canRenew, !renewed {
-            guard try await renew(&held, actingHeader: actingHeader) else { return }
+            try await renew(&held, actingHeader: actingHeader)
             response = try await sendDetached(url, held, actingHeader: actingHeader)
         }
-        guard (200..<300).contains(response.status) else { throw mapError(response) }
+        guard response.status == 204 else { throw mapError(response) }
     }
 
     private func sendDetached(
@@ -414,24 +406,22 @@ public actor AxiamClient {
         return try await transport.execute(spec, timeout: config.requestTimeout)
     }
 
-    /// One refresh of detached credentials, into `held` only. `false` when the server refused
-    /// it: the session is already over.
-    private func renew(_ held: inout SessionState, actingHeader: (String, String)?) async throws -> Bool {
+    /// One refresh of detached credentials, into `held` only. A refusal is thrown: it does not
+    /// prove that the session is over.
+    private func renew(_ held: inout SessionState, actingHeader: (String, String)?) async throws {
         let url = config.baseURL.appendingPathComponent("api/v1/auth/refresh")
         let response = try await sendDetached(
             url, held, actingHeader: actingHeader, body: try refreshBody(for: held))
-        return try store(response, into: &held, url: url)
+        try store(response, into: &held, url: url)
     }
 
-    /// A refresh answer for detached credentials. `false` when it is a refusal.
+    /// Stores a refresh answer into detached credentials.
     private func store(
         _ response: HTTPResponseData, into held: inout SessionState, url: URL
-    ) throws -> Bool {
-        if response.status == 401 { return false }
+    ) throws {
         guard (200..<300).contains(response.status) else { throw mapError(response) }
         held.cookies.store(setCookieLines: response.allHeaders("set-cookie"), requestURL: url)
         if let csrf = response.firstHeader("x-csrf-token") { held.csrfToken = csrf }
-        return true
     }
 
     /// RefreshRequest requires UUIDs. Prefer values resolved from the session/token; fall back

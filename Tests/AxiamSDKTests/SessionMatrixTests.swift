@@ -652,15 +652,41 @@ final class SessionMatrixTests: XCTestCase {
         await assertNothingHeld(other, "still 401")
     }
 
-    func testRow17ARefusedRefreshMeansTheSessionIsAlreadyOver() async throws {
+    /// A refused refresh does not prove that the session is over (contract 1.75).
+    func testRow17ARefusedRefreshIsReportedAndNoLogoutIsSent() async throws {
         let transport = GateTransport()
         let client = try makeClient(transport)
         try await login(client)
         await client._expireAccessCookie()
         transport.answer("/auth/refresh", .status(401))
-        try await client.logout()
+        await assertAuthError("refused") { try await client.logout() }
         XCTAssertEqual(transport.authPaths, ["login", "refresh"])
         await assertNothingHeld(client, "refused")
+
+        // The same after a logout answered 401.
+        let second = GateTransport()
+        let other = try makeClient(second)
+        try await login(other)
+        second.answer("/auth/logout", .status(401))
+        second.answer("/auth/refresh", .status(401))
+        await assertAuthError("both refused") { try await other.logout() }
+        XCTAssertEqual(second.authPaths, ["login", "logout", "refresh"])
+        await assertNothingHeld(other, "both refused")
+    }
+
+    func testRow17OnlyA204IsASuccess() async throws {
+        for status in [200, 202, 302] {
+            let transport = GateTransport()
+            let client = try makeClient(transport)
+            try await login(client)
+            transport.answer("/auth/logout", .status(status))
+            do {
+                try await client.logout()
+                XCTFail("\(status) is not a success")
+            } catch AxiamError.network {}
+            XCTAssertEqual(transport.authPaths, ["login", "logout"], "\(status)")
+            await assertNothingHeld(client, "\(status)")
+        }
     }
 
     func testRow17AFailedRefreshIsReportedAndStillClears() async throws {

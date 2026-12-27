@@ -392,10 +392,13 @@ authenticated call after it throws without making a request.
 
 The server ends a session only for a valid access token. If the access token has expired (or the
 logout is answered `401`) and a refresh cookie is held, `logout()` refreshes once with the
-detached credentials and then logs out once. A refresh refused with `401` means the session is
-already over. Any other failure is thrown: the server session may still be alive. A refresh
+detached credentials and then logs out once. A refresh
 already running is always waited for, and its new token ends the session; if it fails, the logout
 is still sent once with the access token held.
+
+Only a `204` of the logout is a success. Everything else is thrown, a refused refresh included,
+because the session may still be live at the server. **After a failed `logout()` do not tell the
+person that they are signed out**; say that the sign-out could not be confirmed.
 
 `logout()` ends only a session this client's own sign-in created. A device-certificate token names
 no session: it is discarded, nothing is sent, and the call succeeds. `deviceLogin`, `cibaAwait` and

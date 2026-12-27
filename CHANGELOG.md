@@ -105,8 +105,10 @@ Additive; the released operations send the same requests.
 - **The acting tenant ends with its session.** A logout, or a sign-in replacing a session, sets it
   back to `AxiamConfig.actingTenant`. Call `actingTenant(_:)` again after it.
 - **`logout()` may send a refresh first** (access token expired, or logout answered `401`), and
-  waits for one already running. With no usable access token it throws if that refresh fails other
-  than with `401`. The client is signed out either way.
+  waits for one already running. The client is signed out either way.
+- **`logout()` succeeds only when the server answers `204`** (§9 rule 9). Everything else is thrown, a
+  refresh refused with `401` included: it does not prove that the session is over. After an error do
+  not tell the person that they are signed out.
 - **`refresh()` on a device-certificate session throws `AuthError` without a request**; call
   `authenticateDevice()` again.
 - **`requireAccess` answers `NetworkError` (503), not `AuthError` (401),** when the application's
