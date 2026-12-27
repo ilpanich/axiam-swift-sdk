@@ -110,4 +110,11 @@ public struct OpaqueEnrollment: Sendable, Encodable, Equatable {
         self.opaque_session = opaque_session
         self.registration_record = registration_record
     }
+
+    /// This enrolment as the type the management requests carry, such as
+    /// `CreateUserRequest.opaque`.
+    public var managementModel: ManagementOpaqueEnrollment {
+        ManagementOpaqueEnrollment(
+            opaqueSession: opaque_session, registrationRecord: registration_record)
+    }
 }

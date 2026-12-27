@@ -1882,6 +1882,13 @@ let enrolment = try await client.opaqueEnrollment(password: newPassword)
 body["opaque"] = enrolment
 ```
 
+The typed management API takes its own type for the same two values; convert with
+`managementModel`:
+
+```swift
+let opaque = enrolment.managementModel // for CreateUserRequest(..., opaque: opaque, ...)
+```
+
 Three things about it differ from the `srpEnrollment` it replaces, and all three are improvements:
 
 - **It performs I/O** — one `register/start` round trip. OPAQUE's envelope is sealed under the

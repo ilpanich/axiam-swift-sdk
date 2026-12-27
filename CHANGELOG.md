@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A role manifest refuses, before any write, to carry an empty `tenant_scope` the server holds.
 - **Upgrade note:** pass `nil`, not an empty array, to assign for every tenant.
 
+### Added
+
+- `OpaqueEnrollment.managementModel` gives the type `CreateUserRequest.opaque` takes.
+
 Conforms to the AXIAM SDK contract 1.75.
 **Do not release it before AXIAM 1.8.0, the first server release that implements contract 1.75.**
 
