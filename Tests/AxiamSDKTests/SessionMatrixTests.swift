@@ -473,6 +473,122 @@ final class SessionMatrixTests: XCTestCase {
         }
     }
 
+    // MARK: - A sign-in carries nothing of the session before it (§9 rule 10)
+
+    func testASignInSendsNothingOfThePreviousSession() async throws {
+        let library = FakeOpaqueNative()
+        OpaqueLibrary.setForTests(library)
+        defer { OpaqueLibrary.resetForTests() }
+        let user = String(
+            data: TestResponse.jsonBody(TestKit.loginSuccessBody()), encoding: .utf8)!
+        let webauthn = #"{"access_token":"x","refresh_token":"y","session_id":"s","expires_in":900}"#
+        let sso = #"{"user_id":"u","session_id":"s","expires_in":900}"#
+        let ke2 = #"{"opaque_session":"h","ke2":"6b6532","mode":"required","ksf":"argon2id","memory_kib":19456,"#
+            + #""iterations":2,"parallelism":1}"#
+        let signIns: [(String, [String], String, @Sendable (AxiamClient) async throws -> Void)] = [
+            ("password", ["/auth/login"], user, { _ = try await $0.login(email: "b@b.c", password: "pw") }),
+            ("mfa", ["/mfa/verify"], user, { try await $0.verifyMfa("1") }),
+            ("opaque", ["/opaque/login/start", "/opaque/login/finish"], user, {
+                _ = try await $0.loginOpaque(usernameOrEmail: "b", password: "pw")
+            }),
+            ("mfa setup", ["/mfa/setup/confirm"], user, {
+                _ = try await $0.mfaSetupConfirm(setupToken: Sensitive("s"), totpCode: "1")
+            }),
+            ("webauthn", ["/authenticate/finish"], webauthn, {
+                _ = try await $0.webauthnAuthenticateFinish(stateToken: Sensitive("s"), response: "{}")
+            }),
+            ("passkey", ["/discoverable/finish"], webauthn, {
+                _ = try await $0.webauthnDiscoverableFinish(stateToken: Sensitive("s"), response: "{}")
+            }),
+            ("webauthn setup", ["/setup/register/finish"], user, {
+                _ = try await $0.webauthnSetupRegisterFinish(
+                    setupToken: Sensitive("s"), stateToken: Sensitive("t"), credentialName: "k",
+                    response: "{}")
+            }),
+            ("sso", ["/federation/oidc/callback"], sso, { _ = try await $0.ssoComplete(code: "c", state: "s") }),
+            ("sso oauth2", ["/federation/oauth2/callback"], sso, {
+                _ = try await $0.ssoCompleteOauth2(code: "c", state: "s")
+            }),
+            ("sso handoff", ["/federation/handoff"], sso, { _ = try await $0.ssoCompleteHandoff(code: "c") }),
+        ]
+        for (label, paths, body, signIn) in signIns {
+            let transport = GateTransport()
+            let client = try makeClient(transport)
+            // The start of a provider sign-in sets the binding cookie, which is no session cookie.
+            transport.answer("/federation/oidc/start", .body(
+                200, #"{"authorize_url":"https://idp.example/","state":"s","expires_in_secs":600}"#,
+                [("Set-Cookie", "axiam_fed_bind=bound; HttpOnly; SameSite=Strict; Path=/")]))
+            _ = try await client.ssoStart(
+                federationConfigID: "55555555-5555-4555-8555-555555555555",
+                redirectURI: "https://app.example/cb")
+            transport.answerOnce("/auth/login", .body(
+                200, user,
+                [("Set-Cookie", "axiam_access=old; Path=/"), ("Set-Cookie", "axiam_refresh=old; Path=/"),
+                 ("Set-Cookie", "axiam_csrf=old; Path=/"), ("Set-Cookie", "lb=node-1; Path=/"),
+                 ("X-CSRF-Token", "old")]))
+            try await login(client)
+            if label == "mfa" {
+                transport.answerOnce("/auth/login", .body(
+                    202, #"{"mfa_required":true,"challenge_token":"c","available_methods":["totp"]}"#, []))
+                try await login(client, "b")
+            }
+            transport.answer("/opaque/login/start", .body(200, ke2, []))
+            transport.answer(paths.last!, .signIn(body))
+            try await signIn(client)
+
+            for path in paths {
+                XCTAssertEqual(transport.count(path), label == "password" ? 2 : 1, "\(label) \(path)")
+                XCTAssertNil(transport.header("X-CSRF-Token", last: path), "\(label) \(path)")
+                XCTAssertNil(transport.header("Authorization", last: path), "\(label) \(path)")
+                let cookie = transport.header("Cookie", last: path) ?? ""
+                XCTAssertFalse(cookie.contains("=old"), "\(label) \(path)")
+                if label.hasPrefix("sso") {
+                    XCTAssertEqual(Set(cookie.components(separatedBy: "; ")), ["axiam_fed_bind=bound", "lb=node-1"], label)
+                }
+            }
+        }
+    }
+
+    /// §9 tests 21 and 23 for the one bearer credential this SDK adopts, the device token.
+    func testADeviceTokenAdoptedAfterALoginRidesAloneAndNeverAfterItsEnd() async throws {
+        guard let identity = OpenSSLPKI.generateSelfSigned() else {
+            throw XCTSkip("openssl is required to generate the §6.1 test client identity")
+        }
+        for end in ["logout", "close", "login"] {
+            let transport = GateTransport()
+            transport.answer("/auth/device", .body(
+                200, #"{"access_token":"device","token_type":"Bearer","expires_in":900}"#, []))
+            let config = try AxiamConfig(
+                baseURL: URL(string: "http://127.0.0.1")!, tenantSlug: "acme",
+                clientCertificate: .pem(certificate: identity.certificatePEM, privateKey: identity.keyPEM))
+            let client = AxiamClient(config: config, transport: transport)
+            try await login(client)
+            try await client.authenticateDevice()
+            _ = try await client.checkAccess("read", resource: "r")
+            XCTAssertEqual(transport.header("Authorization", last: "/authz/check"), "Bearer device", end)
+            XCTAssertEqual(transport.header("Cookie", last: "/authz/check") ?? "", "", end)
+            XCTAssertNil(transport.header("X-CSRF-Token", last: "/authz/check"), end)
+
+            let before = transport.count("/authz/check")
+            switch end {
+            case "logout": try await client.logout()
+            case "close": try await client.close()
+            default: try await login(client, "b")
+            }
+            XCTAssertEqual(transport.count("/auth/logout"), 0, end)
+            if end == "login" {
+                XCTAssertNil(transport.header("Authorization", last: "/auth/login"))
+                _ = try await client.checkAccess("read", resource: "r")
+                XCTAssertNil(transport.header("Authorization", last: "/authz/check"))
+            } else {
+                // After a logout the certificate still authenticates the client; the token is gone.
+                _ = try? await client.checkAccess("read", resource: "r")
+                XCTAssertEqual(transport.count("/authz/check"), end == "close" ? before : before + 1, end)
+                if end == "logout" { XCTAssertNil(transport.header("Authorization", last: "/authz/check")) }
+            }
+        }
+    }
+
     /// A device sign-in has no refresh token, so there is nothing to send.
     func testRow13ADeviceSessionSendsNoRefresh() async throws {
         guard let identity = OpenSSLPKI.generateSelfSigned() else {

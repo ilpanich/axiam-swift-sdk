@@ -44,6 +44,11 @@ struct CookieJar: Sendable {
         }
     }
 
+    /// Drops the access, refresh and CSRF cookies.
+    mutating func removeSessionCookies() {
+        cookies.removeAll { ["axiam_access", "axiam_refresh", "axiam_csrf"].contains($0.name) }
+    }
+
     /// Parse and store all `Set-Cookie` header lines returned for a request to `requestURL`.
     mutating func store(setCookieLines: [String], requestURL: URL) {
         for line in setCookieLines {

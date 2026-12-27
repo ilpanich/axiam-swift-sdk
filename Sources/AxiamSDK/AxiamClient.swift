@@ -1059,6 +1059,7 @@ public actor AxiamClient {
 
         let started = try await opaqueStart(
             path: "api/v1/auth/opaque/login/start",
+            signIn: true,
             body: try encode(OpaqueLoginStartRequest(
                 username_or_email: usernameOrEmail,
                 ke1: exchange.ke1,
@@ -1223,10 +1224,13 @@ public actor AxiamClient {
     /// ``AxiamError/auth(_:)`` that would be shown as "invalid password".
     private func opaqueStart(
         path: String,
+        signIn: Bool = false,
         body: Data,
         what: String
     ) async throws -> OpaqueStartResponse {
-        let response = try await rawSend(method: .post, path: path, body: body)
+        let response = signIn
+            ? try await transmit(signInSpec(path: path, body: body))
+            : try await rawSend(method: .post, path: path, body: body)
 
         if response.status == 404 {
             throw AxiamError.network(NetworkError(
@@ -1394,10 +1398,20 @@ public actor AxiamClient {
 
     /// Send a sign-in request. Its response is stored by nothing but ``adopt``.
     private func signInSend(path: String, body: Data, ticket: SignInTicket) async throws -> SignInAnswer {
-        let url = config.baseURL.appendingPathComponent(path)
-        let response = try await transport.execute(
-            requestSpec(method: .post, url: url, body: body), timeout: config.requestTimeout)
-        return SignInAnswer(response: response, url: url, ticket: ticket)
+        let spec = signInSpec(path: path, body: body)
+        let response = try await transport.execute(spec, timeout: config.requestTimeout)
+        return SignInAnswer(response: response, url: spec.url, ticket: ticket)
+    }
+
+    /// The headers of a sign-in request: nothing of the session before it (§9 rule 10). The
+    /// provider sign-in's binding cookie and cookies that are not AXIAM's are still sent.
+    private func signInSpec(path: String, body: Data) -> HTTPRequestSpec {
+        var bare = SessionState()
+        bare.cookies = session.cookies
+        bare.cookies.removeSessionCookies()
+        return requestSpec(
+            method: .post, url: config.baseURL.appendingPathComponent(path), body: body, from: bare,
+            actingHeader: actingTenantHeader)
     }
 
     /// Close one §16/§19 attempt: emit its `requestEnd`, and — when another attempt is

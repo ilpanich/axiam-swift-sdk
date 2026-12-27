@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Implements parts of the AXIAM SDK contract 1.75. This is not a statement of conformance.
 **Do not release it before AXIAM 1.8.0, the first server release that implements contract 1.75.**
 
+### Fixed: a sign-in sends nothing of the previous session (CONTRACT §9 rule 10)
+
+- The access, refresh and CSRF cookies, the device bearer token and `X-CSRF-Token` of the session before
+  it stay behind. The provider sign-in's binding cookie and cookies that are not AXIAM's are still sent.
+
 ### Added: provider linking without a password, and link offers (CONTRACT §38, contract 1.75)
 
 Additive; the released operations send the same requests.
