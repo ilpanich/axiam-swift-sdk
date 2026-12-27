@@ -2819,9 +2819,7 @@ public struct AssignRoleToGroupRequest: Codable, Sendable {
         try container.encode(groupID, forKey: .groupID)
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
     }
 }
 
@@ -2886,9 +2884,7 @@ public struct AssignRoleToServiceAccountRequest: Codable, Sendable {
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
         try container.encode(serviceAccountID, forKey: .serviceAccountID)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
     }
 }
 
@@ -2952,9 +2948,7 @@ public struct AssignRoleToUserRequest: Codable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
         try container.encode(userID, forKey: .userID)
     }
 }
@@ -10582,9 +10576,7 @@ public struct RoleAssignment: Codable, Sendable {
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
         try container.encode(role, forKey: .role)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
     }
 }
 
@@ -10641,9 +10633,7 @@ public struct RoleGroupAssignment: Codable, Sendable {
         try container.encode(group, forKey: .group)
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
     }
 }
 
@@ -10701,9 +10691,7 @@ public struct RoleServiceAccountAssignment: Codable, Sendable {
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
         try container.encode(serviceAccount, forKey: .serviceAccount)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
     }
 }
 
@@ -10759,9 +10747,7 @@ public struct RoleUserAssignment: Codable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
         try container.encode(user, forKey: .user)
     }
 }
@@ -16055,9 +16041,7 @@ public struct UserRoleAssignment: Codable, Sendable {
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
         try container.encode(role, forKey: .role)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
         try container.encodeIfPresent(groupID, forKey: .groupID)
         try container.encodeIfPresent(groupName, forKey: .groupName)
         try container.encode(source, forKey: .source)

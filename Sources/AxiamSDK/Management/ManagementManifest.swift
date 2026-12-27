@@ -835,6 +835,7 @@ public struct ManifestApi: Sendable {
                 }
                 let match = unlisted.remove(at: index)
                 let same = match.inherits == binding.inherit
+                if !same { try Self.refuseEmptyScope(match.tenantScope, subjectKey, role) }
                 let change = BindingChange(
                     subjectKind: subjectKind, subjectKey: subjectKey, binding: binding,
                     action: same ? .unchanged : .rebind,
@@ -854,6 +855,7 @@ public struct ManifestApi: Sendable {
                         + "roles.assignTo…, where tenant_scope can be stated. Nothing was written.")
                 }
                 tenantScope = first.tenantScope
+                try Self.refuseEmptyScope(tenantScope, subjectKey, role)
             }
             let creates = created.map {
                 BindingChange(
@@ -877,6 +879,16 @@ public struct ManifestApi: Sendable {
             changes += unchanged + creates + updates + removes
         }
         return changes
+    }
+
+    /// An empty `tenant_scope` cannot be sent, and leaving it out would widen the assignment.
+    private static func refuseEmptyScope(_ tenantScope: [String]?, _ subject: String, _ role: String) throws {
+        if let tenantScope, tenantScope.isEmpty {
+            throw ManifestError(
+                "\"\(subject)\" holds role \"\(role)\" with an empty tenant_scope, which cannot be "
+                    + "carried to a new assignment. Make that assignment with roles.assignTo…, where "
+                    + "tenant_scope can be stated. Nothing was written.")
+        }
     }
 
     /// Apply a manifest, stopping at the first failure and NOT rolling back (§27.7).

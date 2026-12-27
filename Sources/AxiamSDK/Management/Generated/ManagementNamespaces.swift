@@ -1222,6 +1222,8 @@ public struct RolesApi: Sendable {
     public func assignToUser(roleID: String, body: AssignRoleToUserRequest) async throws {
         let pathParameters = ["role_id": roleID]
         let query: [(String, String)] = []
+        // A local check, before any I/O (PRECHECKS).
+        try ManagementChecks.tenantScopeNotEmpty(body)
         let payload = try ManagementCodec.encode(body)
         let data = try await client.managementSend(
             operation: "roles.assign_to_user",
@@ -1293,6 +1295,8 @@ public struct RolesApi: Sendable {
     public func assignToGroup(roleID: String, body: AssignRoleToGroupRequest) async throws {
         let pathParameters = ["role_id": roleID]
         let query: [(String, String)] = []
+        // A local check, before any I/O (PRECHECKS).
+        try ManagementChecks.tenantScopeNotEmpty(body)
         let payload = try ManagementCodec.encode(body)
         let data = try await client.managementSend(
             operation: "roles.assign_to_group",
@@ -1430,6 +1434,8 @@ public struct RolesApi: Sendable {
     ) async throws {
         let pathParameters = ["role_id": roleID]
         let query: [(String, String)] = []
+        // A local check, before any I/O (PRECHECKS).
+        try ManagementChecks.tenantScopeNotEmpty(body)
         let payload = try ManagementCodec.encode(body)
         let data = try await client.managementSend(
             operation: "roles.assign_to_service_account",

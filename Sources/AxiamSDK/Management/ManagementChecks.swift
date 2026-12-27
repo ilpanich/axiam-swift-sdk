@@ -29,6 +29,32 @@ enum ManagementChecks {
         }
     }
 
+    /// See ``refuseEmptyTenantScope(_:_:)``.
+    static func tenantScopeNotEmpty(_ body: AssignRoleToUserRequest) throws {
+        try refuseEmptyTenantScope("roles.assign_to_user", body.tenantScope)
+    }
+
+    /// See ``refuseEmptyTenantScope(_:_:)``.
+    static func tenantScopeNotEmpty(_ body: AssignRoleToGroupRequest) throws {
+        try refuseEmptyTenantScope("roles.assign_to_group", body.tenantScope)
+    }
+
+    /// See ``refuseEmptyTenantScope(_:_:)``.
+    static func tenantScopeNotEmpty(_ body: AssignRoleToServiceAccountRequest) throws {
+        try refuseEmptyTenantScope("roles.assign_to_service_account", body.tenantScope)
+    }
+
+    /// CONTRACT.md §5.2.3 rule 1: the server refuses `tenant_scope: []`, and leaving the member
+    /// out instead would assign the role for every tenant. So an empty list is refused here.
+    private static func refuseEmptyTenantScope(_ operation: String, _ tenantScope: [String]?) throws {
+        if let tenantScope, tenantScope.isEmpty {
+            throw refusal(
+                operation,
+                "tenant_scope is empty; leave it nil to assign for every tenant "
+                    + "(CONTRACT.md §5.2.3). Nothing was sent.")
+        }
+    }
+
     /// The SDK's local validation failure: §27.4 rule 7's `ValidationError`, which this SDK
     /// renders as a `NetworkError` with ``NetworkError/isValidation`` set.
     static func refusal(_ operation: String, _ message: String) -> AxiamError {

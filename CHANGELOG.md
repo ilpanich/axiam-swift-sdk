@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: an empty tenant scope is refused, not dropped (CONTRACT §5.2.3 rule 1)
+
+- `roles.assignTo…` with `tenantScope: []` now throws a validation error and sends nothing. Before,
+  the member was left out and the role was assigned for every tenant.
+- A role manifest refuses, before any write, to carry an empty `tenant_scope` the server holds.
+- **Upgrade note:** pass `nil`, not an empty array, to assign for every tenant.
+
 Conforms to the AXIAM SDK contract 1.75.
 **Do not release it before AXIAM 1.8.0, the first server release that implements contract 1.75.**
 

@@ -173,6 +173,24 @@ final class ManifestScopeTests: XCTestCase {
         }
     }
 
+    func testAnEmptyTenantScopeTheServerHoldsIsNeverCarriedAsAbsent() async throws {
+        for kind in Self.kinds {
+            let held = [Held(resource: "res-a", tenantScope: [])]
+            // A new assignment would carry it, and a changed `inherit` would re-make it.
+            for wanted in [Self.at("b"), Self.at("a", inherit: false)] {
+                let (client, transport) = try await ManagementFixture.signedIn(Self.reads(kind, held: held))
+                let before = transport.count
+                do {
+                    _ = try await client.manifest.apply(manifest(kind, [wanted]))
+                    XCTFail("expected a ManifestError")
+                } catch let error as ManifestError {
+                    XCTAssertTrue(error.message.contains("tenant_scope"), error.message)
+                }
+                XCTAssertTrue(transport.requests.dropFirst(before).allSatisfy { $0.method == "GET" })
+            }
+        }
+    }
+
     func testABindingOnAResourceStillToBeCreatedNeverMatchesTheTenantWideOne() async throws {
         for kind in Self.kinds {
             let (client, _) = try await ManagementFixture.signedIn(Self.reads(kind, held: [Held()]))
