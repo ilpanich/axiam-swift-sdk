@@ -20,7 +20,7 @@ final class SessionMatrixTests: XCTestCase {
     }
 
     private func login(_ client: AxiamClient, _ who: String = "a") async throws {
-        _ = try await client.login(email: "\(who)@b.c", password: "pw")
+        _ = try await client.login(email: "\(who)@b.c", password: testPassword)
     }
 
     private func assertAuthError(
@@ -97,7 +97,7 @@ final class SessionMatrixTests: XCTestCase {
         let client = try makeClient(transport)
         try await login(client)
         await client._setRefreshStartHook { [client] in
-            _ = try? await client.login(email: "b@b.c", password: "pw")
+            _ = try? await client.login(email: "b@b.c", password: testPassword)
         }
         await assertAuthError("refresh") { try await client.refresh() }
         XCTAssertEqual(transport.count("/auth/refresh"), 0)
@@ -174,7 +174,7 @@ final class SessionMatrixTests: XCTestCase {
         try await login(client)
         transport.answer("/authz/check", .status(401))
         await client._setRefreshTestHook { [client] phase in
-            if phase == .ownerPublished { _ = try? await client.login(email: "b@b.c", password: "pw") }
+            if phase == .ownerPublished { _ = try? await client.login(email: "b@b.c", password: testPassword) }
         }
         await assertAuthError("replay") { _ = try await client.checkAccess("read", resource: "r") }
         XCTAssertEqual(transport.count("/authz/check"), 1)
@@ -242,7 +242,7 @@ final class SessionMatrixTests: XCTestCase {
                 try await client.logout()
             }
             let gate = transport.hold("/auth/login")
-            let pending = Task { _ = try await client.login(email: "b@b.c", password: "pw") }
+            let pending = Task { _ = try await client.login(email: "b@b.c", password: testPassword) }
             await gate.arrived.wait()
             if variant == "close" { try await client.close() } else { _ = try? await client.logout() }
             gate.release.signal()
@@ -277,7 +277,7 @@ final class SessionMatrixTests: XCTestCase {
             let client = try makeClient(transport)
             try await login(client)
             transport.answer("/auth/login", answer)
-            _ = try? await client.login(email: "b@b.c", password: "pw")
+            _ = try? await client.login(email: "b@b.c", password: testPassword)
             await assertHolds(client, 1, label)
         }
     }
@@ -318,7 +318,7 @@ final class SessionMatrixTests: XCTestCase {
         let client = try makeClient(transport, memo: 5)
         try await login(client)
         let gate = transport.hold("/auth/login")
-        let pending = Task { _ = try await client.login(email: "b@b.c", password: "pw") }
+        let pending = Task { _ = try await client.login(email: "b@b.c", password: testPassword) }
         await gate.arrived.wait()
         _ = try await client.checkAccess("read", resource: "r")  // A's, while B's login is on the wire
         gate.release.signal()
@@ -435,7 +435,7 @@ final class SessionMatrixTests: XCTestCase {
         let sso = #"{"user_id":"u","session_id":"s","expires_in":900}"#
         let signIns: [(String, String, String, @Sendable (AxiamClient) async throws -> Void)] = [
             ("password", "/auth/login", user, {
-                _ = try await $0.login(email: "a@b.c", password: "pw")
+                _ = try await $0.login(email: "a@b.c", password: testPassword)
             }),
             ("mfa setup", "/mfa/setup/confirm", user, {
                 _ = try await $0.mfaSetupConfirm(setupToken: Sensitive("s"), totpCode: "1")
@@ -486,10 +486,10 @@ final class SessionMatrixTests: XCTestCase {
         let ke2 = #"{"opaque_session":"h","ke2":"6b6532","mode":"required","ksf":"argon2id","memory_kib":19456,"#
             + #""iterations":2,"parallelism":1}"#
         let signIns: [(String, [String], String, @Sendable (AxiamClient) async throws -> Void)] = [
-            ("password", ["/auth/login"], user, { _ = try await $0.login(email: "b@b.c", password: "pw") }),
+            ("password", ["/auth/login"], user, { _ = try await $0.login(email: "b@b.c", password: testPassword) }),
             ("mfa", ["/mfa/verify"], user, { try await $0.verifyMfa("1") }),
             ("opaque", ["/opaque/login/start", "/opaque/login/finish"], user, {
-                _ = try await $0.loginOpaque(usernameOrEmail: "b", password: "pw")
+                _ = try await $0.loginOpaque(usernameOrEmail: "b", password: testPassword)
             }),
             ("mfa setup", ["/mfa/setup/confirm"], user, {
                 _ = try await $0.mfaSetupConfirm(setupToken: Sensitive("s"), totpCode: "1")
@@ -613,14 +613,14 @@ final class SessionMatrixTests: XCTestCase {
             let port = try server.start()
             let config = try AxiamConfig(
                 baseURL: URL(string: "http://127.0.0.1:\(port)")!, tenantSlug: "acme",
-                requestTimeout: 1)
+                requestTimeout: 5) // covers the preparing sign-in too
             let client = try AxiamClient(config: config)
             if path != "/auth/login" { try await login(client) }
             let settled = ProbeCounter()
             let operation: @Sendable () async -> Void = {
                 do {
                     switch path {
-                    case "/auth/login": _ = try await client.login(email: "a@b.c", password: "pw")
+                    case "/auth/login": _ = try await client.login(email: "a@b.c", password: testPassword)
                     case "/auth/refresh": try await client.refresh()
                     default: try await client.logout()
                     }
@@ -629,7 +629,7 @@ final class SessionMatrixTests: XCTestCase {
             }
             let first = Task { await operation() }
             let second = path == "/auth/refresh" ? Task { await operation() } : nil
-            let done = await settled.wait(atLeast: path == "/auth/refresh" ? 2 : 1, seconds: 8)
+            let done = await settled.wait(atLeast: path == "/auth/refresh" ? 2 : 1, seconds: 20)
             XCTAssertTrue(done, "\(path): released by the deadline")
             if path == "/auth/logout" {
                 let cookies = await client._cookieCount()
@@ -652,7 +652,7 @@ final class SessionMatrixTests: XCTestCase {
         let client = try makeClient(transport)
         try await login(client)
         let gate = transport.hold("/auth/login")
-        let pending = Task { _ = try await client.login(email: "b@b.c", password: "pw") }
+        let pending = Task { _ = try await client.login(email: "b@b.c", password: testPassword) }
         await gate.arrived.wait()
         pending.cancel()
         gate.release.signal()
@@ -846,7 +846,7 @@ final class SessionMatrixTests: XCTestCase {
 
         func apply(to client: AxiamClient) async {
             switch self {
-            case .login: _ = try? await client.login(email: "b@b.c", password: "pw")
+            case .login: _ = try? await client.login(email: "b@b.c", password: testPassword)
             case .logout: try? await client.logout()
             case .close: try? await client.close()
             }

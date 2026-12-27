@@ -32,10 +32,10 @@ final class SessionBoundaryTests: XCTestCase {
         for (label, call) in calls {
             let transport = SessionTransport(holdFirst: true, heldStatus: 401)
             let client = try makeClient(transport)
-            _ = try await client.login(email: "a@b.c", password: "pw")
+            _ = try await client.login(email: "a@b.c", password: testPassword)
             let pending = Task { try await call(client) }
             await transport.held.wait()
-            _ = try await client.login(email: "b@b.c", password: "pw")
+            _ = try await client.login(email: "b@b.c", password: testPassword)
             transport.release.signal()
 
             await assertAuthError(label) { try await pending.value }
@@ -54,10 +54,10 @@ final class SessionBoundaryTests: XCTestCase {
         let transport = SessionTransport(holdFirst: true, heldStatus: 503)
         let client = try makeClient(transport)
         await client._setRetryTestSeams(jitter: { 0 }, sleep: { _ in })
-        _ = try await client.login(email: "a@b.c", password: "pw")
+        _ = try await client.login(email: "a@b.c", password: testPassword)
         let pending = Task { _ = try await client.checkAccess("read", resource: "r") }
         await transport.held.wait()
-        _ = try await client.login(email: "b@b.c", password: "pw")
+        _ = try await client.login(email: "b@b.c", password: testPassword)
         transport.release.signal()
 
         await assertAuthError("retry") { try await pending.value }
@@ -70,7 +70,7 @@ final class SessionBoundaryTests: XCTestCase {
         for answer in [SessionTransport.Logout.noContent, .serverError, .timeout] {
             let transport = SessionTransport(logout: answer)
             let client = try makeClient(transport)
-            _ = try await client.login(email: "a@b.c", password: "pw")
+            _ = try await client.login(email: "a@b.c", password: testPassword)
             do {
                 try await client.logout()
                 XCTAssertEqual(answer, .noContent, "a failed logout surfaces its error")
@@ -96,7 +96,7 @@ final class SessionBoundaryTests: XCTestCase {
             XCTAssertEqual(transport.total, before, "\(answer): no wire call")
 
             // A new login works as before.
-            _ = try await client.login(email: "a@b.c", password: "pw")
+            _ = try await client.login(email: "a@b.c", password: testPassword)
             _ = try await client.checkAccess("read", resource: "r")
         }
     }
@@ -106,7 +106,7 @@ final class SessionBoundaryTests: XCTestCase {
     func testAnExpiredAccessCookieIsStillRefreshed() async throws {
         let transport = SessionTransport(rejectFirst: true)
         let client = try makeClient(transport)
-        _ = try await client.login(email: "a@b.c", password: "pw")
+        _ = try await client.login(email: "a@b.c", password: testPassword)
         await client._expireAccessCookie()
         _ = try await client.checkAccess("read", resource: "r")
         XCTAssertEqual(transport.refreshes, 1)

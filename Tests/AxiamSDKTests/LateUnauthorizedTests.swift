@@ -15,7 +15,7 @@ final class LateUnauthorizedTests: XCTestCase {
             tenantID: "11111111-1111-4111-8111-111111111111",
             orgID: "11111111-1111-4111-8111-111111111111")
         let client = AxiamClient(config: config, transport: transport)
-        _ = try await client.login(email: "a@b.c", password: "pw")
+        _ = try await client.login(email: "a@b.c", password: testPassword)
         transport.answer(suffix, ok)
 
         transport.answerOnce(suffix, .status(401))

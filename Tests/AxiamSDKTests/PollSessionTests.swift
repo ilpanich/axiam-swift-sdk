@@ -9,7 +9,7 @@ final class PollSessionTests: XCTestCase {
 
         func apply(to client: AxiamClient) async {
             switch self {
-            case .login: _ = try? await client.login(email: "b@b.c", password: "pw")
+            case .login: _ = try? await client.login(email: "b@b.c", password: testPassword)
             case .logout: try? await client.logout()
             case .tenantSwitch: try? await client.actingTenant(UUID())
             case .close: try? await client.close()

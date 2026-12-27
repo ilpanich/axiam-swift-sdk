@@ -17,11 +17,11 @@ final class SignInOrderTests: XCTestCase {
             baseURL: URL(string: "http://127.0.0.1")!, tenantSlug: "acme", orgSlug: "globex")
         let client = AxiamClient(config: config, transport: transport)
         let gateA = transport.hold("/auth/login")
-        let a = Task { try await client.login(email: "a@b.c", password: "pw") }
+        let a = Task { try await client.login(email: "a@b.c", password: testPassword) }
         await gateA.arrived.wait()
         if let secondAnswer { transport.answer("/auth/login", secondAnswer) }
         let gateB = transport.hold("/auth/login")
-        let b = Task { try await client.login(email: "b@b.c", password: "pw") }
+        let b = Task { try await client.login(email: "b@b.c", password: testPassword) }
         await gateB.arrived.wait()
         if secondFirst {
             gateB.release.signal()
@@ -67,13 +67,13 @@ final class SignInOrderTests: XCTestCase {
                 let config = try AxiamConfig(
                     baseURL: URL(string: "http://127.0.0.1")!, tenantSlug: "acme", orgSlug: "globex")
                 let client = AxiamClient(config: config, transport: transport)
-                if overtakenBy == "logout" { _ = try await client.login(email: "z@b.c", password: "pw") }
+                if overtakenBy == "logout" { _ = try await client.login(email: "z@b.c", password: testPassword) }
                 transport.answerOnce("/auth/login", answer)
                 let gate = transport.hold("/auth/login")
-                let pending = Task { try await client.login(email: "a@b.c", password: "pw") }
+                let pending = Task { try await client.login(email: "a@b.c", password: testPassword) }
                 await gate.arrived.wait()
                 switch overtakenBy {
-                case "login": _ = try await client.login(email: "b@b.c", password: "pw")
+                case "login": _ = try await client.login(email: "b@b.c", password: testPassword)
                 case "logout": try await client.logout()
                 default: try await client.close()
                 }

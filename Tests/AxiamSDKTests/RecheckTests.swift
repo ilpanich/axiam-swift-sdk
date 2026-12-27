@@ -25,7 +25,7 @@ final class RecheckTests: XCTestCase {
 
     private static let signIns: [(label: String, path: String, body: String, call: SignIn)] = [
         ("password", "/auth/login", loginBody, {
-            _ = try await $0.login(email: "b@b.c", password: "pw")
+            _ = try await $0.login(email: "b@b.c", password: testPassword)
         }),
         ("mfa", "/auth/mfa/verify", loginBody, { try await $0.verifyMfa("123456") }),
         ("mfa setup", "/auth/mfa/setup/confirm", loginBody, {
@@ -53,10 +53,10 @@ final class RecheckTests: XCTestCase {
                 let label = "\(signIn.label), \(name)"
                 let transport = GateTransport()
                 let client = try makeClient(transport)
-                _ = try await client.login(email: "a@b.c", password: "pw")
+                _ = try await client.login(email: "a@b.c", password: testPassword)
                 // A challenge changes nothing and gives `verifyMfa` its token.
                 transport.answerOnce("/auth/login", .body(202, Self.challenge, []))
-                _ = try await client.login(email: "b@b.c", password: "pw")
+                _ = try await client.login(email: "b@b.c", password: testPassword)
                 transport.answer(signIn.path, .body(200, signIn.body, headers))
 
                 do {
@@ -97,7 +97,7 @@ final class RecheckTests: XCTestCase {
         for (path, ok, operation) in operations {
             let transport = GateTransport()
             let client = try makeClient(transport)
-            _ = try await client.login(email: "a@b.c", password: "pw")
+            _ = try await client.login(email: "a@b.c", password: testPassword)
             transport.answer(path, ok)
             transport.answerOnce(path, .status(401))
             do { try await operation(client) } catch { XCTFail("\(path): \(error)") }
@@ -127,7 +127,7 @@ final class RecheckTests: XCTestCase {
         for (path, operation) in operations {
             let transport = GateTransport()
             let client = try makeClient(transport)
-            _ = try await client.login(email: "a@b.c", password: "pw")
+            _ = try await client.login(email: "a@b.c", password: testPassword)
             transport.answer(path, .status(401))
             do { try await operation(client); XCTFail("\(path): expected an error") } catch {}
             XCTAssertEqual(transport.count(path), 1, path)

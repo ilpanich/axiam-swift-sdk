@@ -13,7 +13,7 @@ final class LogoutDuringRefreshTests: XCTestCase {
         let config = try AxiamConfig(
             baseURL: URL(string: "http://127.0.0.1")!, tenantSlug: "acme", orgSlug: "globex")
         let client = AxiamClient(config: config, transport: transport)
-        _ = try await client.login(email: "a@b.c", password: "pw")
+        _ = try await client.login(email: "a@b.c", password: testPassword)
         if expired { await client._expireAccessCookie() }
         if let answer { transport.answer("/auth/refresh", answer) }
         let gate = transport.hold("/auth/refresh")

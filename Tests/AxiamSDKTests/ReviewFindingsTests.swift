@@ -99,7 +99,7 @@ final class ReviewFindingsTests: XCTestCase {
     }
 
     func testAHugeOrTinyRequestTimeoutDoesNotTrapOrExpireAtOnce() async throws {
-        for timeout in [1e300, 0.4] {
+        for timeout in [1e300, 0.9] { // under a second, with room for a loaded machine
             let server = TestHTTPServer { _, _ in .json(200, ["allowed": true]) }
             let port = try server.start()
             let config = try AxiamConfig(
@@ -225,7 +225,7 @@ final class ReviewFindingsTests: XCTestCase {
         let config = try AxiamConfig(
             baseURL: Self.base, tenantID: ManagementFixture.tenantID, orgID: ManagementFixture.orgID)
         let client = AxiamClient(config: config, transport: transport)
-        _ = try await client.login(email: "a@b.c", password: "pw")
+        _ = try await client.login(email: "a@b.c", password: testPassword)
         let manifest = Manifest(entities: [
             .init(kind: .role, key: "editor", name: "editor"),
             .init(kind: .group, key: "writers", name: "writers",

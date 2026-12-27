@@ -70,7 +70,7 @@ final class PagingCapTests: XCTestCase {
             tenantID: ManagementFixture.tenantID, orgID: ManagementFixture.orgID)
         let transport = OffsetIgnoringTransport()
         let client = AxiamClient(config: config, transport: transport)
-        _ = try await client.login(email: "a@b.c", password: "pw")
+        _ = try await client.login(email: "a@b.c", password: testPassword)
 
         let organizations = try await client.organizations.listAll().collect()
 
@@ -83,7 +83,7 @@ final class PagingCapTests: XCTestCase {
             baseURL: URL(string: "https://iam.example.com")!,
             tenantID: ManagementFixture.tenantID, orgID: ManagementFixture.orgID)
         let client = AxiamClient(config: config, transport: transport)
-        _ = try await client.login(email: "a@b.c", password: "pw")
+        _ = try await client.login(email: "a@b.c", password: testPassword)
         return client
     }
 

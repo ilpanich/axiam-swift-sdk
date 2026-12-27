@@ -82,7 +82,7 @@ final class D5ConformanceTests: XCTestCase {
         // blip into a hard rejection the caller cannot interpret.
         let transport = ScriptedTransport(statuses: [503])
         let client = try await makeClient(transport: transport)
-        await XCTAssertThrowsErrorAsync(try await client.login(email: "u@example.com", password: "pw"))
+        await XCTAssertThrowsErrorAsync(try await client.login(email: "u@example.com", password: testPassword))
         XCTAssertEqual(transport.requestCount, 1)
     }
 
@@ -339,7 +339,7 @@ final class D5ConformanceTests: XCTestCase {
         XCTAssertEqual(transport.requestCount, afterLogout)
 
         transport.setBody(TestKit.loginSuccessBody())
-        _ = try await client.login(email: "u", password: "p")
+        _ = try await client.login(email: "u", password: testPassword)
         transport.setBody(["allowed": true, "reason_code": "allowed"])
         let afterLogin = transport.requestCount
         _ = try await client.checkAccess("read", resource: "r-1")
@@ -379,7 +379,7 @@ final class D5ConformanceTests: XCTestCase {
         try await client.close()
 
         await XCTAssertThrowsErrorAsync(try await client.checkAccess("read", resource: "r-1"))
-        await XCTAssertThrowsErrorAsync(try await client.login(email: "u", password: "p"))
+        await XCTAssertThrowsErrorAsync(try await client.login(email: "u", password: testPassword))
         await XCTAssertThrowsErrorAsync(try await client.logout())
         await XCTAssertThrowsErrorAsync(try await client.refresh())
         await XCTAssertThrowsErrorAsync(try await client.batchCheck([]))
