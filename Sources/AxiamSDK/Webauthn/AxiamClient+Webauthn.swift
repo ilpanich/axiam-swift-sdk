@@ -28,6 +28,8 @@ extension AxiamClient {
     /// tenant's attestation policy needs FIDO metadata the server cannot reach: a
     /// configuration state, not a transient one, and §24.4 rule 2 deliberately does not
     /// retry it.
+    ///
+    /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
     public func webauthnRegisterStart() async throws -> WebauthnChallenge {
         try ensureOpen()
         try ensureSignedIn()
@@ -39,6 +41,8 @@ extension AxiamClient {
 
     /// `POST /api/v1/auth/webauthn/register/finish` (CONTRACT.md §24.1) — hand the
     /// authenticator's answer back and store the credential.
+    ///
+    /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
     ///
     /// - Parameters:
     ///   - stateToken: the token from ``webauthnRegisterStart()``.

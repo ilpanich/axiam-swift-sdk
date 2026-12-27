@@ -1827,7 +1827,8 @@ extension LoginSuccessResponse {
             orgID: user.org_id,
             // §5.2.3: a present-but-empty list stays `nil`. It would read as "reaches
             // nothing", the exact opposite of what an omitted field means here.
-            reachableTenantIDs: user.reachable_tenant_ids.flatMap { $0.isEmpty ? nil : $0 }
+            reachableTenantIDs: user.reachable_tenant_ids.flatMap { $0.isEmpty ? nil : $0 },
+            actingTenantName: user.tenant_name
         )
     }
 }

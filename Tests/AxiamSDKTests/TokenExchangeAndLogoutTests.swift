@@ -119,6 +119,24 @@ final class TokenExchangeAndLogoutTests: XCTestCase {
         }
     }
 
+    /// §15.2 rule 11, contract 1.75: sent once and unchanged, and not at all without it. It is not
+    /// checked here: the server answers `invalid_request` for a bad one.
+    func testClientIPIsSentOnceAndUnchangedAndNotAtAllWithoutIt() async throws {
+        try await withServiceClient(router: makeRouter(tokenBody: narrowedToken)) { client, server in
+            for ip in ["2001:DB8::1", "203.0.113.7", "not an address", nil] {
+                _ = try await client.tokenExchange(
+                    subjectToken: Sensitive("t"), subjectTokenType: AxiamClient.accessTokenType, clientIP: ip)
+                let form = String(
+                    decoding: try XCTUnwrap(server.state.requests(pathContaining: "/oauth2/token").last).body,
+                    as: UTF8.self)
+                let sent = form.split(separator: "&").filter { $0.hasPrefix("axiam_client_ip=") }.map {
+                    $0.dropFirst("axiam_client_ip=".count).replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+                }
+                XCTAssertEqual(sent, ip.map { [$0] } ?? [])
+            }
+        }
+    }
+
     func testUnauthorizedClientSurfacesVerbatimWithNoRetryAndNoRewriting() async throws {
         // §15.2 rule 2: it means "this client may not exchange" or "may not impersonate". Both
         // are registration facts an operator must fix; retrying or reworking the request into a

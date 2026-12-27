@@ -4,7 +4,7 @@
 
 import Foundation
 
-// CONTRACT.md §27 namespace handles — 206 operations across 29 of them.
+// CONTRACT.md §27 namespace handles — 207 operations across 29 of them.
 //
 // §27.2 rule 1: a handle is cheap and stateless. It holds the client and a scope of two
 // optional strings, acquiring one performs no I/O, and every accessor below builds a fresh one
@@ -205,6 +205,9 @@ public struct TenantsApi: Sendable {
 
     /// `GET /api/v1/organizations/{org_id}/tenants/{tenant_id}`
     ///
+    /// For organization-level principals only: a tenant-level caller is `403` whatever its
+    /// roles grant (§34.11 (b)). So is one whose reach does not cover the tenant.
+    ///
     /// - Parameter tenantID: The `{tenant_id}` path parameter.
     public func get(tenantID: String) async throws -> Tenant {
         let pathParameters = ["tenant_id": tenantID]
@@ -264,6 +267,9 @@ public struct TenantsApi: Sendable {
     }
 
     /// `POST /api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export`
+    ///
+    /// For organization-level principals only: a tenant-level caller is `403` whatever its
+    /// roles grant (§34.11 (b)). So is one whose reach does not cover the tenant.
     ///
     /// - Parameter tenantID: The `{tenant_id}` path parameter.
     public func exportAudit(tenantID: String) async throws {
@@ -390,6 +396,11 @@ public struct UsersApi: Sendable {
 
     /// `PUT /api/v1/users/{user_id}`
     ///
+    /// `409` for `status` `.active` or `.pendingVerification` on an account with an open
+    /// account-lock report (resolve it with `resolveLockReport`), and for any status write on a
+    /// deleted or anonymized account. On your **own** account it takes a console sign-in only:
+    /// a token minted for an OAuth2 client is `403` (§34.11 (a)).
+    ///
     /// - Parameter userID: The `{user_id}` path parameter.
     /// - Parameter body: The request body.
     public func update(userID: String, body: UpdateUserRequest) async throws -> UserResponse {
@@ -410,6 +421,9 @@ public struct UsersApi: Sendable {
     }
 
     /// `DELETE /api/v1/users/{user_id}`
+    ///
+    /// On your **own** account it takes a console sign-in only: a token minted for an OAuth2
+    /// client is `403` (§34.11 (a)).
     ///
     /// - Parameter userID: The `{user_id}` path parameter.
     public func delete(userID: String) async throws {
@@ -451,6 +465,9 @@ public struct UsersApi: Sendable {
 
     /// `DELETE /api/v1/users/{user_id}/mfa-methods/{method_id}`
     ///
+    /// On your **own** account it takes a console sign-in only: a token minted for an OAuth2
+    /// client is `403` (§34.11 (a)).
+    ///
     /// - Parameter userID: The `{user_id}` path parameter.
     /// - Parameter methodID: The `{method_id}` path parameter.
     /// - Parameter currentPassword: The caller's current password, required by the server when
@@ -484,6 +501,9 @@ public struct UsersApi: Sendable {
 
     /// `POST /api/v1/users/{user_id}/reset-mfa`
     ///
+    /// On your **own** account it takes a console sign-in only: a token minted for an OAuth2
+    /// client is `403` (§34.11 (a)).
+    ///
     /// - Parameter userID: The `{user_id}` path parameter.
     /// - Parameter currentPassword: The caller's current password, required by the server when
     /// the target is the caller's OWN account (CONTRACT.md §5.2 rule 4, §27.16 (d)). Given, the
@@ -511,6 +531,11 @@ public struct UsersApi: Sendable {
     }
 
     /// `POST /api/v1/users/{user_id}/unlock`
+    ///
+    /// `409` while the account has an open account-lock report -- resolve it with
+    /// `resolveLockReport` -- or when the account is a tombstone (§27.16 (c)). Do not take
+    /// `active` for granted after it: a directory account can come back `inactive` (§27.17
+    /// (r)).
     ///
     /// - Parameter userID: The `{user_id}` path parameter.
     public func unlock(userID: String) async throws -> UserResponse {
@@ -2505,6 +2530,9 @@ public struct CaCertificatesApi: Sendable {
     /// `items.count`. To walk every page, use `listSigningCasAll(page:)` — §27.4 rule 4's
     /// auto-paging form.
     ///
+    /// For a tenant other than your own it takes an organization-level principal: a
+    /// tenant-level caller is `403` (§34.11 (b)).
+    ///
     /// - Parameter tenantID: The `{tenant_id}` path parameter.
     /// - Parameter page: Which page to fetch; defaults to the first.
     public func listSigningCas(
@@ -3112,6 +3140,31 @@ public struct Oauth2ClientsApi: Sendable {
         return try ManagementCodec.decode([RegistrationTokenResponse].self, from: data)
     }
 
+    /// `DELETE /api/v1/oauth2-clients/registration-tokens/{token_id}`
+    ///
+    /// `404`: not a token of the acting tenant, or already cleaned up. `409`: the token has
+    /// been used; if a client was registered with it, delete that client. Repeating a
+    /// revocation succeeds (§27.1, contract 1.75).
+    ///
+    /// - Parameter tokenID: The `{token_id}` path parameter.
+    public func revokeRegistrationToken(tokenID: String) async throws {
+        let pathParameters = ["token_id": tokenID]
+        let query: [(String, String)] = []
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "oauth2_clients.revoke_registration_token",
+            method: .delete,
+            template: "/api/v1/oauth2-clients/registration-tokens/{token_id}",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
+        // server that started sending one does not silently change what this returns.
+        _ = data
+    }
+
 }
 
 /// Upstream IdP configuration and the per-user links it produces.
@@ -3229,7 +3282,8 @@ public struct FederationApi: Sendable {
     /// `authorizationEndpoint`, `tokenEndpoint`, `userinfoEndpoint`, `appleTeamID`,
     /// `appleKeyID` and `buttonIcon` -- are `String??`: `.some(nil)` is sent as `null` and
     /// clears the value (§27.15 note 8). An `OAuth2` configuration's three endpoints cannot be
-    /// cleared (`400`), and `appleTeamID` / `appleKeyID` clear only together.
+    /// cleared (`400`), and `appleTeamID` / `appleKeyID` clear only together; setting or
+    /// clearing them needs `clientSecret` in the same request (§27.17 (h)).
     /// `allowSha1Signatures` and `idpMetadataSigningCertPEM` apply to SAML configurations only
     /// (`400` otherwise).
     ///
@@ -3537,6 +3591,10 @@ public struct EmailConfigApi: Sendable {
     }
 
     /// `GET /api/v1/organizations/{org_id}/email-config`
+    ///
+    /// For organization-level principals only: a tenant-level caller is `403` whatever its
+    /// roles grant (§34.11 (b)). So is one whose role assignments are restricted to particular
+    /// tenants.
     public func getOrg() async throws -> EmailConfig {
         let pathParameters: [String: String] = [:]
         let query: [(String, String)] = []
@@ -3738,7 +3796,10 @@ public struct DirectoryApi: Sendable {
     /// `bindSecret` is required while the tenant has no configuration; otherwise absent keeps
     /// the stored secret. Every other optional member left `nil` is **reset to its default**.
     /// An enabled directory and an effective `opaque_mode = required` never coexist (`409`);
-    /// without the deployment's directory key a write carrying a secret is `503`.
+    /// without the deployment's directory key a write carrying a secret is `503`. Map
+    /// `externalID` only to a directory attribute that users cannot write themselves: it
+    /// decides which account an entry is (§30.3 rule 11). The server answers `400` for the
+    /// commonly writable ones.
     ///
     /// - Parameter body: The request body.
     public func set(body: SetDirectoryConfig) async throws -> DirectoryConfig {
@@ -3766,7 +3827,9 @@ public struct DirectoryApi: Sendable {
     /// `400` and changes nothing; the SDK holds no copy of the secret to re-send. A member left
     /// `nil` is not sent and stays as stored; `groupBaseDn` / `groupFilter` set to `.some(nil)`
     /// are sent as `null` and clear the value. An enabled directory and an effective
-    /// `opaque_mode = required` never coexist (`409`).
+    /// `opaque_mode = required` never coexist (`409`). Map `externalID` only to a directory
+    /// attribute that users cannot write themselves: it decides which account an entry is
+    /// (§30.3 rule 11). The server answers `400` for the commonly writable ones.
     ///
     /// - Parameter body: The request body.
     public func update(body: UpdateDirectoryConfig) async throws -> DirectoryConfig {
@@ -4894,6 +4957,10 @@ public struct SettingsApi: Sendable {
     }
 
     /// `GET /api/v1/organizations/{org_id}/settings`
+    ///
+    /// For organization-level principals only: a tenant-level caller is `403` whatever its
+    /// roles grant (§34.11 (b)). So is one whose role assignments are restricted to particular
+    /// tenants.
     public func getOrg() async throws -> SecuritySettings {
         let pathParameters: [String: String] = [:]
         let query: [(String, String)] = []
@@ -4911,6 +4978,10 @@ public struct SettingsApi: Sendable {
     }
 
     /// `PUT /api/v1/organizations/{org_id}/settings`
+    ///
+    /// For organization-level principals only: a tenant-level caller is `403` whatever its
+    /// roles grant (§34.11 (b)). So is one whose role assignments are restricted to particular
+    /// tenants.
     ///
     /// - Parameter body: The request body.
     public func setOrg(body: SetOrgSettings) async throws -> SecuritySettings {
@@ -5477,6 +5548,11 @@ public struct AuditApi: Sendable {
     /// `items.count`. To walk every page, use `listSystemAll(page:)` — §27.4 rule 4's
     /// auto-paging form.
     ///
+    /// For organization-level principals only: a tenant-level caller is `403` whatever its
+    /// roles grant (§34.11 (b)). So is one whose role assignments are restricted to particular
+    /// tenants. It returns the entries of your organization, `organizationID` set; an empty
+    /// page is a correct answer (§34.11 (c)).
+    ///
     /// - Parameter page: Which page to fetch; defaults to the first.
     /// - Parameter actorID: The optional `actor_id` query parameter.
     /// - Parameter action: The optional `action` query parameter.
@@ -5585,6 +5661,9 @@ public struct PrivacyApi: Sendable {
     }
 
     /// `POST /api/v1/account/export`
+    ///
+    /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
+    /// A relying party sends its user to the AXIAM console.
     public func requestExport() async throws {
         let pathParameters: [String: String] = [:]
         let query: [(String, String)] = []
@@ -5604,6 +5683,9 @@ public struct PrivacyApi: Sendable {
     }
 
     /// `GET /api/v1/account/export/{token}`
+    ///
+    /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
+    /// A relying party sends its user to the AXIAM console.
     ///
     /// - Parameter token: The `{token}` path parameter.
     public func downloadExport(token: String) async throws {
@@ -5625,6 +5707,9 @@ public struct PrivacyApi: Sendable {
     }
 
     /// `POST /api/v1/account/delete`
+    ///
+    /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
+    /// A relying party sends its user to the AXIAM console.
     public func requestDelete() async throws {
         let pathParameters: [String: String] = [:]
         let query: [(String, String)] = []
@@ -5690,6 +5775,9 @@ public struct PrivacyApi: Sendable {
     ///
     /// `POST /api/v1/account/consents/oidc-scopes`
     ///
+    /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
+    /// A relying party sends its user to the AXIAM console.
+    ///
     /// - Parameter body: The request body.
     public func grantScopeConsent(body: GrantScopeConsent) async throws {
         let pathParameters: [String: String] = [:]
@@ -5712,6 +5800,9 @@ public struct PrivacyApi: Sendable {
     /// `DELETE /api/v1/account/consents/oidc-scopes/{client_id}` — withdraw.
     ///
     /// `DELETE /api/v1/account/consents/oidc-scopes/{client_id}`
+    ///
+    /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
+    /// A relying party sends its user to the AXIAM console.
     ///
     /// - Parameter clientID: The `{client_id}` path parameter.
     public func withdrawScopeConsent(clientID: String) async throws {

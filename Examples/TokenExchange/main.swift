@@ -48,7 +48,11 @@ do {
         subjectTokenType: AxiamClient.accessTokenType,
         actorToken: actor.accessToken,
         scopes: ["orders:read"],
-        audience: env("AXIAM_AUDIENCE", default: "inventory-service"))
+        audience: env("AXIAM_AUDIENCE", default: "inventory-service"),
+        // Optional: the user's address as this gateway saw it, for the server's audit log. Nothing
+        // is decided on it. Take it from the connection or from a proxy you trust; the SDK never
+        // reads a header for you (§15.2 rule 11).
+        clientIP: ProcessInfo.processInfo.environment["AXIAM_CLIENT_IP"])
 
     // Read the granted scope rather than assuming you got what you asked for: §15.2 rule 7 says
     // it may be narrower even on success, when your registration bounds the subject's.

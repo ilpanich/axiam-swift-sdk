@@ -7,13 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Implements parts of the AXIAM SDK contract 1.75. This is not a statement of conformance.
+Conforms to the AXIAM SDK contract 1.75.
 **Do not release it before AXIAM 1.8.0, the first server release that implements contract 1.75.**
+
+### Added: contract 1.75 management surface, and the end user's address on a token exchange
+
+Vendors `CONTRACT.md` 1.75 with its `openapi.json` and `management-registry.json` (207 operations).
+
+- **`oauth2Clients.revokeRegistrationToken(tokenID:)`** ends an initial access token that has not been
+  used; `RegistrationTokenResponse.revokedAt`. Needs AXIAM 1.8.0 or later.
+- **`tokenExchange(… clientIP:)`** sends the end user's address as `axiam_client_ip`, as given. Never
+  taken from a request header, never logged. AXIAM before 1.8.0 ignores it.
+- **`AxiamUser.actingTenantName`**: the display name of the acting tenant, a label only.
+- New model members: `managesAccounts` of a federation configuration; `allowedClientIds` and `singleUse`
+  of its `tokenExchange` block; `secretGraceSecs` and `previousSecretExpiresAt` of a webhook;
+  `previousStatus` of an account-lock report.
+- A federation configuration of a server up to AXIAM 1.7.1 reads `managesAccounts`, `allowedClientIds`
+  and `singleUse` as `false`, an empty list and `false`.
+- **Upgrade note:** `FederationConfigResponse.init` and `TokenExchangeTrustResponse.init` have new required
+  parameters. Only code or test data that builds such a response by hand must add them. A reference to
+  `tokenExchange` as a function value names one more parameter.
 
 ### Fixed: a sign-in sends nothing of the previous session (CONTRACT §9 rule 10)
 
 - The access, refresh and CSRF cookies, the device bearer token and `X-CSRF-Token` of the session before
   it stay behind. The provider sign-in's binding cookie and cookies that are not AXIAM's are still sent.
+
+### Documentation
+
+- The conformance statement is now contract 1.75 as a whole.
+- Which attribute may be mapped to `external_id`; which operations take a console sign-in only, and which
+  an organization-level principal only; the permission `authz:check_as` that `requireAccess` needs.
 
 ### Added: provider linking without a password, and link offers (CONTRACT §38, contract 1.75)
 

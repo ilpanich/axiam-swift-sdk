@@ -117,9 +117,13 @@ EXPLICIT_NULL_FIELDS = {
 # as a fixed value when absent rather than failing the whole response. Keyed by (schema, wire
 # name); the value is the Swift literal. Contract 1.60 §27.15 note 6: a
 # `FederationConfigResponse` without `allow_sha1_signatures` (a pre-1.0.0 server) decodes as
-# `false`. The property stays non-optional -- absent and `false` mean the same thing here.
+# `false`. Contract 1.75 §27.17 (p): the other three, of a server older than 1.8.0. The
+# property stays non-optional -- absent and the default mean the same thing here.
 DEFAULT_WHEN_ABSENT: dict[tuple[str, str], str] = {
     ("FederationConfigResponse", "allow_sha1_signatures"): "false",
+    ("FederationConfigResponse", "manages_accounts"): "false",
+    ("TokenExchangeTrustResponse", "allowed_client_ids"): "[]",
+    ("TokenExchangeTrustResponse", "single_use"): "false",
 }
 
 # Field documentation the contract makes an SDK state "where it documents the field"
@@ -148,7 +152,9 @@ CALL_SITE_NOTES: dict[str, str] = {
         "configuration; otherwise absent keeps the stored secret. Every other optional "
         "member left `nil` is **reset to its default**. An enabled directory and an "
         "effective `opaque_mode = required` never coexist (`409`); without the deployment's "
-        "directory key a write carrying a secret is `503`."
+        "directory key a write carrying a secret is `503`. Map `externalID` only to a "
+        "directory attribute that users cannot write themselves: it decides which account an "
+        "entry is (§30.3 rule 11). The server answers `400` for the commonly writable ones."
     ),
     "directory.update": (
         "**Moving the connection requires the secret again** (§30.3 rule 2): an `update` "
@@ -156,7 +162,26 @@ CALL_SITE_NOTES: dict[str, str] = {
         "is refused `400` and changes nothing; the SDK holds no copy of the secret to "
         "re-send. A member left `nil` is not sent and stays as stored; `groupBaseDn` / "
         "`groupFilter` set to `.some(nil)` are sent as `null` and clear the value. An "
-        "enabled directory and an effective `opaque_mode = required` never coexist (`409`)."
+        "enabled directory and an effective `opaque_mode = required` never coexist (`409`). Map "
+        "`externalID` only to a directory attribute that users cannot write themselves: it "
+        "decides which account an entry is (§30.3 rule 11). The server answers `400` for the "
+        "commonly writable ones."
+    ),
+    "users.update": (
+        "`409` for `status` `.active` or `.pendingVerification` on an account with an open "
+        "account-lock report (resolve it with `resolveLockReport`), and for any status write "
+        "on a deleted or anonymized account."
+    ),
+    "users.unlock": (
+        "`409` while the account has an open account-lock report -- resolve it with "
+        "`resolveLockReport` -- or when the account is a tombstone (§27.16 (c)). Do not take "
+        "`active` for granted after it: a directory account can come back `inactive` "
+        "(§27.17 (r))."
+    ),
+    "oauth2_clients.revoke_registration_token": (
+        "`404`: not a token of the acting tenant, or already cleaned up. `409`: the token has "
+        "been used; if a client was registered with it, delete that client. Repeating a "
+        "revocation succeeds (§27.1, contract 1.75)."
     ),
     "federation.update_config": (
         "A member left `nil` is not sent and stays as stored. The ten nullable strings -- "
@@ -164,7 +189,8 @@ CALL_SITE_NOTES: dict[str, str] = {
         "`authorizationEndpoint`, `tokenEndpoint`, `userinfoEndpoint`, `appleTeamID`, "
         "`appleKeyID` and `buttonIcon` -- are `String??`: `.some(nil)` is sent as `null` and "
         "clears the value (§27.15 note 8). An `OAuth2` configuration's three endpoints cannot "
-        "be cleared (`400`), and `appleTeamID` / `appleKeyID` clear only together. "
+        "be cleared (`400`), and `appleTeamID` / `appleKeyID` clear only together; setting or "
+        "clearing them needs `clientSecret` in the same request (§27.17 (h)). "
         "`allowSha1Signatures` and `idpMetadataSigningCertPEM` apply to SAML configurations "
         "only (`400` otherwise)."
     ),
@@ -274,6 +300,50 @@ CALL_SITE_NOTES: dict[str, str] = {
         "five minutes of the last one, or for a disabled target."
     ),
 }
+
+# §34.11: which principal an operation takes. Appended to any note of the operation above.
+CONSOLE_ONLY = (
+    "Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)). A "
+    "relying party sends its user to the AXIAM console."
+)
+OWN_ACCOUNT_CONSOLE_ONLY = (
+    "On your **own** account it takes a console sign-in only: a token minted for an OAuth2 client "
+    "is `403` (§34.11 (a))."
+)
+ORGANIZATION_ONLY = (
+    "For organization-level principals only: a tenant-level caller is `403` whatever its roles "
+    "grant (§34.11 (b))."
+)
+WHOLE_ORGANIZATION_ONLY = (
+    f"{ORGANIZATION_ONLY} So is one whose role assignments are restricted to particular tenants."
+)
+TENANT_IN_REACH = f"{ORGANIZATION_ONLY} So is one whose reach does not cover the tenant."
+for _operation, _note in {
+    "privacy.request_export": CONSOLE_ONLY,
+    "privacy.download_export": CONSOLE_ONLY,
+    "privacy.request_delete": CONSOLE_ONLY,
+    "privacy.grant_scope_consent": CONSOLE_ONLY,
+    "privacy.withdraw_scope_consent": CONSOLE_ONLY,
+    "users.update": OWN_ACCOUNT_CONSOLE_ONLY,
+    "users.delete": OWN_ACCOUNT_CONSOLE_ONLY,
+    "users.delete_mfa_method": OWN_ACCOUNT_CONSOLE_ONLY,
+    "users.reset_mfa": OWN_ACCOUNT_CONSOLE_ONLY,
+    "audit.list_system": (
+        f"{WHOLE_ORGANIZATION_ONLY} It returns the entries of your organization, "
+        "`organizationID` set; an empty page is a correct answer (§34.11 (c))."
+    ),
+    "settings.get_org": WHOLE_ORGANIZATION_ONLY,
+    "settings.set_org": WHOLE_ORGANIZATION_ONLY,
+    "email_config.get_org": WHOLE_ORGANIZATION_ONLY,
+    "tenants.get": TENANT_IN_REACH,
+    "tenants.export_audit": TENANT_IN_REACH,
+    "ca_certificates.list_signing_cas": (
+        "For a tenant other than your own it takes an organization-level principal: a "
+        "tenant-level caller is `403` (§34.11 (b))."
+    ),
+}.items():
+    CALL_SITE_NOTES[_operation] = " ".join(
+        filter(None, (CALL_SITE_NOTES.get(_operation), _note)))
 
 # Replacement bodies a caller edits after building them from a read — the read-modify-write
 # form §27.4 rule 5 recommends, reached through the hand-written `init(copying:)` initialisers

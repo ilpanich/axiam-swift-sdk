@@ -55,6 +55,10 @@ public struct AxiamUser: Sendable, Equatable {
     /// `nil` when the server omits it.
     public let principalTenantSlug: String?
 
+    /// Display name of the tenant being acted on, ``tenantID`` (§5.2.2, contract 1.75). A label
+    /// to show: never compare it or send it as a tenant. `nil` when the server does not send it.
+    public let actingTenantName: String?
+
     /// The caller's organization as a UUID (§5.2.2 rule 3).
     ///
     /// Read this rather than resolving an organization slug through
@@ -110,7 +114,8 @@ public struct AxiamUser: Sendable, Equatable {
         reachableTenantIDs: [String]? = nil,
         rolesClaimPresent: Bool? = nil,
         scopes: [String]? = nil,
-        permissions: [UmaRptPermission]? = nil
+        permissions: [UmaRptPermission]? = nil,
+        actingTenantName: String? = nil
     ) {
         self.userID = userID
         self.tenantID = tenantID
@@ -125,6 +130,7 @@ public struct AxiamUser: Sendable, Equatable {
         self.rolesClaimPresent = rolesClaimPresent ?? !roles.isEmpty
         self.scopes = scopes
         self.permissions = permissions
+        self.actingTenantName = actingTenantName
     }
 }
 
@@ -242,6 +248,7 @@ struct LoginUserInfo: Decodable {
     // reach restriction at all" — rather than leaving either to the caller.
     let principal_tenant_id: String?
     let principal_tenant_slug: String?
+    let tenant_name: String?
     let org_id: String?
     let reachable_tenant_ids: [String]?
 }

@@ -29,6 +29,8 @@ extension AxiamClient {
     /// ``mfaConfirm(_:currentPassword:)`` accepts a code derived from the returned secret. §25.2 rule 4
     /// forbids a composed one-call helper here, because the human step in the middle —
     /// scanning the URI, reading a code — is not something a helper can wait for.
+    ///
+    /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
     public func mfaEnroll() async throws -> MfaEnrollment {
         try ensureOpen()
         try ensureSignedIn()
@@ -39,6 +41,8 @@ extension AxiamClient {
 
     /// `POST /api/v1/auth/mfa/confirm` (CONTRACT.md §25.1) — activate the factor
     /// ``mfaEnroll()`` offered. Returns whether MFA is now enabled.
+    ///
+    /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
     ///
     /// - Parameters:
     ///   - totpCode: a code derived from the secret ``mfaEnroll()`` returned.

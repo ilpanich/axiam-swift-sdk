@@ -12,11 +12,9 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 
 **Platform documentation:** <https://ilpanich.github.io/axiam/> — getting started, the authorization model, the OAuth2/OIDC surface, and the operations guides. This README covers the SDK; the site covers the server it talks to.
 
-> **This SDK conforms to contract 1.69 §1–§7, §9–§13, §14,
+> **This SDK conforms to contract 1.75: §1–§7 (with §6.2 and §6.3 on REST), §9–§13, §14,
 > §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33,
-> §36 and §37, with §32.7 and §33.2 signed, to contract 1.70 §6.2 (post-quantum key exchange,
-> REST), to contract 1.71 §34.15, to contract 1.73 §6.3 (TLS 1.3 minimum), and to contract 1.74
-> §34.18 (a), (b), (d) and (e) with §38 rows 1, 2 and 3 — the CONTRACT.md vendored here is 1.74 —
+> §36, §37 and §38 (rows 1, 2 and 3), with §32.7 and §33.2 signed
 > (including §6.1 mTLS —
 > now including rules 6–10, the mTLS device login `authenticateDevice()` — §5.2 rule 1's
 > acting tenant, §12.7 logout, the §11 rule 9 decision reason codes, the §23 OPAQUE login
@@ -111,6 +109,24 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > BoringSSL bundled with swift-nio-ssl (2.39.1, the latest release) implements neither group —
 > naming either code point fails to build an `NIOSSLContext`, which the test suite asserts. The
 > offered classical groups are swift-nio-ssl's own defaults, so none is lost.
+>
+> **Contract 1.75 (§34.19, §27.17), second round of the audit: implemented.** `CONTRACT.md`,
+> `openapi.json` and `management-registry.json` are those of contract 1.75 (207 operations in 29
+> namespaces). [CHANGELOG.md](CHANGELOG.md) lists what changed. AXIAM 1.8.0 is the first server release that
+> implements it; the SDK also works with an older one, which does not have what is new:
+>
+> - `oauth2Clients.revokeRegistrationToken(tokenID:)` ends an initial access token that has not been
+>   used (RFC 7591). Repeating it succeeds. `404`: not a token of the tenant, or cleaned up. `409`:
+>   already used; delete the client that was registered with it, if there is one.
+>   `listRegistrationTokens()` gives `revokedAt`.
+> - `tokenExchange(… clientIP:)`: the end user's address, see [Token exchange](#token-exchange-15).
+> - `managesAccounts` of a federation configuration, and `allowedClientIds` and `singleUse` of its
+>   `tokenExchange` block. From a server up to AXIAM 1.7.1, which sends none of them, they read as
+>   `false`, an empty list and `false`. On an update an omitted one keeps its stored value.
+> - After a change of a webhook's `secret` the previous one keeps signing for `secretGraceSecs`
+>   (default one day); `previousSecretExpiresAt` says until when.
+> - `AxiamUser.actingTenantName`: the display name of the acting tenant. A label to show; never compare
+>   it or send it as a tenant. `nil` when the server does not send it.
 >
 > **Contract 1.74 (§34.18, security audit 2026-12-16 remediation): implemented.** (a) own-account
 > step-up: `UpdateUserRequest.currentPassword` (`Sensitive`), an optional `currentPassword:` on
@@ -244,7 +260,7 @@ mutual TLS work on **Linux** as well as Apple platforms) and
 | §24 WebAuthn / passkeys | ✅ implemented (contract 1.45) — the eight relying-party operations (register, authenticate, discoverable, and the setup-token pair added at 1.45 for forced first-login enrolment) and §24.6a's JSON bridge on **every** target, plus §24.6b's linked-API ceremony helpers on iOS 16+ and macOS 13+, including the setup-token composed helper. The Linux build keeps the RP layer and the bridge; `webauthnCeremonySupported` answers `false` there rather than throwing |
 | §25 account lifecycle & MFA enrolment | ✅ implemented (contract 1.45) — voluntary and forced TOTP enrolment, a passkey or security key as the first factor at forced enrolment (contract 1.45), email verification, and the password-reset triple |
 | §26 Pushed Authorization Requests (RFC 9126) | ✅ implemented (contract 1.28) — required for a FAPI 2.0 client, which cannot authorize any other way (§21.1) |
-| §27 management API | ✅ implemented — 206 operations across 29 namespaces (contract 1.62 adds `network`, §36), generated from the vendored `management-registry.json` (every paginated list with its auto-paging `…All(page:)` form, contract 1.59), plus the §27.6/§27.7 declarative manifest with a `@resultBuilder` DSL, and `network` as a manifest namespace (§27.6.2, contract 1.62). §27.6.1's three additions (contract 1.51) — `resources[].metadata`, resource-scoped role bindings with `inherit`, and `service_accounts` (with role bindings) — are implemented at the **flat-entity tier**: no `users`, no `scopes` (§27.10, unchanged tier gap) |
+| §27 management API | ✅ implemented — 207 operations across 29 namespaces (contract 1.62 adds `network`, §36), generated from the vendored `management-registry.json` (every paginated list with its auto-paging `…All(page:)` form, contract 1.59), plus the §27.6/§27.7 declarative manifest with a `@resultBuilder` DSL, and `network` as a manifest namespace (§27.6.2, contract 1.62). §27.6.1's three additions (contract 1.51) — `resources[].metadata`, resource-scoped role bindings with `inherit`, and `service_accounts` (with role bindings) — are implemented at the **flat-entity tier**: no `users`, no `scopes` (§27.10, unchanged tier gap) |
 | §28.12 RFC 7592 client configuration | ✅ implemented (contract 1.53) — `readClientRegistration` / `updateClientRegistration` / `deleteClientRegistration`, origin-pinned, bearer-only, no SDK session, writes never retried |
 | §29 `saml`, §30 `directory`, §31 `scim_targets`, §32 `ssf` | ✅ implemented (contracts 1.54–1.57) — generated namespaces plus explicit-null members, call-site notes, `ParseSamlSpMetadata.fromURL`/`.fromXML` and the `init(copying:)` read-modify-write helpers |
 | §32.7 SSF receiver helper | ✅ implemented (contract 1.56, MAY for Swift) — `SsfReceiver.verifySet` / `poll`; at contract 1.59 `poll` returns what it judged and lists the rest in `unjudged` (§34.2 P1) and the replay store fails closed by throwing (P4); at contract 1.60 the key cache expires after five minutes, a failed key fetch counts toward the once-a-minute limit (P6), and `poll` emits `ssfUnjudged` (§19.1) |
@@ -770,7 +786,7 @@ treated as state-changing (fail closed), so a cookie-only request then needs the
 - `requireAccess(action, resource:)` — the **authenticated caller** (`subject_id`) must pass
   an AXIAM authorization check; 403 on deny. Argument order is `(action, resource)` (§1/§11).
   The check is asked about the caller, but sent with this client's own session, so the client
-  must be signed in (as a service account allowed to check for others). A failure of that own
+  must be signed in, as an account with a role that grants `authz:check_as`. A failure of that own
   session is a `NetworkError` (503), never an `AuthError`: the caller's token was accepted.
 - `requireRole(_:)` — local check against the verified token's `roles` claim (no server round-trip);
   documented as coarser than, and not a substitute for, `requireAccess`. It reads `roles` and
@@ -1410,6 +1426,12 @@ An exchange only ever narrows, and this SDK does not hide the refusals:
 `invalid_scope` is never auto-narrowed and re-sent, and a cross-tenant subject token surfaces
 `invalid_grant` without any attempt to refine it — the server collapses that case deliberately,
 because telling it apart is a tenant-enumeration signal.
+
+`clientIP` is a statement, not evidence (§15.2 rule 11). Optional: the end user's address as your
+backend saw it, one IPv4 or IPv6 address without a port. The server records it, marked as
+unverified, in its audit and reactor events; no decision uses it. The SDK sends it as given and
+never takes it from a request header by itself. A malformed one is `invalid_request`. AXIAM before
+1.8.0 ignores it.
 
 There is no refresh token, ever: `ExchangedToken` has nowhere to put one, the result never enters
 the §9 refresh guard, and re-running the exchange is how you get a fresh token. The result is
@@ -2410,7 +2432,7 @@ including a transport skeleton: [`Examples/Reactor`](Examples/Reactor/main.swift
 
 ## Management API (§27)
 
-206 operations across 29 namespaces, reached through namespace handles that sit directly on
+207 operations across 29 namespaces, reached through namespace handles that sit directly on
 the client — the form §27.3's Swift row specifies (property, camelCase, `async`):
 
 ```swift
@@ -2695,7 +2717,8 @@ let report = try await client.manifest.apply(manifest)
   step. When the assignment was already gone and the new one of a changed `inherit` fails,
   `bindingFailure` says that the subject holds neither. A direct `roles.unassignFrom*` call still
   fails with `ManagementFailure.notFound`.
-- **`tenant_scope`** is never dropped: a new scope for a role already held carries the held one.
+- **`tenant_scope`** is never dropped: a new scope for a role already held carries the held one. A first
+  assignment has none and, in an organization scope, reaches every tenant of the organization.
   If the held assignments differ, `plan` fails; make that assignment with `roles.assignTo…`.
 - **One role on several scopes needs AXIAM 1.8.0 or later.** An older one
   answers the second assignment `409`; `apply` stops there and removes nothing.
@@ -2820,6 +2843,8 @@ _ = try await client.directory.update(body: UpdateDirectoryConfig(
 // the SDK holds no copy to re-send. bindSecret is Sensitive and is never logged.
 _ = try await client.directory.update(body: UpdateDirectoryConfig(
     bindSecret: Sensitive(newSecret), url: "ldaps://dc2.corp.example"))
+// Map external_id only to an attribute that users cannot write themselves: it decides which
+// account an entry is (§30.3 rule 11). The server answers 400 for the commonly writable ones.
 
 // §29 saml — parse (stores nothing), review the draft, then create from it unchanged.
 let draft = try await client.saml.parseSpMetadata(
