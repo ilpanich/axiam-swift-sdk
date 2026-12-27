@@ -234,6 +234,30 @@ final class ManifestScopeTests: XCTestCase {
             XCTAssertEqual(writes.map(\.method), ["DELETE", "POST"])
             XCTAssertEqual(report.failedBinding?.change.action, .rebind)
             XCTAssertNil(report.failedBinding?.restored)
+            let failure = try XCTUnwrap(report.bindingFailure)
+            XCTAssertTrue(failure.hasSuffix(
+                "; the previous assignment was already gone; the subject holds no such binding"), failure)
+        }
+    }
+
+    func testA404ThatIsNotTheServersOwnFailsTheStep() async throws {
+        let bodies = [
+            "", "<html>default backend - 404</html>", #"{"error":"no_route"}"#, #"["not_found"]"#,
+            #"{"message":"not_found"}"#,
+        ]
+        for kind in Self.kinds {
+            for body in bodies {
+                let (removal, removed) = try await apply(
+                    kind, [Self.at("a")], held: [Held(resource: "res-a"), Held()], writes: [(404, body), Self.ok])
+                XCTAssertEqual(removal.failedBinding?.change.action, .remove, body)
+                XCTAssertEqual(removed.map(\.method), ["DELETE"], body)
+
+                let (update, updated) = try await apply(
+                    kind, [Self.at("a", inherit: false)], held: [Held(resource: "res-a")],
+                    writes: [(404, body), Self.ok])
+                XCTAssertEqual(update.failedBinding?.change.action, .rebind, body)
+                XCTAssertEqual(updated.map(\.method), ["DELETE"], body)
+            }
         }
     }
 

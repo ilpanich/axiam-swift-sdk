@@ -211,6 +211,7 @@ extension AxiamClient {
             message: "\(operation): \(detail)",
             action: errBody?.action,
             resourceID: errBody?.resource_id,
-            reasonCode: errBody?.reason_code)
+            reasonCode: errBody?.reason_code,
+            errorCode: errBody?.error)
     }
 }

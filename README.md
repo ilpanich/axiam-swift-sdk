@@ -1565,10 +1565,24 @@ do {
         requireV2: true                     // server 1.75 or later
     )
     // Deduplicate on (this webhook, deliveryID); `deliveryID` is nil unless v2 was verified.
-    let key = event.deliveryID.map { "orders-webhook:\($0)" }
-    if let key, await seen.contains(key) { return .init(status: .noContent) }
-    try await handle(event)
-    if let key { await seen.insert(key, keepFor: .hours(24)) }   // only after the work succeeded
+    guard let key = event.deliveryID.map({ "orders-webhook:\($0)" }) else {
+        try await handle(event)
+        return .init(status: .noContent)
+    }
+    // One atomic step: set if absent, with a lease longer than the work takes.
+    switch try await seen.claim(key, lease: .minutes(5)) {
+    case .done: return .init(status: .noContent)
+    case .inProgress: return .init(status: .serviceUnavailable)   // AXIAM sends it again
+    case .claimed: break
+    }
+    do {
+        try await handle(event)
+    } catch {
+        await seen.release(key)                                   // the retry may claim it again
+        throw error
+    }
+    try await seen.markDone(key, keepFor: .hours(24))             // only after the work succeeded
+    return .init(status: .noContent)
 } catch is AxiamWebhookError {
     return .init(status: .badRequest)       // fail closed; never "assume valid"
 }
@@ -1580,8 +1594,14 @@ do {
   `request.content.decode(...)`).
 - **Deduplication.** The SDK ships no store. The key is the webhook plus `deliveryID`, only from
   a result verified with `v2`; keep it at least as long as the webhook retries and never less than
-  24 hours; mark it done after the work succeeded. Never key on the signature, `t` or the body.
-  With a `v1` result there is no safe key. Give each webhook its own secret.
+  24 hours. Claim the key in one atomic step before the work (set if absent, with a short lease,
+  for example Redis `SET key value NX EX 300`), mark it done after the work succeeded and release
+  it when the work failed: a separate read and write lets two concurrent deliveries both run. The
+  `seen` store above is your code. Never key on the signature, `t` or the body. With a `v1` result
+  there is no safe key. Give each webhook its own secret.
+- **After `v1`, `eventType` is `nil` for AXIAM's user events:** their body has no `event` member.
+  Do not read the `X-Axiam-Event` header in its place, `v1` does not cover it. Upgrade the server
+  first.
 - An empty secret, and a tolerance that is negative or not finite, are refused.
 - Verification is fail-closed and quiet: `AxiamWebhookError` never carries the expected
   signature or the secret. A header with neither `v1` nor `v2` is a failure, never a pass.
@@ -2578,9 +2598,12 @@ let report = try await client.manifest.apply(manifest)
 - **The listed scopes of a role are complete.** For a subject and a role the manifest names
   together, every other assignment of that role is removed (`BindingAction.remove`), assignments
   made by hand included. New assignments are made before old ones are removed, so a move never
-  leaves a gap. A role or subject the manifest does not name is left alone. A `404` on an
-  unassign means the assignment is already gone: `apply` counts it as removed and goes on. A
-  direct `roles.unassignFrom*` call still fails with `ManagementFailure.notFound`.
+  leaves a gap. A role or subject the manifest does not name is left alone. AXIAM's
+  own `404` on an unassign (`errorCode` is `not_found`) means the assignment is already gone:
+  `apply` counts it as removed and goes on. Any other `404`, a gateway's for example, fails the
+  step. When the assignment was already gone and the new one of a changed `inherit` fails,
+  `bindingFailure` says that the subject holds neither. A direct `roles.unassignFrom*` call still
+  fails with `ManagementFailure.notFound`.
 - **`tenant_scope`** is never dropped: a new scope for a role already held carries the held one.
   If the held assignments differ, `plan` fails; make that assignment with `roles.assignTo…`.
 - **One role on several scopes needs an AXIAM server implementing contract 1.75.** An older one

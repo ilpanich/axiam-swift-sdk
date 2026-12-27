@@ -935,7 +935,9 @@ public struct ManifestApi: Sendable {
                 return ApplyReport(
                     applied: applied, appliedBindings: appliedBindings,
                     failedBinding: BindingOutcome(change: change, restored: error.restored),
-                    bindingFailure: String(describing: error.underlying),
+                    bindingFailure: String(describing: error.underlying) + (error.restored == nil
+                        ? "; the previous assignment was already gone; the subject holds no such binding"
+                        : ""),
                     remainingBindings: Array(pendingBindings[(index + 1)...]),
                     remainingNetwork: computed.pendingNetwork)
             } catch {
@@ -978,9 +980,10 @@ public struct ManifestApi: Sendable {
     }
 
     /// Thrown by `performBinding` for a `.rebind` whose new assign failed, carrying
-    /// whether the PREVIOUS binding was successfully re-assigned (§27.6.1's restore).
+    /// whether the PREVIOUS binding was successfully re-assigned (§27.6.1's restore); `nil` when
+    /// it was already gone and there was nothing to restore.
     private struct BindingApplyFailure: Error {
-        let restored: Bool
+        let restored: Bool?
         let underlying: Error
     }
 
@@ -1375,7 +1378,7 @@ public struct ManifestApi: Sendable {
                 return BindingOutcome(change: change)
             } catch {
                 // Nothing was removed by this run, so there is nothing to restore.
-                guard removed else { throw error }
+                guard removed else { throw BindingApplyFailure(restored: nil, underlying: error) }
                 // Restore the previous binding exactly as it was. A failure restoring
                 // it too is reported (`restored: false`) rather than thrown again: the
                 // ORIGINAL assign failure is the one the caller needs to see and fix.
@@ -1432,10 +1435,11 @@ public struct ManifestApi: Sendable {
     }
 
     /// ``unassign(subjectKind:subjectID:roleID:resourceID:)`` for `apply` (contract 1.75,
-    /// S2-R6): a `404` says the assignment the plan wanted gone is not there, so the step is
-    /// done and this answers `false`. Every other error is thrown. The `404`'s error code is
-    /// `not_found` whatever is missing and its message is not for branching (§36.4), so an
-    /// unknown role or subject is not told apart; either way nothing is left to remove.
+    /// S2-R6): AXIAM's own `404` says the assignment the plan wanted gone is not there, so the
+    /// step is done and this answers `false`. Every other error is thrown, a `404` of something
+    /// else (a proxy, a wrong base URL) included: it says nothing about the assignment. AXIAM's
+    /// code is `not_found` whatever is missing and its message is not for branching (§36.4), so
+    /// an unknown role or subject is not told apart; either way nothing is left to remove.
     @discardableResult
     private func unassignForPlan(
         subjectKind: ManifestKind, subjectID: String, roleID: String, resourceID: String?
@@ -1444,7 +1448,9 @@ public struct ManifestApi: Sendable {
             try await unassign(
                 subjectKind: subjectKind, subjectID: subjectID, roleID: roleID, resourceID: resourceID)
             return true
-        } catch AxiamError.authz(let error) where error.managementFailure == .notFound {
+        } catch AxiamError.authz(let error)
+            where error.managementFailure == .notFound && error.errorCode == "not_found"
+        {
             return false
         }
     }

@@ -22,6 +22,10 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
   is `nil` for every delivery of a server older than 1.75; do not deduplicate on a `v1` result.
   After `v1`, `eventType` is the body's `event` member, not the header. `t` must be digits only,
   and a stale delivery is now reported as stale before its signature is checked.
+- After `v1`, `eventType` is `nil` for AXIAM's user events, whose body has no `event`. Do not use
+  the `X-Axiam-Event` header in its place.
+- Deduplicate on webhook plus `deliveryID` from a `v2` result only: claim it atomically with a short
+  lease before the work, and extend it to at least 24 hours after the work succeeded.
 - Upgrade order: the server, then the SDK, then switch `requireV2` on.
 
 ### Fixed: a manifest `apply` treats a `404` on an unassign as removed
@@ -30,6 +34,10 @@ Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement o
   `manifest.apply` counts that as removed (for a `remove` and for the first half of a `rebind`,
   which then restores nothing) and goes on; other errors are reported as before. A direct
   `roles.unassignFrom*` call still fails with `ManagementFailure.notFound`.
+- Only AXIAM's own `404` counts: its body says `"error": "not_found"`. A `404` of a gateway, or one
+  without a body, fails the step. New optional member `AuthzError.errorCode`.
+- When a `rebind` finds the old assignment gone and the new one fails, `bindingFailure` says that the
+  subject holds neither.
 
 ### Breaking, and how to upgrade
 

@@ -14,7 +14,8 @@ public enum AxiamWebhookSignatureVersion: String, Sendable, Equatable {
 /// Only signed data is returned (§13.3 rule 10): an unsigned header value is never in here.
 public struct AxiamWebhookEvent: Sendable, Equatable {
     /// After ``AxiamWebhookSignatureVersion/v2``, the signed `X-Axiam-Event` value. After `v1`,
-    /// the string member `event` of the (signed) JSON body, or `nil`.
+    /// the string member `event` of the (signed) JSON body, or `nil`. AXIAM's user events have no
+    /// such member, so expect `nil` after `v1`; do not read the unsigned header in its place.
     public let eventType: String?
     /// The signed `X-Axiam-Delivery` value, after ``AxiamWebhookSignatureVersion/v2`` only;
     /// `nil` after `v1`.
@@ -118,8 +119,9 @@ public enum AxiamWebhookError: Error, Sendable, Equatable, CustomStringConvertib
 ///
 /// The SDK ships no store. Key on the webhook plus ``AxiamWebhookEvent/deliveryID``, only from a
 /// result verified with `v2`; keep it at least as long as the webhook retries and never less
-/// than 24 hours; mark it done after the work succeeded; never key on the signature, `t` or the
-/// body. With a `v1` result there is no safe key.
+/// than 24 hours. Claim it in one atomic step before the work, with a short lease, mark it done
+/// after the work succeeded and release it after a failure; never key on the signature, `t` or
+/// the body. With a `v1` result there is no safe key. `seen` below is your store.
 ///
 /// ```swift
 /// let event = try AxiamWebhooks.verify(
@@ -128,10 +130,15 @@ public enum AxiamWebhookError: Error, Sendable, Equatable, CustomStringConvertib
 ///     body: rawBodyData,                     // raw bytes, never re-serialized JSON
 ///     requireV2: true                        // server 1.75 or later
 /// )
-/// let key = event.deliveryID.map { "\(webhookName):\($0)" }   // nil unless verified with v2
-/// if let key, await seen.contains(key) { return }
-/// try await handle(event)
-/// if let key { await seen.insert(key, keepFor: .hours(24)) }   // only after the work succeeded
+/// // nil unless verified with v2
+/// guard let key = event.deliveryID.map({ "\(webhookName):\($0)" }) else { return try await handle(event) }
+/// switch try await seen.claim(key, lease: .minutes(5)) {
+/// case .done: return
+/// case .inProgress: throw StillInProgress()       // answer 503: AXIAM sends it again
+/// case .claimed: break
+/// }
+/// do { try await handle(event) } catch { await seen.release(key); throw error }
+/// try await seen.markDone(key, keepFor: .hours(24))   // only after the work succeeded
 /// ```
 public enum AxiamWebhooks {
     /// The delivery header carrying `t=<unix_seconds>,v1=<hex>,v2=<hex>`.

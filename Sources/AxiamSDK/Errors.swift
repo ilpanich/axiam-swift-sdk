@@ -110,6 +110,9 @@ public struct AuthzError: Error, Sendable, CustomStringConvertible {
     /// `nil` for every failure that is not a `409` — and for a `409` from a server that predates
     /// the member, or from an operation that does not carry one.
     public let reasonCode: String?
+    /// The body's `error` code, verbatim, or `nil` when the body is not a JSON object carrying
+    /// one. AXIAM's own `404` says `not_found`; another server or a proxy in front does not.
+    public let errorCode: String?
 
     public init(
         _ message: String,
@@ -117,7 +120,8 @@ public struct AuthzError: Error, Sendable, CustomStringConvertible {
         resourceID: String? = nil,
         challenge: String? = nil,
         managementFailure: ManagementFailure? = nil,
-        reasonCode: String? = nil
+        reasonCode: String? = nil,
+        errorCode: String? = nil
     ) {
         self.message = message
         self.action = action
@@ -125,6 +129,7 @@ public struct AuthzError: Error, Sendable, CustomStringConvertible {
         self.challenge = challenge
         self.managementFailure = managementFailure
         self.reasonCode = reasonCode
+        self.errorCode = errorCode
     }
 
     public var description: String { "AuthzError: \(message)" }
@@ -209,18 +214,20 @@ enum ErrorMapper {
         message: String,
         action: String? = nil,
         resourceID: String? = nil,
-        reasonCode: String? = nil
+        reasonCode: String? = nil,
+        errorCode: String? = nil
     ) -> AxiamError {
         switch status {
         case 404:
             return .authz(AuthzError(
-                message, action: action, resourceID: resourceID, managementFailure: .notFound))
+                message, action: action, resourceID: resourceID, managementFailure: .notFound,
+                errorCode: errorCode))
         case 409:
             // §36.4: a `409`'s `reason_code` is surfaced as the server spelled it. It is read
             // for a 409 only, so no other status grows a member it was never specified to have.
             return .authz(AuthzError(
                 message, action: action, resourceID: resourceID, managementFailure: .conflict,
-                reasonCode: reasonCode))
+                reasonCode: reasonCode, errorCode: errorCode))
         case 400, 422:
             return .network(NetworkError(message, statusCode: status, isValidation: true))
         default:
