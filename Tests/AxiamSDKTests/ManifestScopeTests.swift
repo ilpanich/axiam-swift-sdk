@@ -99,7 +99,7 @@ final class ManifestScopeTests: XCTestCase {
                 kind, [Self.at("b")], held: held, writes: [(409, #"{"error":"already_exists"}"#)])
             XCTAssertEqual(refusedWrites.map(\.method), ["POST"], "no unassign after a refused assign")
             XCTAssertEqual(refused.failedBinding?.change.action, .bind)
-            XCTAssertTrue(refused.bindingFailure.contains("1.75"), refused.bindingFailure)
+            XCTAssertTrue(refused.bindingFailure.contains("AXIAM 1.8.0 or later"), refused.bindingFailure)
 
             let (kept, keptWrites) = try await apply(
                 kind, [Self.at("b")], held: held, writes: [Self.ok, (403, #"{"error":"forbidden"}"#)])

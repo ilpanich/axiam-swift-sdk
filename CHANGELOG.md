@@ -7,8 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Implements parts of the AXIAM SDK contract 1.75 draft. This is not a statement of conformance.
-**Do not release it before the first AXIAM server release that implements contract 1.75.**
+Implements parts of the AXIAM SDK contract 1.75. This is not a statement of conformance.
+**Do not release it before AXIAM 1.8.0, the first server release that implements contract 1.75.**
 
 ### Added: provider linking without a password, and link offers (CONTRACT §38, contract 1.75)
 
@@ -58,7 +58,7 @@ Additive; the released operations send the same requests.
 
 ### Fixed: a manifest `apply` treats a `404` on an unassign as removed
 
-- A 1.75 server answers `404` when a role is unassigned on a scope the subject does not hold it on.
+- AXIAM 1.8.0 answers `404` when a role is unassigned on a scope the subject does not hold it on.
   `manifest.apply` counts that as removed (for a `remove` and for the first half of a `rebind`,
   which then restores nothing) and goes on; other errors are reported as before. A direct
   `roles.unassignFrom*` call still fails with `ManagementFailure.notFound`.
@@ -82,7 +82,7 @@ Additive; the released operations send the same requests.
 - **`manifest.apply` removes assignments.** For a subject and a role the manifest names together,
   the listed scopes are the whole list: any other assignment of that role, including one made by
   hand, is removed. Run `plan` first and read the `remove` lines. Moving or adding a scope needs
-  an AXIAM server implementing contract 1.75; an older one answers `409` and nothing is removed.
+  AXIAM 1.8.0 or later; an older server answers `409` and nothing is removed.
 - **`manifest` matches a resource by name and parent** (§27.6 rule 2), not by name alone, which
   could update or bind a namesake elsewhere in the tree. A resource declared without `dependsOn`
   is a root: if the server holds that name only under a parent, `plan` now shows `create`, so

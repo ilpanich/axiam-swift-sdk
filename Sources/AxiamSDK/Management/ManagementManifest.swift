@@ -942,11 +942,11 @@ public struct ManifestApi: Sendable {
                     remainingNetwork: computed.pendingNetwork)
             } catch {
                 var failure = String(describing: error)
-                // A server older than contract 1.75 keys an assignment on (subject, role) alone.
+                // A server older than AXIAM 1.8.0 keys an assignment on (subject, role) alone.
                 // Never answered by unassigning first: the subject keeps what it holds.
                 if change.action == .bind, case .authz(let denied)? = error as? AxiamError,
                    denied.managementFailure == .conflict {
-                    failure += " (one role on several scopes needs an AXIAM server implementing contract 1.75)"
+                    failure += " (one role on several scopes needs AXIAM 1.8.0 or later)"
                 }
                 return ApplyReport(
                     applied: applied, appliedBindings: appliedBindings,

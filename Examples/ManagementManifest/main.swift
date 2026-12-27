@@ -20,8 +20,7 @@
 //     are the exception: the scopes listed for a role on a subject are the whole list, so
 //     `apply` removes any other assignment of that role to that subject. Read the `remove`
 //     lines of the plan before applying.
-//   * One role can be bound on several scopes (needs an AXIAM server implementing
-//     contract 1.75).
+//   * One role can be bound on several scopes (needs AXIAM 1.8.0 or later).
 //
 // The manifest is built with §27.7's Swift form: a `@resultBuilder` DSL. That is sugar over
 // a plain value — it lowers to the same `Manifest` a config file decodes into and goes

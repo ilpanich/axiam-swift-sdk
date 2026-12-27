@@ -106,7 +106,7 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > connection's TLS handle, so the SDK cannot read which group a connection negotiated. Against
 > AXIAM 1.5.0 or later, whose listeners take the client's first supported group, it is
 > `X25519MLKEM768` whenever `rest` reads `true`.
-> **The two further hybrid groups (draft rules 7 and 8) are declined:** `SecP256r1MLKEM768` and
+> **The two further hybrid groups (§6.2 rules 7 and 8) are declined:** `SecP256r1MLKEM768` and
 > `SecP384r1MLKEM1024` are not offered, and there is no `preferStrongestKex` setting, because the
 > BoringSSL bundled with swift-nio-ssl (2.39.1, the latest release) implements neither group —
 > naming either code point fails to build an `NIOSSLContext`, which the test suite asserts. The
@@ -119,7 +119,10 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > `webauthnRegisterFinish(…currentPassword:)` (omitted from the body when `nil`); a request that
 > carries the password is never re-sent by the §9 guard after its `401`. (b) account-lock reports:
 > `users.listLockReports` / `getLockReport` / `resolveLockReport` with `AccountLockReport`,
-> `UnlockRequest`, `UnlockOutcome`, `UnlockResponse` (open enumerations). (d) `users.listRoles`
+> `UnlockRequest`, `UnlockOutcome`, `UnlockResponse` (open enumerations); `users.update` (also to
+> `pendingVerification`) and `users.unlock` answer `409` while a report is open. After resolving one,
+> read `accountStatus` of the answer: an account that was `inactive` or `locked` before keeps that
+> status, so do not take `active` for granted. (d) `users.listRoles`
 > answers `[UserRoleAssignment]` (`source`, `groupID`, `groupName`). (e) `OidcAuthorizeRequest`
 > gains `currentPassword`, `OidcAuthorizeResponse` the server's `state`, `OidcCallbackResponse`
 > `externalAccount`. §38 provider linking: see [Linking a sign-in provider](#linking-a-sign-in-provider-to-an-existing-account-38-contract-174).
@@ -1189,6 +1192,11 @@ trimmed, case-folded or looked up, because the server resolves it and ignores on
 nothing. There is no `kc_idp_hint` alias. Under PAR the hint travels in the **pushed body**
 (`oidcPar(…, idpHint:)`) and never in the redirect URL, which stays `client_id` and `request_uri`.
 
+For a client registered `honour`, a request with `prompt=login`, `consent` or `select_account`, or
+with `max_age=0`, is completed only in the browser that started it and after the interaction took
+place; otherwise the callback gets `login_required`. Do not repeat it automatically, and never add
+`axiam_login_hop` or `axiam_consent_hop`: those are the server's own parameters.
+
 ### Native sign-in with a provider ID token (§37, contract 1.65)
 
 An app that used Google's, Apple's or Facebook's *native* SDK holds an ID token the provider
@@ -1825,7 +1833,8 @@ The `optional` retry is not a convenience. `optional` is the state a tenant live
 migration: every account has no OPAQUE record the moment an operator enables it, and acquires one
 only when its password is next set. An SDK that reported the failed exchange would lock out every
 user of the tenant, and enabling `optional` would be indistinguishable from enabling `required`
-with nobody enrolled.
+with nobody enrolled. One mistyped password of a user who has a record then counts as **two** failed
+attempts at the server: the OPAQUE exchange, then the password sign-in.
 
 `mode` is **not** downgrade protection, and this SDK does not treat it as such: a hostile server
 that wanted the plaintext could answer `404` and get a caller's fallback whatever it puts here.
@@ -2688,7 +2697,7 @@ let report = try await client.manifest.apply(manifest)
   fails with `ManagementFailure.notFound`.
 - **`tenant_scope`** is never dropped: a new scope for a role already held carries the held one.
   If the held assignments differ, `plan` fails; make that assignment with `roles.assignTo…`.
-- **One role on several scopes needs an AXIAM server implementing contract 1.75.** An older one
+- **One role on several scopes needs AXIAM 1.8.0 or later.** An older one
   answers the second assignment `409`; `apply` stops there and removes nothing.
 - **`service_accounts[]`** reconciles by `name`, which the server does **not** enforce
   (only `client_id` is unique): `plan` fails, before any write, when a stated name matches
@@ -2763,7 +2772,9 @@ let report = try await client.manifest.apply(manifest)
   certificate namespaces exist for, end to end: create a service account, issue a device
   certificate from the tenant signing CA, bind it, mark the CA an mTLS trust anchor, then
   configure a second client with that certificate and let the device authorize as itself over
-  §6.1 mTLS. This is the one place a §27.5 one-time secret has to be caught as it goes past.
+  §6.1 mTLS. This is the one place a §27.5 one-time secret has to be caught as it goes past. In the
+  answer to the trust-anchor call, `restartRequired` can be `true` beside a number of
+  `trustedAnchors`: do not derive one from the other.
 
 ## RFC 7592 client configuration (§28.12)
 
@@ -2845,7 +2856,8 @@ The `federation` configuration's sparse update follows the same rule as `directo
 (contract 1.60, §27.15 note 8): its ten nullable strings — `metadataURL`, `idpSigningCertPEM`,
 `idpMetadataSigningCertPEM`, `providerSlug`, the three OAuth2 endpoints, `appleTeamID`,
 `appleKeyID` and `buttonIcon` — are `String??`, so `nil` is not sent and leaves the value and
-`.some(nil)` sends `null` and clears it:
+`.some(nil)` sends `null` and clears it. Setting or clearing `appleTeamID` and `appleKeyID` needs
+`clientSecret` in the same request (`400` otherwise):
 
 ```swift
 // Stop pinning the IdP's metadata signing certificate; nothing else changes.
