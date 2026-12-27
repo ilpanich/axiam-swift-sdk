@@ -130,15 +130,22 @@ public struct MyProviderLinks: Sendable, Equatable {
     public let stepUp: LinkStepUpKind?
     /// Only with ``LinkStepUpKind/unavailable``: how the account can get a password.
     public let firstPassword: FirstPasswordKind?
+    /// Whether a provider manages the account (§38.1 rule 19); `false` when an older server does
+    /// not say. Then only an administrator can change the links, or invite the person to add one:
+    /// any other change is a `403` with ``AuthzError/reasonCode`` `managed_by_provider`, whatever
+    /// ``stepUp`` and ``LinkedProvider/canStepUp`` say. Leave the decision to the server.
+    public let managed: Bool
 
     public init(
         links: [LinkedProvider], providers: [LinkableProvider],
-        stepUp: LinkStepUpKind? = nil, firstPassword: FirstPasswordKind? = nil
+        stepUp: LinkStepUpKind? = nil, firstPassword: FirstPasswordKind? = nil,
+        managed: Bool = false
     ) {
         self.links = links
         self.providers = providers
         self.stepUp = stepUp
         self.firstPassword = firstPassword
+        self.managed = managed
     }
 }
 
@@ -291,13 +298,13 @@ struct LinkedProviderWire: Decodable {
     let external_account: String
     let external_email: String?
     let created_at: String
-    let can_step_up: Bool?
+    let can_step_up: Lenient<Bool>?
 
     var value: LinkedProvider {
         LinkedProvider(
             id: id, federationConfigID: federation_config_id, providerName: provider_name,
             providerKind: provider_kind, externalAccount: external_account,
-            externalEmail: external_email, createdAt: created_at, canStepUp: can_step_up)
+            externalEmail: external_email, createdAt: created_at, canStepUp: can_step_up?.value)
     }
 }
 
@@ -320,8 +327,15 @@ struct LinkableProviderWire: Decodable {
 struct MyFederationLinksWire: Decodable {
     let links: [LinkedProviderWire]
     let providers: [LinkableProviderWire]
-    let step_up: String?
-    let first_password: String?
+    let step_up: Lenient<String>?
+    let first_password: Lenient<String>?
+    let managed: Lenient<Bool>?
+}
+
+/// An optional member that must not fail the whole answer: another type reads as `nil`.
+struct Lenient<Value: Decodable>: Decodable {
+    let value: Value?
+    init(from decoder: any Decoder) throws { value = try? Value(from: decoder) }
 }
 
 struct StartFederationLinkWire: Decodable {

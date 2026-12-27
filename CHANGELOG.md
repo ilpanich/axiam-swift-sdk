@@ -24,6 +24,10 @@ Additive; the released operations send the same requests.
   `ssoCompleteOauth2` and `ssoCompleteHandoff`; `getProviderLinkOffer(_:)`,
   `declineProviderLinkOffer(_:)` and `acceptProviderLinkOffer(_:proof:)`.
 - `MyProviderLinks` has `stepUp` and `firstPassword`, `LinkedProvider` has `canStepUp`; all optional.
+  One of another type reads as `nil` and does not fail the list.
+- **`MyProviderLinks.managed`**: a provider manages the account, so the person cannot change its links
+  (`403` with `reasonCode` `managed_by_provider`) unless an administrator invited them. `false` for an
+  older server. The SDK refuses nothing by itself.
 - `AuthzError.serverMessage`, `AuthError.reasonCode`, and `AuthzError.reasonCode` on a `403` of these
   operations. New types: `ProviderLinkStepUp`, `NativeProviderLinkStart`, `ProviderLinkOffer`,
   `LinkStepUpKind`, `FirstPasswordKind`.

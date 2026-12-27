@@ -2,7 +2,7 @@ import XCTest
 import Foundation
 @testable import AxiamSDK
 
-/// CONTRACT.md §38 rules 14 to 18 (contract 1.75): step-up at a linked provider, native attempts
+/// CONTRACT.md §38 rules 14 to 19 (contract 1.75): step-up at a linked provider, native attempts
 /// that start at the server, and the link offers of a refused provider sign-in.
 ///
 /// Every secret is generated at run time and no assertion prints one.
@@ -258,6 +258,53 @@ final class LinkOfferAndProofTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(old.links.first).canStepUp)
     }
 
+    func testManagedIsReadAndFalseWhenTheServerDoesNotSendIt() async throws {
+        let (client, transport) = try await makeClient()
+        let answers: [(String, Bool)] = [
+            (#","managed":true"#, true), (#","managed":false"#, false), (#","managed":null"#, false), ("", false),
+        ]
+        transport.route("GET", Self.links, answers.map {
+            RoutedTransport.Reply.json(200, #"{"links":[],"providers":[],"step_up":"password"\#($0.0)}"#)
+        })
+        for (member, expected) in answers {
+            let managed = try await client.listMyProviderLinks().managed
+            XCTAssertEqual(managed, expected, member)
+        }
+    }
+
+    /// The new optional members never fail the list.
+    func testNewMembersOfAnotherTypeReadAsUnknown() async throws {
+        let (client, transport) = try await makeClient()
+        let link = Self.link.merging(["can_step_up": "yes"]) { $1 }
+        transport.route("GET", Self.links, [.json(200, object: [
+            "links": [link], "providers": [], "step_up": 7, "first_password": ["x"], "managed": "true",
+        ])])
+        let mine = try await client.listMyProviderLinks()
+        XCTAssertEqual(mine.links.map(\.id), [Self.linkID])
+        XCTAssertNil(mine.links.first?.canStepUp)
+        XCTAssertNil(mine.stepUp)
+        XCTAssertNil(mine.firstPassword)
+        XCTAssertFalse(mine.managed)
+    }
+
+    /// The SDK refuses nothing because of `managed`: an administrator's invitation still works.
+    func testAStartWithAnInvitationIsSentForAManagedAccount() async throws {
+        let s = Secrets()
+        let (client, transport) = try await makeClient()
+        transport.route("GET", Self.links, [
+            .json(200, object: ["links": [], "providers": [], "step_up": "password", "managed": true]),
+        ])
+        transport.route("POST", Self.links + "/start", [.json(200, object: Self.started)])
+        let managed = try await client.listMyProviderLinks().managed
+        XCTAssertTrue(managed)
+        _ = try await client.startProviderLink(
+            federationConfigID: Self.configID, redirectURI: Self.callback,
+            currentPassword: Sensitive(s.password), invitationToken: Sensitive(s.invitation))
+        XCTAssertEqual(wire(transport).map(\.path), [Self.links, Self.links + "/start"])
+        let body = wire(transport).last?.jsonBody as? [String: String]
+        XCTAssertTrue(body?["invitation_token"] == s.invitation)
+    }
+
     // MARK: - Refusals
 
     private enum Kind { case network, auth, authz, notFound, conflict }
@@ -271,6 +318,7 @@ final class LinkOfferAndProofTests: XCTestCase {
         (403, .authz, "step_up_unavailable", "provider_cannot_prove_sign_in"),
         (403, .authz, "step_up_unavailable", "sign_in_time_missing"),
         (403, .authz, "step_up_unavailable", "sign_in_too_old"),
+        (403, .authz, "step_up_unavailable", "managed_by_provider"),
         (404, .notFound, "not_found", nil),
         (409, .conflict, "conflict", "signed_in_to_another_account"),
         (409, .conflict, "conflict", nil),

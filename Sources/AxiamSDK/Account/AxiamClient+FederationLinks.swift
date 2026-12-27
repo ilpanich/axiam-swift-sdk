@@ -28,7 +28,7 @@ import Foundation
 //     calls go through `executeRequest` directly, which does neither. Every request but the
 //     list carries a secret, and a `401` here is a wrong password or a spent state, which a
 //     refresh does not cure and a re-send would count twice against the lockout policy.
-//   - **Contract 1.75** (rules 14 to 18): a change is confirmed with a `LinkProof`, a password or
+//   - **Contract 1.75** (rules 14 to 19): a change is confirmed with a `LinkProof`, a password or
 //     the token of a step-up at a linked provider, and a refused first provider sign-in may carry
 //     a link offer. The SDK chooses no proof and starts no step-up, sign-in or accept of its own.
 //   - **Secrets** (§38.3): `currentPassword`, `invitationToken`, `code`, and the native link's
@@ -77,8 +77,9 @@ extension AxiamClient {
         let wire = try federationLinkDecode(MyFederationLinksWire.self, http, operation)
         return MyProviderLinks(
             links: wire.links.map(\.value), providers: wire.providers.map(\.value),
-            stepUp: wire.step_up.map(LinkStepUpKind.init(rawValue:)),
-            firstPassword: wire.first_password.map(FirstPasswordKind.init(rawValue:)))
+            stepUp: wire.step_up?.value.map(LinkStepUpKind.init(rawValue:)),
+            firstPassword: wire.first_password?.value.map(FirstPasswordKind.init(rawValue:)),
+            managed: wire.managed?.value ?? false)
     }
 
     // MARK: - §38 row 1: start_provider_link
@@ -234,7 +235,9 @@ extension AxiamClient {
     /// `linkID` is a link whose ``LinkedProvider/canStepUp`` is `true`. As with
     /// ``startProviderLink(federationConfigID:redirectURI:currentPassword:invitationToken:)``, send
     /// the browser to the returned URL, and compare `state` at the callback before you call
-    /// ``completeProviderLinkStepUp(state:code:)`` on this same client. Exactly one request.
+    /// ``completeProviderLinkStepUp(state:code:)`` on this same client. The callback can carry
+    /// `error` instead of `code`, an open set (`another_identity`, `sign_in_time_missing`,
+    /// `sign_in_too_old`, `provider_error`, the provider's own codes). Exactly one request.
     public func startProviderLinkStepUp(
         linkID: String, redirectURI: String
     ) async throws -> ProviderLinkStart {
@@ -248,7 +251,9 @@ extension AxiamClient {
     /// ``LinkProof/stepUpToken(_:)``.
     ///
     /// `403` with ``AuthzError/errorCode`` `step_up_unavailable` and a ``AuthzError/reasonCode``
-    /// when the provider does not show a new sign-in. Exactly one request.
+    /// when the provider does not show a new sign-in. For `sign_in_too_old`, sign out at the
+    /// provider and try again; for `sign_in_time_missing`, use another linked provider or a
+    /// password. Exactly one request.
     public func completeProviderLinkStepUp(
         state: String, code: Sensitive<String>
     ) async throws -> ProviderLinkStepUp {
