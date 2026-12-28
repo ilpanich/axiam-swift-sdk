@@ -8,11 +8,52 @@ struct Jwk: Decodable, Sendable {
     let x: String?
     let kid: String?
     let use: String?
+    /// The key's `alg`: `nil` only when the member is absent. A member that is present and is not
+    /// a string (`null` included) is kept as `""`, so it is never read as absent.
     let alg: String?
+
+    /// Whether this key may verify an EdDSA signature (CONTRACT.md §12.4 rule 1): an Ed25519 OKP
+    /// key whose `alg` is `EdDSA`, or absent, which the key type then implies.
+    var verifiesEdDSA: Bool {
+        kty == "OKP" && crv == "Ed25519" && (alg ?? "EdDSA") == "EdDSA"
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kty, crv, x, kid, use, alg
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        kty = try container.decode(String.self, forKey: .kty)
+        crv = try container.decodeIfPresent(String.self, forKey: .crv)
+        x = try container.decodeIfPresent(String.self, forKey: .x)
+        kid = try container.decodeIfPresent(String.self, forKey: .kid)
+        use = try container.decodeIfPresent(String.self, forKey: .use)
+        alg = container.contains(.alg) ? (try? container.decode(String.self, forKey: .alg)) ?? "" : nil
+    }
 }
 
+/// A JWKS, decoded entry by entry: an entry this SDK cannot read is skipped and the rest of the
+/// set still loads.
 struct JwksDocument: Decodable, Sendable {
     let keys: [Jwk]
+
+    private enum CodingKeys: String, CodingKey {
+        case keys
+    }
+
+    private struct Entry: Decodable {
+        let key: Jwk?
+
+        init(from decoder: any Decoder) {
+            key = try? Jwk(from: decoder)
+        }
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        keys = try container.decode([Entry].self, forKey: .keys).compactMap(\.key)
+    }
 }
 
 /// The header of a JWS/JWT (`alg`, `kid`, `typ`).
@@ -142,41 +183,35 @@ struct VerifiedToken: Sendable {
     let claims: JwtClaims
     /// The JOSE header `typ`, verbatim (`nil` when absent) — for §10.1 rule 10.
     let typ: String?
-    /// Whether the verified payload carries a `purpose` member **at all** — whatever its value,
-    /// `null` included (§10.1 rule 11: presence is read from the payload, not from a claims
-    /// model whose optional decodes `null` as absent).
-    let carriesPurpose: Bool
+    /// The verified payload itself. The §10.1 / §11.2 rules that turn on a member's presence or
+    /// JSON type read it here, where `null` is not the same as absent.
+    let payload: [String: ManagementJSON]
+
+    /// Whether the payload carries a `purpose` member **at all**, `null` included (rule 11).
+    var carriesPurpose: Bool { payload["purpose"] != nil }
+    /// The `permissions` member, which marks a UMA permission token whatever it holds (rule 14).
+    var permissions: ManagementJSON? { payload["permissions"] }
     /// The `roles` claim (§11.2 rule 11): `nil` when the member is absent, is `null`, or is not
     /// a JSON array of strings; an empty array stays `[]`. The two are told apart by
     /// ``rolesClaimPresent``.
-    let roles: [String]?
+    var roles: [String]? { payload["roles"]?.stringArray }
     /// Whether the token carries a well-formed `roles` array (empty or not).
     var rolesClaimPresent: Bool { roles != nil }
     /// The `scope` claim split on single spaces (RFC 6749 §3.3; §11.2 rule 11(d)). `nil` when the
     /// member is absent or not a string.
-    let scopes: [String]?
+    var scopes: [String]? {
+        payload["scope"]?.stringValue?.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+    }
 
-    /// Reads the §10.1 / §11.2 members straight from the verified payload's JSON object.
     init(claims: JwtClaims, typ: String?, payload: Data) throws {
         self.claims = claims
         self.typ = typ
         // A payload that is not a JSON object cannot be read for these members: refuse it rather
         // than read "no purpose, no roles" out of it.
-        guard let object = (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any] else {
+        guard let object = try? JSONDecoder().decode([String: ManagementJSON].self, from: payload) else {
             throw AuthError("Malformed JWT claims.")
         }
-        self.carriesPurpose = object.keys.contains("purpose")
-        if let list = object["roles"] as? [Any] {
-            let strings = list.compactMap { $0 as? String }
-            self.roles = strings.count == list.count ? strings : nil
-        } else {
-            self.roles = nil
-        }
-        if let scope = object["scope"] as? String {
-            self.scopes = scope.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-        } else {
-            self.scopes = nil
-        }
+        self.payload = object
     }
 }
 
@@ -305,7 +340,7 @@ actor JwksVerifier {
         guard let jwk = selected else {
             throw AuthError("No matching EdDSA key in the JWKS for the token's 'kid'.", oauthError: "unknown_kid")
         }
-        guard jwk.kty == "OKP", jwk.crv == "Ed25519", let x = jwk.x, let rawKey = Base64URL.decode(x) else {
+        guard jwk.verifiesEdDSA, let x = jwk.x, let rawKey = Base64URL.decode(x) else {
             throw AuthError("JWKS key is not a usable Ed25519 (OKP) key.")
         }
 
@@ -348,7 +383,7 @@ actor JwksVerifier {
     /// invitation to guess.
     private func selectKey(from keys: [Jwk], kid: String?) -> Jwk? {
         guard let kid else { return nil }
-        return keys.first { $0.kid == kid && $0.kty == "OKP" && $0.crv == "Ed25519" }
+        return keys.first { $0.kid == kid && $0.verifiesEdDSA }
     }
 
     /// Seconds since `instant`, or `nil` when the clock reads earlier than it (it was stepped
@@ -486,8 +521,8 @@ actor JwksVerifier {
     /// cancellation). The client's own timeout covers the response head only, so a server that
     /// drips the body would otherwise hold the single flight, and with it the cache, forever.
     private func fetchKeysWithDeadline() async throws -> [Jwk] {
-        let nanoseconds = UInt64(max(requestTimeout, 0) * 1_000_000_000)
-        let seconds = Int(requestTimeout.rounded())
+        let limit = SaneInterval.timeout(requestTimeout)
+        let nanoseconds = SaneInterval.nanoseconds(limit)
         return try await withThrowingTaskGroup(of: [Jwk]?.self) { group in
             group.addTask { [self] in try await self.fetchKeys() }
             group.addTask {
@@ -499,7 +534,7 @@ actor JwksVerifier {
                 throw AuthError("Failed to fetch JWKS.")
             }
             if let keys = first { return keys }
-            throw AuthError("Failed to fetch JWKS: no complete response within \(seconds) s.")
+            throw AuthError("Failed to fetch JWKS: no complete response within \(limit) s.")
         }
     }
 

@@ -61,6 +61,24 @@ final class CallSiteDocumentationTests: XCTestCase {
         }
     }
 
+    /// §30.3 rule 11 and §34.11: which attribute may be `external_id`, and who may call what.
+    func testDirectoryAndPrincipalNotesAreStated() throws {
+        let source = try generated("ManagementNamespaces.swift")
+        for method in ["public func set(", "public func update("] {
+            let doc = try docComment(source, before: method, after: "public struct DirectoryApi")
+            XCTAssertTrue(doc.contains("users cannot write themselves"), method)
+        }
+        for (type, method, note) in [
+            ("PrivacyApi", "public func requestExport(", "console sign-in only"),
+            ("UsersApi", "public func delete(", "console sign-in only"),
+            ("AuditApi", "public func listSystem(", "organization-level principals only"),
+            ("TenantsApi", "public func get(", "reach does not cover the tenant"),
+        ] {
+            let doc = try docComment(source, before: method, after: "public struct \(type)")
+            XCTAssertTrue(doc.contains(note), "\(type) \(method)")
+        }
+    }
+
     /// §29.3 rule 2: the ECDSA / HTTP-Redirect caveat "where it documents the field" — on
     /// `spSigningCertPEM` of the input and of the read, not only on the methods.
     func testTheSpSigningCertificateFieldCarriesTheEcdsaNote() throws {

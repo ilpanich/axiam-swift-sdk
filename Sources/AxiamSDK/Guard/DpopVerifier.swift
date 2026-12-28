@@ -154,7 +154,8 @@ public enum DpopVerifier {
         /// The token's `cnf.jkt`, when the caller has it. Supplying it performs check 10
         /// inside the call.
         public let expectedJkt: String?
-        /// The `iat` window, applied in both directions.
+        /// The `iat` window, applied in both directions. Finite and not negative, or
+        /// ``DpopVerifier/verifyProof(_:request:jtiStore:)`` refuses the call.
         public let leeway: TimeInterval
         /// Override for the current time, for tests.
         public let now: Date?
@@ -214,13 +215,20 @@ public enum DpopVerifier {
     ///   - jtiStore: The replay guard. Required — there is no default, because every
     ///     default here is either a silent skip of replay protection or a per-process store
     ///     masquerading as a global one.
-    /// - Throws: ``AuthError`` on any failing check.
+    /// - Throws: ``AuthError`` on any failing check; ``NetworkError`` with
+    ///   ``NetworkError/isValidation`` set when `request.leeway` is not finite or is negative.
     /// - Returns: The proof key's `jkt`.
     public static func verifyProof(
         _ proof: String,
         request: Request,
         jtiStore: DpopJtiStore
     ) throws -> String {
+        // NaN or an infinity would make the freshness comparison accept or refuse everything.
+        guard request.leeway.isFinite, request.leeway >= 0 else {
+            throw NetworkError(
+                "DPoP leeway must be finite and not negative (CONTRACT.md §10.1).",
+                statusCode: 400, isValidation: true)
+        }
         guard !proof.isEmpty else {
             throw AuthError("DPoP proof is missing or empty.")
         }
@@ -301,14 +309,16 @@ public enum DpopVerifier {
         // Check 7 — iat freshness, in both directions. A proof from the future is as
         // suspect as a stale one: it is how a one-sided skew allowance becomes a long-lived
         // proof.
-        guard let iatSeconds = claims["iat"] as? NSNumber else {
-            throw AuthError("DPoP proof iat must be a number.")
+        // Read through `ManagementJSON`, which keeps `true` apart from 1.
+        let typedClaims = try? JSONDecoder().decode([String: ManagementJSON].self, from: payloadData)
+        guard let iatSeconds = NumericDate.seconds(typedClaims?["iat"]) else {
+            throw AuthError("DPoP proof iat must be a number of seconds since the epoch.")
         }
-        let iat = Date(timeIntervalSince1970: iatSeconds.doubleValue)
+        let iat = Date(timeIntervalSince1970: iatSeconds)
         let now = request.now ?? Date()
         guard abs(now.timeIntervalSince(iat)) <= request.leeway else {
             throw AuthError(
-                "DPoP proof iat is outside the \(Int(request.leeway))s freshness window.")
+                "DPoP proof iat is outside the \(request.leeway)s freshness window.")
         }
 
         // Check 9 — ath ties the proof to this specific access token.
@@ -331,7 +341,7 @@ public enum DpopVerifier {
         guard let jti = claims["jti"] as? String, !jti.isEmpty else {
             throw AuthError("DPoP proof is missing a non-empty jti.")
         }
-        guard jtiStore.claim(jti, expiresAt: iat.addingTimeInterval(request.leeway)) else {
+        guard jtiStore.claim(jti, expiresAt: iat.addingTimeInterval(request.leeway + 1)) else {
             throw AuthError("DPoP proof jti has already been used (replay).")
         }
 

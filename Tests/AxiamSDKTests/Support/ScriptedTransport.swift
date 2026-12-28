@@ -48,8 +48,13 @@ final class ScriptedTransport: HTTPTransport, @unchecked Sendable {
             throw AxiamError.network(NetworkError("connection refused"))
         }
 
+        // The only success of a logout (§9 rule 9).
+        if status == 200, spec.url.path.hasSuffix("/auth/logout") {
+            return HTTPResponseData(status: 204, headers: [], body: Data())
+        }
         var headers: [(String, String)] = [("Content-Type", "application/json")]
         if let hint { headers.append(("Retry-After", hint)) }
+        if status == 200, spec.url.path.hasSuffix("/auth/login") { headers.append(TestKit.sessionCookie) }
         let data = (try? JSONSerialization.data(withJSONObject: currentBody)) ?? Data()
         return HTTPResponseData(status: status, headers: headers, body: data)
     }

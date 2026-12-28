@@ -103,7 +103,7 @@ extension AxiamClient {
             URLQueryItem(name: "response_type", value: "code"),
             URLQueryItem(name: "client_id", value: clientID),
             URLQueryItem(name: "redirect_uri", value: redirectURI),
-            URLQueryItem(name: "scope", value: scope),
+            URLQueryItem(name: "scope", value: Self.requestedScope(scope)),
             URLQueryItem(name: "state", value: state),
             URLQueryItem(name: "nonce", value: nonce),
             URLQueryItem(name: "code_challenge", value: OidcPkce.challenge(for: verifier)),
@@ -116,6 +116,12 @@ extension AxiamClient {
         }
         return AuthorizationRequest(
             url: url.absoluteString, state: state, nonce: nonce, codeVerifier: Sensitive(verifier))
+    }
+
+    /// §12.1 rule 4: the requested scope contains `openid`, added when the caller omits it.
+    private static func requestedScope(_ scope: String) -> String {
+        if scope.split(separator: " ").contains("openid") { return scope }
+        return scope.isEmpty ? "openid" : "openid " + scope
     }
 
     /// ``oidcBegin(redirectURI:scope:idpHint:configuration:)`` fetching the discovery document itself.
@@ -142,7 +148,9 @@ extension AxiamClient {
     ///
     /// Every §12.4 rule is enforced on the returned `id_token` before this returns, and rule 7
     /// makes that all-or-nothing: on any validation failure the whole token set is discarded —
-    /// the access and refresh tokens from the same response are never handed back.
+    /// the access and refresh tokens from the same response are never handed back. An answer
+    /// without an `id_token` is refused the same way, with `oauthError` `id_token_missing`: a
+    /// nonce is always expected here, and there would be nothing to check it against.
     public func oidcExchange(
         code: String,
         redirectURI: String,
@@ -164,6 +172,12 @@ extension AxiamClient {
         let wire = try await oidcTokenGrant(form, document: document, tenantID: tenantID)
         // §12.4 rule 6: the nonce is mandatory here — this helper always requests `openid`, so
         // the server always issues one.
+        // Without an ID token none of the §12.4 checks would run.
+        guard wire.id_token?.isEmpty == false else {
+            throw AxiamError.auth(AuthError(
+                "id_token_missing: the code exchange returned no id_token",
+                oauthError: "id_token_missing"))
+        }
         return try await oidcTokenSet(wire, document: document, expectedNonce: nonce)
     }
 
@@ -321,6 +335,8 @@ extension AxiamClient {
     ///
     /// A `5xx` is still a `NetworkError`: returning void does not make a server failure a
     /// success.
+    ///
+    /// A client configured without a secret (a public client) sends its `client_id` alone.
     public func revoke(
         token: Sensitive<String>,
         tokenTypeHint: String? = nil,
@@ -335,8 +351,11 @@ extension AxiamClient {
         var form = [
             "token": token.wrapped,
             "client_id": try requireOidcClientID(),
-            "client_secret": try requireOidcClientSecret("revoke").wrapped,
         ]
+        // §12.1 rule 4: a public client has none and sends `client_id` alone.
+        if let secret = config.oidcClientSecret, !secret.wrapped.isEmpty {
+            form["client_secret"] = secret.wrapped
+        }
         if let tokenTypeHint { form["token_type_hint"] = tokenTypeHint }
 
         let response = try await oidcFormPost(endpoint, form: form, tenantID: tenantID)
@@ -536,21 +555,17 @@ extension AxiamClient {
         let payload = try JSONSerialization.data(withJSONObject: body)
         // §12.1 note 8: these endpoints are unauthenticated, so on a first call no `axiam_csrf`
         // cookie exists yet and no `X-CSRF-Token` header is sent. §3 step 3 governs, and
-        // `federationSessionPost` follows it — it never invents a value.
-        let response = try await federationSessionPost(path: path, body: payload)
+        // `completionSend` follows it — it never invents a value.
+        let answer = try await completionSend(path: path, body: payload)
+        let response = try completionResponse(answer)
         guard (200..<300).contains(response.status) else { throw oidcMapError(response) }
         let wire: SsoCompleteWire = try oidcDecode(SsoCompleteWire.self, response.body, context)
 
         // §17.1 rule 9 / §5.2 rule 1: this completes a NEW session — the subject may be a
-        // different principal than whatever this client held before, so the decision memo
-        // is cleared and the acting-tenant gate is reset. `SsoCompleteWire` carries no
-        // `LoginUserInfo` (§12.1 note 6: only `user_id`/`session_id`/`expires_in`/
-        // `redirect_uri`), so `adoptSessionAfterCeremony()` with no user is the SAFE
-        // reading: the gate becomes "unknown" rather than carrying forward whatever a
-        // PREVIOUS session's principal was. A refused completion (the guard above) never
-        // reaches here, so the gate is left exactly as it was on failure.
-        clearDecisionMemo()
-        adoptSessionAfterCeremony()
+        // different principal than whatever this client held before. `SsoCompleteWire` carries
+        // no `LoginUserInfo` (§12.1 note 6), so the acting-tenant gate becomes "unknown". A
+        // refused completion (the guard above) never reaches here.
+        try adoptCompletion(answer)
 
         return SsoCompleteResult(
             userID: wire.user_id, sessionID: wire.session_id, expiresIn: wire.expires_in,

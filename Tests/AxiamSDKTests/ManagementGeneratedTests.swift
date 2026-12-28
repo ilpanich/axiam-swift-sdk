@@ -80,7 +80,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     static let fixtureCreateFederationConfigRequest: CreateFederationConfigRequest = decodeFixture(
         CreateFederationConfigRequest.self,
-        "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}",
+        "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}",
         "CreateFederationConfigRequest")
 
     static let fixtureCreateFederationLinkInvitationRequest: CreateFederationLinkInvitationRequest = decodeFixture(
@@ -310,7 +310,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     static let fixtureUpdateFederationConfigRequest: UpdateFederationConfigRequest = decodeFixture(
         UpdateFederationConfigRequest.self,
-        "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"enabled\": true, \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"provider\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}",
+        "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"enabled\": true, \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"provider\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}",
         "UpdateFederationConfigRequest")
 
     static let fixtureUpdateGroup: UpdateGroup = decodeFixture(
@@ -375,7 +375,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     static let fixtureUpdateWebhookRequest: UpdateWebhookRequest = decodeFixture(
         UpdateWebhookRequest.self,
-        "{\"enabled\": true, \"events\": [\"example\"], \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"secret\": \"example\", \"url\": \"example\"}",
+        "{\"enabled\": true, \"events\": [\"example\"], \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"secret\": \"example\", \"secret_grace_secs\": 1, \"url\": \"example\"}",
         "UpdateWebhookRequest")
 
     static let fixtureWebauthnAttestationPolicy: WebauthnAttestationPolicy = decodeFixture(
@@ -585,7 +585,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testUsersListLockReportsReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"items\": [{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}")])
+            [(status: 200, body: "{\"items\": [{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"previous_status\": \"Active\", \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}")])
         _ = try await client.users.listLockReports()
 
         XCTAssertEqual(transport.count, 1)
@@ -595,7 +595,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testUsersGetLockReportReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}")])
+            [(status: 200, body: "{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"previous_status\": \"Active\", \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}")])
         _ = try await client.users.getLockReport(reportID: "11111111-1111-4111-8111-111111111111")
 
         XCTAssertEqual(transport.count, 1)
@@ -605,7 +605,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testUsersResolveLockReportReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"account_status\": \"Active\", \"password_reset_sent\": true, \"report\": {\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}}")])
+            [(status: 200, body: "{\"account_status\": \"Active\", \"password_reset_sent\": true, \"report\": {\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"previous_status\": \"Active\", \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}}")])
         _ = try await client.users.resolveLockReport(reportID: "11111111-1111-4111-8111-111111111111", body: Self.fixtureUnlockRequest)
 
         XCTAssertEqual(transport.count, 1)
@@ -1385,7 +1385,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testWebhooksListReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}")])
+            [(status: 200, body: "{\"items\": [{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"previous_secret_expires_at\": \"2026-08-26T00:00:00Z\", \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}")])
         _ = try await client.webhooks.list()
 
         XCTAssertEqual(transport.count, 1)
@@ -1395,7 +1395,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testWebhooksCreateReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}")])
+            [(status: 200, body: "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"previous_secret_expires_at\": \"2026-08-26T00:00:00Z\", \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}")])
         _ = try await client.webhooks.create(body: Self.fixtureCreateWebhookRequest)
 
         XCTAssertEqual(transport.count, 1)
@@ -1405,7 +1405,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testWebhooksGetReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}")])
+            [(status: 200, body: "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"previous_secret_expires_at\": \"2026-08-26T00:00:00Z\", \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}")])
         _ = try await client.webhooks.get(id: "11111111-1111-4111-8111-111111111111")
 
         XCTAssertEqual(transport.count, 1)
@@ -1415,7 +1415,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testWebhooksUpdateReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}")])
+            [(status: 200, body: "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"previous_secret_expires_at\": \"2026-08-26T00:00:00Z\", \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}")])
         _ = try await client.webhooks.update(id: "11111111-1111-4111-8111-111111111111", body: Self.fixtureUpdateWebhookRequest)
 
         XCTAssertEqual(transport.count, 1)
@@ -1485,7 +1485,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testOauth2ClientsCreateRegistrationTokenReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"initial_access_token\": \"example\", \"token\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"used_at\": \"2026-08-26T00:00:00Z\", \"used_by_client_id\": \"example\"}}")])
+            [(status: 200, body: "{\"initial_access_token\": \"example\", \"token\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"revoked_at\": \"2026-08-26T00:00:00Z\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"used_at\": \"2026-08-26T00:00:00Z\", \"used_by_client_id\": \"example\"}}")])
         _ = try await client.oauth2Clients.createRegistrationToken(body: Self.fixtureCreateRegistrationTokenRequest)
 
         XCTAssertEqual(transport.count, 1)
@@ -1495,7 +1495,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testOauth2ClientsListRegistrationTokensReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "[{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"used_at\": \"2026-08-26T00:00:00Z\", \"used_by_client_id\": \"example\"}]")])
+            [(status: 200, body: "[{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"revoked_at\": \"2026-08-26T00:00:00Z\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"used_at\": \"2026-08-26T00:00:00Z\", \"used_by_client_id\": \"example\"}]")])
         _ = try await client.oauth2Clients.listRegistrationTokens()
 
         XCTAssertEqual(transport.count, 1)
@@ -1503,9 +1503,19 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertEqual(transport.last?.path, "/api/v1/oauth2-clients/registration-tokens")
     }
 
+    func testOauth2ClientsRevokeRegistrationTokenReachesItsRoute() async throws {
+        let (client, transport) = try await ManagementFixture.signedIn(
+            [(status: 204, body: "")])
+        _ = try await client.oauth2Clients.revokeRegistrationToken(tokenID: "11111111-1111-4111-8111-111111111111")
+
+        XCTAssertEqual(transport.count, 1)
+        XCTAssertEqual(transport.last?.method, "DELETE")
+        XCTAssertEqual(transport.last?.path, "/api/v1/oauth2-clients/registration-tokens/11111111-1111-4111-8111-111111111111")
+    }
+
     func testFederationListConfigsReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"items\": [{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}")])
+            [(status: 200, body: "{\"items\": [{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}")])
         _ = try await client.federation.listConfigs()
 
         XCTAssertEqual(transport.count, 1)
@@ -1515,7 +1525,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testFederationCreateConfigReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}")])
+            [(status: 200, body: "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}")])
         _ = try await client.federation.createConfig(body: Self.fixtureCreateFederationConfigRequest)
 
         XCTAssertEqual(transport.count, 1)
@@ -1525,7 +1535,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testFederationGetConfigReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}")])
+            [(status: 200, body: "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}")])
         _ = try await client.federation.getConfig(id: "11111111-1111-4111-8111-111111111111")
 
         XCTAssertEqual(transport.count, 1)
@@ -1535,7 +1545,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testFederationUpdateConfigReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}")])
+            [(status: 200, body: "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}")])
         _ = try await client.federation.updateConfig(id: "11111111-1111-4111-8111-111111111111", body: Self.fixtureUpdateFederationConfigRequest)
 
         XCTAssertEqual(transport.count, 1)
@@ -2444,7 +2454,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testAccountLockReportRoundTripsWithoutLosingAField() throws {
-        let json = "{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}"
+        let json = "{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"previous_status\": \"Active\", \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -2938,7 +2948,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testCreateFederationConfigRequestRoundTripsWithoutLosingAField() throws {
-        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
+        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -3250,7 +3260,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testCreateRegistrationTokenResponseRoundTripsWithoutLosingAField() throws {
-        let json = "{\"initial_access_token\": \"example\", \"token\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"used_at\": \"2026-08-26T00:00:00Z\", \"used_by_client_id\": \"example\"}}"
+        let json = "{\"initial_access_token\": \"example\", \"token\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"revoked_at\": \"2026-08-26T00:00:00Z\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"used_at\": \"2026-08-26T00:00:00Z\", \"used_by_client_id\": \"example\"}}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -3744,7 +3754,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testFederationConfigResponseRoundTripsWithoutLosingAField() throws {
-        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}"
+        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -5070,7 +5080,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testRegistrationTokenResponseRoundTripsWithoutLosingAField() throws {
-        let json = "{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"used_at\": \"2026-08-26T00:00:00Z\", \"used_by_client_id\": \"example\"}"
+        let json = "{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"revoked_at\": \"2026-08-26T00:00:00Z\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"used_at\": \"2026-08-26T00:00:00Z\", \"used_by_client_id\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -6214,7 +6224,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testTokenExchangeTrustRequestRoundTripsWithoutLosingAField() throws {
-        let json = "{\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}"
+        let json = "{\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -6240,7 +6250,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testTokenExchangeTrustResponseRoundTripsWithoutLosingAField() throws {
-        let json = "{\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}"
+        let json = "{\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -6318,7 +6328,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testUnlockResponseRoundTripsWithoutLosingAField() throws {
-        let json = "{\"account_status\": \"Active\", \"password_reset_sent\": true, \"report\": {\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}}"
+        let json = "{\"account_status\": \"Active\", \"password_reset_sent\": true, \"report\": {\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"previous_status\": \"Active\", \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -6370,7 +6380,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testUpdateFederationConfigRequestRoundTripsWithoutLosingAField() throws {
-        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"enabled\": true, \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"provider\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
+        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"enabled\": true, \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"provider\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -6708,7 +6718,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testUpdateWebhookRequestRoundTripsWithoutLosingAField() throws {
-        let json = "{\"enabled\": true, \"events\": [\"example\"], \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"secret\": \"example\", \"url\": \"example\"}"
+        let json = "{\"enabled\": true, \"events\": [\"example\"], \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"secret\": \"example\", \"secret_grace_secs\": 1, \"url\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -6864,7 +6874,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testWebhookResponseRoundTripsWithoutLosingAField() throws {
-        let json = "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}"
+        let json = "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"previous_secret_expires_at\": \"2026-08-26T00:00:00Z\", \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -6890,7 +6900,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testAccountLockReportMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}"
+        let json = "{\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"previous_status\": \"Active\", \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}"
         let decoded = try JSONDecoder().decode(AccountLockReport.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -6907,6 +6917,7 @@ final class ManagementGeneratedTests: XCTestCase {
             oldEmail: decoded.oldEmail,
             outcome: decoded.outcome,
             previousAddressRestored: decoded.previousAddressRestored,
+            previousStatus: decoded.previousStatus,
             reportedAt: decoded.reportedAt,
             resolutionNote: decoded.resolutionNote,
             resolvedAt: decoded.resolvedAt,
@@ -7369,7 +7380,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testCreateFederationConfigRequestMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
+        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
         let decoded = try JSONDecoder().decode(CreateFederationConfigRequest.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -7390,6 +7401,7 @@ final class ManagementGeneratedTests: XCTestCase {
             clientSecret: decoded.clientSecret,
             idpMetadataSigningCertPEM: decoded.idpMetadataSigningCertPEM,
             idpSigningCertPEM: decoded.idpSigningCertPEM,
+            managesAccounts: decoded.managesAccounts,
             metadataURL: decoded.metadataURL,
             nativeLogin: decoded.nativeLogin,
             `protocol`: decoded.`protocol`,
@@ -7686,7 +7698,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testCreateRegistrationTokenResponseMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"initial_access_token\": \"example\", \"token\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"used_at\": \"2026-08-26T00:00:00Z\", \"used_by_client_id\": \"example\"}}"
+        let json = "{\"initial_access_token\": \"example\", \"token\": {\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"revoked_at\": \"2026-08-26T00:00:00Z\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"used_at\": \"2026-08-26T00:00:00Z\", \"used_by_client_id\": \"example\"}}"
         let decoded = try JSONDecoder().decode(CreateRegistrationTokenResponse.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -8139,7 +8151,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testFederationConfigResponseMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}"
+        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}"
         let decoded = try JSONDecoder().decode(FederationConfigResponse.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -8163,6 +8175,7 @@ final class ManagementGeneratedTests: XCTestCase {
             hasBundledMark: decoded.hasBundledMark,
             id: decoded.id,
             idpMetadataSigningCertPEM: decoded.idpMetadataSigningCertPEM,
+            managesAccounts: decoded.managesAccounts,
             metadataURL: decoded.metadataURL,
             mintsClientSecret: decoded.mintsClientSecret,
             nativeLogin: decoded.nativeLogin,
@@ -9442,7 +9455,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testRegistrationTokenResponseMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"used_at\": \"2026-08-26T00:00:00Z\", \"used_by_client_id\": \"example\"}"
+        let json = "{\"created_at\": \"2026-08-26T00:00:00Z\", \"created_by\": \"11111111-1111-4111-8111-111111111111\", \"expires_at\": \"2026-08-26T00:00:00Z\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"name\": \"example\", \"revoked_at\": \"2026-08-26T00:00:00Z\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"used_at\": \"2026-08-26T00:00:00Z\", \"used_by_client_id\": \"example\"}"
         let decoded = try JSONDecoder().decode(RegistrationTokenResponse.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -9455,6 +9468,7 @@ final class ManagementGeneratedTests: XCTestCase {
             expiresAt: decoded.expiresAt,
             id: decoded.id,
             name: decoded.name,
+            revokedAt: decoded.revokedAt,
             tenantID: decoded.tenantID,
             usedAt: decoded.usedAt,
             usedByClientID: decoded.usedByClientID)
@@ -10656,7 +10670,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testTokenExchangeTrustRequestMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}"
+        let json = "{\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}"
         let decoded = try JSONDecoder().decode(TokenExchangeTrustRequest.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -10665,10 +10679,12 @@ final class ManagementGeneratedTests: XCTestCase {
         // constructs one by hand.
         let rebuilt = TokenExchangeTrustRequest(
             acceptedAudiences: decoded.acceptedAudiences,
+            allowedClientIds: decoded.allowedClientIds,
             enabled: decoded.enabled,
             maxLifetimeSecs: decoded.maxLifetimeSecs,
             maxTokenAgeSecs: decoded.maxTokenAgeSecs,
             scopeMap: decoded.scopeMap,
+            singleUse: decoded.singleUse,
             subjectMapping: decoded.subjectMapping)
 
         let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
@@ -10681,7 +10697,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testTokenExchangeTrustResponseMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}"
+        let json = "{\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}"
         let decoded = try JSONDecoder().decode(TokenExchangeTrustResponse.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -10690,10 +10706,12 @@ final class ManagementGeneratedTests: XCTestCase {
         // constructs one by hand.
         let rebuilt = TokenExchangeTrustResponse(
             acceptedAudiences: decoded.acceptedAudiences,
+            allowedClientIds: decoded.allowedClientIds,
             enabled: decoded.enabled,
             maxLifetimeSecs: decoded.maxLifetimeSecs,
             maxTokenAgeSecs: decoded.maxTokenAgeSecs,
             scopeMap: decoded.scopeMap,
+            singleUse: decoded.singleUse,
             subjectMapping: decoded.subjectMapping)
 
         let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
@@ -10748,7 +10766,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testUnlockResponseMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"account_status\": \"Active\", \"password_reset_sent\": true, \"report\": {\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}}"
+        let json = "{\"account_status\": \"Active\", \"password_reset_sent\": true, \"report\": {\"change_id\": \"11111111-1111-4111-8111-111111111111\", \"changed_at\": \"2026-08-26T00:00:00Z\", \"current_email\": \"example\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"lock_incomplete\": true, \"new_email\": \"example\", \"old_email\": \"example\", \"outcome\": \"restore_previous\", \"previous_address_restored\": true, \"previous_status\": \"Active\", \"reported_at\": \"2026-08-26T00:00:00Z\", \"resolution_note\": \"example\", \"resolved_at\": \"2026-08-26T00:00:00Z\", \"resolved_by\": \"11111111-1111-4111-8111-111111111111\", \"status\": \"open\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"user_id\": \"11111111-1111-4111-8111-111111111111\"}}"
         let decoded = try JSONDecoder().decode(UnlockResponse.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -10806,7 +10824,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testUpdateFederationConfigRequestMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"enabled\": true, \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"provider\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
+        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"enabled\": true, \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"provider\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
         let decoded = try JSONDecoder().decode(UpdateFederationConfigRequest.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -10828,6 +10846,7 @@ final class ManagementGeneratedTests: XCTestCase {
             enabled: decoded.enabled,
             idpMetadataSigningCertPEM: decoded.idpMetadataSigningCertPEM,
             idpSigningCertPEM: decoded.idpSigningCertPEM,
+            managesAccounts: decoded.managesAccounts,
             metadataURL: decoded.metadataURL,
             nativeLogin: decoded.nativeLogin,
             provider: decoded.provider,
@@ -11145,7 +11164,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testUpdateWebhookRequestMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"enabled\": true, \"events\": [\"example\"], \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"secret\": \"example\", \"url\": \"example\"}"
+        let json = "{\"enabled\": true, \"events\": [\"example\"], \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"secret\": \"example\", \"secret_grace_secs\": 1, \"url\": \"example\"}"
         let decoded = try JSONDecoder().decode(UpdateWebhookRequest.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -11157,6 +11176,7 @@ final class ManagementGeneratedTests: XCTestCase {
             events: decoded.events,
             retryPolicy: decoded.retryPolicy,
             secret: decoded.secret,
+            secretGraceSecs: decoded.secretGraceSecs,
             url: decoded.url)
 
         let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
@@ -11296,7 +11316,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testWebhookResponseMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}"
+        let json = "{\"created_at\": \"2026-08-26T00:00:00Z\", \"enabled\": true, \"events\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"previous_secret_expires_at\": \"2026-08-26T00:00:00Z\", \"retry_policy\": {\"backoff_multiplier\": 1.5, \"initial_delay_secs\": 1, \"max_retries\": 1}, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"updated_at\": \"2026-08-26T00:00:00Z\", \"url\": \"example\"}"
         let decoded = try JSONDecoder().decode(WebhookResponse.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -11308,6 +11328,7 @@ final class ManagementGeneratedTests: XCTestCase {
             enabled: decoded.enabled,
             events: decoded.events,
             id: decoded.id,
+            previousSecretExpiresAt: decoded.previousSecretExpiresAt,
             retryPolicy: decoded.retryPolicy,
             tenantID: decoded.tenantID,
             updatedAt: decoded.updatedAt,
@@ -13244,7 +13265,7 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertEqual(String(decoding: encoded, as: UTF8.self), "[\"Active\"]")
     }
 
-    // §27.9: this file covers 206 operations, 171 models (171 of them also through their
+    // §27.9: this file covers 207 operations, 171 models (171 of them also through their
     // memberwise initializer) and 47 enums.
     //
     // The counts above are literals THIS generator wrote, so comparing them to each other would
@@ -13266,7 +13287,7 @@ final class ManagementGeneratedTests: XCTestCase {
         let declared = namespaces.values.reduce(into: 0) { total, namespace in
             total += (namespace["operations"] as? [String: Any])?.count ?? 0
         }
-        XCTAssertEqual(declared, 206,
+        XCTAssertEqual(declared, 207,
                        "the registry declares a different number of operations than this file covers — regenerate with Scripts/gen_management.py")
         XCTAssertEqual(namespaces.count, 29)
     }

@@ -28,17 +28,37 @@ public actor AxiamClient {
     /// (contract 1.44). `nil` is the default and means the feature is off entirely.
     let revocationFeed: RevocationFeed?
 
-    // Session state (actor-isolated).
-    private var cookieJar = CookieJar()
-    private var csrfToken: String?
-    private var challengeToken: Sensitive<String>?
-    private var sessionUser: AxiamUser?
-    private var hasSession = false
+    /// Test seam: runs inside the refresh task, before the request is built. Never set in production.
+    private var _refreshStartHook: (@Sendable () async -> Void)?
+    private func fireRefreshStartHook() async { await _refreshStartHook?() }
+
+    // Session state (actor-isolated). Every credential lives in `session`, which only
+    // `commit(_:from:sentUnder:)`, `adopt(_:from:)` and `endSession()` write.
+    private var session = SessionState()
     /// The one in-flight refresh's result-sharing channel (§9 rules 1–2). Populated for the
     /// duration of the wire call **and** for the brief bookkeeping window after that call's
     /// outcome has settled and before ``vacate(_:)`` clears it — so a non-`nil` value does *not*
     /// by itself mean a refresh is on the wire (§9 rule 6b). See ``refreshOnce()``.
     private var refreshTask: Task<Void, Error>?
+    /// Successful refreshes so far: a request notes it when sent, so that a `401` arriving
+    /// after another refresh is replayed instead of refreshed for.
+    private(set) var refreshCount = 0
+    /// The session generation, advanced by every sign-in, logout and close. A response commits
+    /// cookies or tokens only if it still holds the value it was sent under (§9 rule 8).
+    private var generation = 0
+    /// Sign-ins are ordered by start: the number of the latest one started and of the latest
+    /// one adopted, and the logouts so far.
+    private var signInsStarted = 0
+    private var adoptedSignIn = 0
+    private var logouts = 0
+    /// Changes of the acting tenant, so that A to B and back to A still counts as a change.
+    private var tenantSwitches = 0
+    /// Set by ``logout()`` and cleared by the next session: until then an authenticated call
+    /// makes no request (§9 rule 9).
+    private var signedOut = false
+    /// The wire exchange of the latest refresh flight, for a logout that overtakes it.
+    private var refreshExchange: RefreshExchange?
+
     /// Visible-for-testing seam only; **never** assigned in production (nothing in `Sources/`
     /// writes it). Lets a test deterministically pin open the §9 rule 6 windows described on
     /// ``refreshOnce()`` instead of racing for them.
@@ -47,31 +67,18 @@ public actor AxiamClient {
     /// (`.waiterJoining` in the join branch, `.ownerPublished` before the slot is vacated).
     /// Never assigned in production.
     var _oidcRefreshTestHook: (@Sendable (RefreshPhase) async -> Void)?
-    /// Organization UUID resolved from the access-token `org_id` claim after login (D-14).
-    /// The login response body carries `org_slug` but never `org_id`, and the config may hold
-    /// only a slug — so this is the source of the UUID that `RefreshRequest` requires.
-    private var resolvedOrgID: String?
-
     /// The tenant this client currently acts on, as `X-Axiam-Tenant` (CONTRACT.md §5.2
     /// rule 1, contract 1.51). `nil` sends no header at all — byte for byte what every
     /// request sent before contract 1.51. Seeded from ``AxiamConfig/actingTenant`` and
     /// changed only through ``actingTenant(_:)``.
-    private var actingTenant: String?
-
-    /// The §6.1 device login's adopted credential, or `nil` on an ordinary cookie-based
-    /// session. Once set, every REST request this client sends carries it as
-    /// `Authorization: Bearer <token>` and withholds this client's own cookie jar (§6.1
-    /// rule 6, read with the reference implementation's note: the server reads
-    /// `axiam_access` before `Authorization`, so a client that kept a stale cookie
-    /// beside a device token would silently run as the previous session's principal).
-    /// There is no refresh token for it (rule 6), so ``canRefresh`` is `false` whenever
-    /// this is set — a later `401` is surfaced as ``AuthError`` with no refresh attempt.
-    private var deviceAccessToken: Sensitive<String>?
+    private var actingTenant: String? {
+        didSet { if actingTenant != oldValue { tenantSwitches &+= 1 } }
+    }
 
     /// Whether a `401` on this client's own credential should attempt the §9 single-flight
     /// refresh. `false` for a device-authenticated client (§6.1 rule 6: no refresh token
-    /// exists for it), `hasSession` otherwise.
-    private var canRefresh: Bool { hasSession && deviceAccessToken == nil }
+    /// exists for it).
+    private var canRefresh: Bool { session.active && session.deviceAccessToken == nil }
 
     /// §19 dispatcher. Inert unless a hook was installed.
     let telemetry: TelemetryDispatcher
@@ -87,7 +94,7 @@ public actor AxiamClient {
     var _jitter: @Sendable () -> Double = { Double.random(in: 0...1) }
     /// §16 sleep seam, so a test can observe a delay without taking it.
     var _sleep: @Sendable (TimeInterval) async throws -> Void = {
-        try await Task.sleep(nanoseconds: UInt64(max($0, 0) * 1_000_000_000))
+        try await Task.sleep(nanoseconds: SaneInterval.nanoseconds($0))
     }
 
     /// The §20 UMA discovery document and its expiry. An endpoint map is not a credential, and
@@ -193,13 +200,7 @@ public actor AxiamClient {
     public func close() async throws {
         guard !closed else { return }
         closed = true
-        cookieJar = CookieJar()
-        csrfToken = nil
-        challengeToken = nil
-        sessionUser = nil
-        hasSession = false
-        deviceAccessToken = nil
-        memo.clear()
+        endSession()
         try await transport.shutdown()
     }
 
@@ -229,6 +230,13 @@ public actor AxiamClient {
         // answer. Entries are keyed by subject rather than session, so a login that failed still
         // means this caller is done with the principal whose decisions are cached.
         memo.clear()
+        return try await passwordSignIn(email: email, password: password, ticket: startSignIn())
+    }
+
+    /// `POST /api/v1/auth/login` for the sign-in `ticket` stands for.
+    private func passwordSignIn(
+        email: String, password: String, ticket: SignInTicket
+    ) async throws -> LoginResult {
         let request = LoginRequest(
             username_or_email: email,
             password: password,
@@ -238,25 +246,25 @@ public actor AxiamClient {
             org_slug: config.orgSlug
         )
         let body = try encode(request)
-        let response = try await rawSend(method: .post, path: "api/v1/auth/login", body: body)
+        let answer = try await signInSend(path: "api/v1/auth/login", body: body, ticket: ticket)
+        return try loginOutcome(answer)
+    }
 
+    /// The three shapes of a password or OPAQUE login answer (§1, §25.2 rule 1). Nothing of the
+    /// response is stored unless it signs a user in, and nothing at all once a logout, a close or
+    /// a later-started sign-in has overtaken it.
+    private func loginOutcome(_ answer: SignInAnswer) throws -> LoginResult {
+        let response = try completionResponse(answer)
         switch response.status {
         case 200:
             let success = try decode(LoginSuccessResponse.self, response.body)
             let user = success.toUser()
-            hasSession = true
-            sessionUser = user
-            // CONTRACT 1.52 N-4.4 (C-12): the device credential is HELD UNTIL REPLACED, and
-            // a login result is one of the calls that replaces it — otherwise it keeps
-            // riding (and keeps withholding the new session's cookie) on every request
-            // after this one, silently shadowing the login this call just performed.
-            deviceAccessToken = nil
-            resolveOrgIDFromToken()
-            challengeToken = nil
+            try adopt(answer, user: user)
             return .authenticated(user)
         case 202:
             let mfa = try decode(MfaRequiredResponse.self, response.body)
-            challengeToken = Sensitive(mfa.challenge_token)
+            try ensureSignInCurrent(answer.ticket)
+            session.challengeToken = Sensitive(mfa.challenge_token)
             return .mfaRequired(availableMethods: mfa.available_methods)
         case 403:
             // A 403 here can be the login-flow "MFA enrolment required" response rather than a
@@ -268,6 +276,7 @@ public actor AxiamClient {
             // gap needs the token in hand.
             if let setup = try? JSONDecoder().decode(MfaSetupRequiredResponse.self, from: response.body),
                setup.mfa_setup_required, !setup.setup_token.isEmpty {
+                try ensureSignInCurrent(answer.ticket)
                 return .mfaSetupRequired(setupToken: Sensitive(setup.setup_token))
             }
             throw mapError(response)
@@ -282,39 +291,145 @@ public actor AxiamClient {
     public func verifyMfa(_ code: String) async throws {
         try ensureOpen()
         memo.clear() // §17.1 rule 9
-        guard let challenge = challengeToken else {
+        let ticket = startSignIn()
+        guard let challenge = session.challengeToken else {
             throw AxiamError.auth(AuthError("No MFA challenge in progress; call login first."))
         }
         let request = MfaVerifyRequest(challenge_token: challenge.wrapped, totp_code: code)
         let body = try encode(request)
-        let response = try await rawSend(method: .post, path: "api/v1/auth/mfa/verify", body: body)
+        let answer = try await signInSend(path: "api/v1/auth/mfa/verify", body: body, ticket: ticket)
+        let response = try completionResponse(answer)
         guard response.status == 200 else { throw mapError(response) }
         let success = try decode(LoginSuccessResponse.self, response.body)
-        hasSession = true
-        sessionUser = success.toUser()
-        deviceAccessToken = nil // CONTRACT 1.52 N-4.4 (C-12): replaces the device credential
-        resolveOrgIDFromToken()
-        challengeToken = nil
+        try adopt(answer, user: success.toUser())
     }
 
     /// Force a token refresh (§1 `refresh`). Routed through the single-flight guard (§9) so a
     /// manual refresh coalesces with any auto-refresh already in flight.
     public func refresh() async throws {
         try ensureOpen()
+        guard session.deviceAccessToken == nil else {
+            throw AxiamError.auth(AuthError(
+                "A device session has no refresh token (CONTRACT.md §6.1 rule 6); call "
+                + "authenticateDevice() again. No request was sent."))
+        }
         try await refreshOnce()
     }
 
-    /// End the session (§1 `logout`). Local session state is always cleared.
+    /// End the session (§1 `logout`).
+    ///
+    /// The client's own cookies, tokens, CSRF token and acting tenant are cleared **before** the
+    /// request is sent, so whatever the server answers — or never answers — this client is signed
+    /// out, and a login made while the logout is on the wire is not touched by it.
+    ///
+    /// The server ends a session only for a valid access token. When it has expired, or the
+    /// logout is answered `401`, and a refresh cookie is held, the session is refreshed once with
+    /// the detached credentials — used for this logout only — and the logout is sent once.
+    ///
+    /// The call succeeds only when the server answers `204`. Everything else is thrown, a refused
+    /// refresh included: the session may still be live at the server, so do not tell the person
+    /// that they are signed out.
+    ///
+    /// A device-certificate token (``authenticateDevice()``) names no session: it is discarded,
+    /// nothing is sent, and the logout succeeds.
     public func logout() async throws {
         try ensureOpen()
-        memo.clear() // §17.1 rule 9, before the wire
-        let response = try await rawSend(method: .post, path: "api/v1/auth/logout", body: nil)
-        hasSession = false
-        sessionUser = nil
-        challengeToken = nil
-        csrfToken = nil
-        deviceAccessToken = nil
+        // A sign-in still on the wire is overtaken, also when there is nothing else to end.
+        generation &+= 1
+        logouts &+= 1
+        try ensureSignedIn()
+        // The credentials this needs are detached; the client keeps none.
+        let held = session
+        let acting = actingTenantHeader
+        let inFlight = refreshTask.flatMap { task in refreshExchange.map { (task: task, exchange: $0) } }
+        endSession()
+        signedOut = true
+        // A device-certificate token names no session at the server, which would answer 401:
+        // discarding it is the whole logout.
+        if held.deviceAccessToken != nil || (config.clientCertificate != nil && !held.active) {
+            return
+        }
+        try await endAtServer(held, actingHeader: acting, inFlight: inFlight)
+    }
+
+    /// `POST /api/v1/auth/logout` with the credentials `logout()` detached. Nothing here is
+    /// committed to the client.
+    private func endAtServer(
+        _ detached: SessionState,
+        actingHeader: (String, String)?,
+        inFlight: (task: Task<Void, Error>, exchange: RefreshExchange)?
+    ) async throws {
+        var held = detached
+        let url = config.baseURL.appendingPathComponent("api/v1/auth/logout")
+        let refreshURL = config.baseURL.appendingPathComponent("api/v1/auth/refresh")
+
+        // Rule 9: a refresh already running is waited for, whether or not the access token is
+        // still valid: it rotates the session this logout has to end.
+        var renewed = false
+        if let inFlight {
+            _ = await inFlight.task.result // bounded by the transport's total deadline
+            if inFlight.exchange.sent {
+                do {
+                    if let error = inFlight.exchange.failure { throw error }
+                    if let response = inFlight.exchange.response {
+                        try store(response, into: &held, url: refreshURL)
+                        renewed = true
+                    }
+                } catch {
+                    // It failed or was refused: the access token held is still tried, once.
+                    guard held.hasUsableAccessToken(for: url) else { throw error }
+                    let response = try await sendDetached(url, held, actingHeader: actingHeader)
+                    guard response.status == 204 else { throw mapError(response) }
+                    return
+                }
+            }
+        }
+
+        let canRenew = !renewed && held.deviceAccessToken == nil
+            && held.cookies.holds("axiam_refresh", for: refreshURL)
+        if canRenew, !held.hasUsableAccessToken(for: url) {
+            try await renew(&held, actingHeader: actingHeader)
+            renewed = true
+        }
+        var response = try await sendDetached(url, held, actingHeader: actingHeader)
+        if response.status == 401, canRenew, !renewed {
+            try await renew(&held, actingHeader: actingHeader)
+            response = try await sendDetached(url, held, actingHeader: actingHeader)
+        }
+        guard response.status == 204 else { throw mapError(response) }
+    }
+
+    private func sendDetached(
+        _ url: URL, _ held: SessionState, actingHeader: (String, String)?, body: Data? = nil
+    ) async throws -> HTTPResponseData {
+        let spec = requestSpec(method: .post, url: url, body: body, from: held, actingHeader: actingHeader)
+        return try await transport.execute(spec, timeout: config.requestTimeout)
+    }
+
+    /// One refresh of detached credentials, into `held` only. A refusal is thrown: it does not
+    /// prove that the session is over.
+    private func renew(_ held: inout SessionState, actingHeader: (String, String)?) async throws {
+        let url = config.baseURL.appendingPathComponent("api/v1/auth/refresh")
+        let response = try await sendDetached(
+            url, held, actingHeader: actingHeader, body: try refreshBody(for: held))
+        try store(response, into: &held, url: url)
+    }
+
+    /// Stores a refresh answer into detached credentials.
+    private func store(
+        _ response: HTTPResponseData, into held: inout SessionState, url: URL
+    ) throws {
         guard (200..<300).contains(response.status) else { throw mapError(response) }
+        held.cookies.store(setCookieLines: response.allHeaders("set-cookie"), requestURL: url)
+        if let csrf = response.firstHeader("x-csrf-token") { held.csrfToken = csrf }
+    }
+
+    /// RefreshRequest requires UUIDs. Prefer values resolved from the session/token; fall back
+    /// only to UUID-form config — never a slug, which the server would reject.
+    private func refreshBody(for state: SessionState) throws -> Data {
+        try encode(RefreshRequest(
+            tenant_id: state.tenantID ?? config.tenantID ?? "",
+            org_id: state.orgID ?? config.orgID ?? ""))
     }
 
     // MARK: - §6.1 rules 6-10: the mTLS device login
@@ -400,6 +515,7 @@ public actor AxiamClient {
                 + "configure AxiamConfig.clientCertificate. No request was sent."))
         }
         memo.clear() // §17.1 rule 9: this is a login.
+        let ticket = startSignIn()
         let response = try await deviceRawSend()
         guard response.status == 200 else {
             // §6.1 rule 8: every refusal is a 401 (-> AuthError). A 429 (-> NetworkError)
@@ -410,14 +526,13 @@ public actor AxiamClient {
         let token = Sensitive(wire.access_token)
 
         // Adopt the token exactly as a login result is adopted (rule 6). A service
-        // account has no LoginUserInfo, so `sessionUser` stays `nil` — nothing to gate
+        // account has no LoginUserInfo, so the user stays `nil` — nothing to gate
         // the acting tenant on (§5.2 rule 1: a client holding no login result sends the
-        // header as asked and lets the server's 403 answer).
-        hasSession = true
-        sessionUser = nil
-        challengeToken = nil
-        deviceAccessToken = token
-        resolveOrgIDFromToken(wire.access_token)
+        // header as asked and lets the server's 403 answer). No cookie of this response
+        // is kept.
+        try adopt(
+            SignInAnswer(response: nil, url: config.baseURL, ticket: ticket),
+            deviceToken: token)
 
         return DeviceLoginResult(accessToken: token, tokenType: wire.token_type, expiresIn: wire.expires_in)
     }
@@ -472,7 +587,7 @@ public actor AxiamClient {
             actingTenant = nil
             return
         }
-        if let sessionUser {
+        if let sessionUser = session.user {
             // CONTRACT 1.52 N-5.4 (C-12): a gate refusal is §2's AuthzError — the 403 the
             // server would answer for the same header change — never AuthError. This
             // client refuses no differently than the server would; it should report no
@@ -545,6 +660,8 @@ public actor AxiamClient {
     /// Subject-aware access check used by the §11 guards (`subject_id` = authenticated end user).
     func checkAccessInternal(action: String, resource: String, scope: String?, subjectID: String?) async throws -> AccessResult {
         try ensureOpen()
+        try ensureSignedIn()
+        let mark = sessionMark()
 
         // §17: consulted before the wire, written only after a decision the server actually
         // returned.
@@ -568,7 +685,8 @@ public actor AxiamClient {
         // reaches here. Rule 4: allows and denies are stored identically, because asymmetric
         // caching changes the timing of the two outcomes and so leaks which one occurred to
         // anyone who can observe latency.
-        if let key { memo.put(key, result) }
+        // A decision made under an earlier session is not remembered for this one.
+        if let key, mark == sessionMark() { memo.put(key, result) }
         return result
     }
 
@@ -576,13 +694,18 @@ public actor AxiamClient {
 
     /// A framework-agnostic request authenticator (§10) verifying inbound sessions against the
     /// org JWKS and producing an ``AxiamUser``.
-    public nonisolated func makeAuthenticator() -> AxiamRequestAuthenticator {
+    ///
+    /// - Throws: ``NetworkError`` unless the config states exactly one of an expected audience
+    ///   (``AxiamConfig/expectedAudience`` or ``AxiamConfig/expectedAudiences``) and
+    ///   ``AxiamConfig/acceptAnyTenantAudience`` (CONTRACT.md §10.1). Build the guard at start-up,
+    ///   so a missing audience stops the application there.
+    public nonisolated func makeAuthenticator() throws -> AxiamRequestAuthenticator {
         AxiamRequestAuthenticator(
             jwks: jwks,
-            tenantID: config.tenantHeaderValue,
-            tenantSlug: config.tenantSlug,
+            tenantID: config.tenantID ?? "",
             expectedIssuer: config.expectedIssuer,
-            expectedAudience: config.expectedAudience,
+            expectedAudiences: try config.guardAudiences(),
+            acceptPermissionTokens: config.acceptPermissionTokens,
             revocationFeed: revocationFeed,
             resourceMetadataUrl: config.resourceMetadataUrl
         )
@@ -590,8 +713,10 @@ public actor AxiamClient {
 
     /// Declarative authorization guard factories (§11): `requireAuth` / `requireAccess` /
     /// `requireRole`, built strictly on top of the §10 authenticator.
-    public nonisolated func makeGuards() -> AxiamGuards {
-        AxiamGuards(authenticator: makeAuthenticator(), client: self)
+    ///
+    /// - Throws: as ``makeAuthenticator()``.
+    public nonisolated func makeGuards() throws -> AxiamGuards {
+        AxiamGuards(authenticator: try makeAuthenticator(), client: self)
     }
 
     // MARK: - §9 single-flight refresh
@@ -640,6 +765,7 @@ public actor AxiamClient {
     /// The actor's exclusive execution is **not** held across the wire call: owner and waiters all
     /// suspend, releasing the actor, while the refresh is in flight (§9 rule 4).
     private func refreshOnce() async throws {
+        try ensureSignedIn()
         // NOTE: the nil-check + task creation + assignment below run with no `await` between
         // them, so within the actor they are atomic — exactly one refresh Task is ever created,
         // and the sharing channel is published before the wire call can even start (the task body
@@ -650,8 +776,12 @@ public actor AxiamClient {
             try await existing.value
             return
         }
+        let epoch = generation
+        let exchange = RefreshExchange()
+        refreshExchange = exchange
         let task = Task<Void, Error> { [self] in
-            try await self.doRefresh()
+            await self.fireRefreshStartHook()
+            try await self.doRefresh(for: epoch, exchange: exchange)
         }
         refreshTask = task
         do {
@@ -661,6 +791,135 @@ public actor AxiamClient {
             await vacate(task)
             throw error // §9: no retry loop on refresh failure — surface AuthError to the caller.
         }
+    }
+
+    /// Taken when a sign-in starts.
+    private func startSignIn() -> SignInTicket {
+        signInsStarted &+= 1
+        return SignInTicket(number: signInsStarted, logouts: logouts)
+    }
+
+    /// Refuses a sign-in overtaken by a logout, a close, or the adoption of a sign-in that
+    /// started after it. One that started later and failed does not count.
+    private func ensureSignInCurrent(_ ticket: SignInTicket) throws {
+        guard ticket.logouts == logouts, ticket.number > adoptedSignIn, !closed else {
+            throw AxiamError.auth(AuthError(
+                "A logout or a close completed, or a sign-in started after this one did, while "
+                + "this sign-in was in flight; nothing of it was kept."))
+        }
+    }
+
+    /// Adopts a sign-in in one step: cookies, CSRF token, user or device token, the refresh
+    /// identifiers, the generation and the decision memo change together, with no suspension
+    /// point. It is the only way a session starts.
+    private func adopt(
+        _ answer: SignInAnswer,
+        user: AxiamUser? = nil,
+        deviceToken: Sensitive<String>? = nil,
+        accessToken: String? = nil
+    ) throws {
+        try ensureSignInCurrent(answer.ticket)
+        var next = SessionState()
+        // Nothing of the previous session survives; other cookies (a load balancer's) do.
+        next.cookies = session.cookies
+        next.cookies.removeAxiamCookies()
+        var token = deviceToken?.wrapped
+        if let response = answer.response {
+            let lines = response.allHeaders("set-cookie")
+            next.cookies.store(setCookieLines: lines, requestURL: answer.url)
+            next.csrfToken = response.firstHeader("x-csrf-token")
+            // Read from the header, not the jar: an access cookie that has already expired
+            // still names the tenant and organization its refresh cookie belongs to.
+            token = token ?? lines.lazy
+                .compactMap { CookieJar.parse(setCookie: $0, requestURL: answer.url) }
+                .first { $0.name == "axiam_access" }?.value
+        }
+        // Rule l: a sign-in that brought no credential this client can use fails here, before
+        // anything of the previous session is touched.
+        if deviceToken == nil,
+           next.cookies.liveValue("axiam_access", for: answer.url)?.isEmpty != false {
+            throw AxiamError.auth(AuthError(
+                "The sign-in was answered without a session cookie; nothing was changed."))
+        }
+        adoptedSignIn = answer.ticket.number
+        token = token ?? accessToken
+        let claims = token.map(SessionState.claims) ?? [:]
+        next.user = user
+        next.deviceAccessToken = deviceToken
+        next.tenantID = user?.tenantID ?? claims["tenant_id"] as? String
+        next.orgID = claims["org_id"] as? String
+        next.active = true
+        // A tenant switch belongs to the session it was made in.
+        if session.active || session.user != nil { actingTenant = config.actingTenant?.uuidString }
+        session = next
+        signedOut = false
+        sessionReplaced()
+    }
+
+    /// Ends the session: nothing of it is kept.
+    private func endSession() {
+        session = SessionState()
+        actingTenant = config.actingTenant?.uuidString
+        sessionReplaced()
+    }
+
+    /// For a wait inside a call that carries none of this client's session (a retry on the bare
+    /// path, a polling loop): once `close()` has run, nothing more is sent.
+    func ensureNotClosedWhileWaiting() throws {
+        guard !closed else {
+            throw AxiamError.auth(AuthError(
+                "The client was closed while this call was waiting; no further request was sent."))
+        }
+    }
+
+    /// §9 rule 9. A client with its own certificate still has a credential after a logout.
+    func ensureSignedIn() throws {
+        guard !signedOut || config.clientCertificate != nil else {
+            throw AxiamError.auth(AuthError("Signed out: call login() again. No request was sent."))
+        }
+    }
+
+    /// What a request is sent under (§9 rule 8).
+    func sessionMark() -> SessionMark {
+        SessionMark(epoch: generation, actingTenant: actingTenant, tenantSwitches: tenantSwitches)
+    }
+
+    /// A request belongs to the session it was sent under: after a login, logout, close or
+    /// tenant switch it is neither refreshed for nor sent again.
+    func ensureSameSession(_ mark: SessionMark) throws {
+        guard mark == sessionMark() else {
+            throw AxiamError.auth(AuthError(
+                "The session or acting tenant changed while this request was in flight; "
+                + "it was not sent again."))
+        }
+    }
+
+    /// §9 rule 10: a polling loop belongs to the session in effect when it was started.
+    func ensurePollCurrent(_ mark: SessionMark) throws {
+        try ensureNotClosedWhileWaiting()
+        guard mark == sessionMark() else {
+            throw AxiamError.auth(AuthError(
+                "The session or acting tenant changed while this call was polling; it was "
+                + "abandoned."))
+        }
+    }
+
+    /// The §9 refresh for a request sent under `mark` with the token of refresh number
+    /// `carried`; `mark` still holds when this returns. No refresh if one has replaced that
+    /// token since (rule 6(d)).
+    func refreshForReplay(_ mark: SessionMark, carried: Int) async throws {
+        try ensureSameSession(mark)
+        if carried == refreshCount { try await refreshOnce() }
+        try ensureSameSession(mark)
+    }
+
+    /// §9 rule 8: the session is being replaced or ended. A refresh still in flight belongs to
+    /// the old one, so its response is discarded, nobody who arrives from now on joins it, and no
+    /// decision made under it is remembered.
+    private func sessionReplaced() {
+        generation &+= 1
+        refreshTask = nil
+        memo.clear()
     }
 
     /// Release the single-flight slot — reached on both the success and the failure path, with the
@@ -680,16 +939,36 @@ public actor AxiamClient {
         await hook(phase)
     }
 
-    private func doRefresh() async throws {
-        // RefreshRequest requires UUIDs. Prefer values resolved from the session/token;
-        // fall back only to UUID-form config — never a slug, which the server would reject.
-        let tenantID = sessionUser?.tenantID ?? config.tenantID ?? ""
-        let orgID = resolvedOrgID ?? config.orgID ?? ""
-        let body = try encode(RefreshRequest(tenant_id: tenantID, org_id: orgID))
-        let response = try await rawSend(method: .post, path: "api/v1/auth/refresh", body: body)
+    /// One refresh of the session `epoch`. If a login, logout or close overtakes it, before the
+    /// request is built or while it is on the wire, it changes nothing and every waiter fails with
+    /// ``AxiamError/auth(_:)``, so that no request is replayed under another session.
+    private func doRefresh(for epoch: Int, exchange: RefreshExchange) async throws {
+        // The last step before the send: nothing suspends between this check and the request
+        // taking its cookies, so another session's single-use refresh cookie is never spent.
+        try ensureRefreshCurrent(epoch)
+        let body = try refreshBody(for: session)
+        exchange.sent = true
+        let response: HTTPResponseData
+        do {
+            response = try await rawSend(method: .post, path: "api/v1/auth/refresh", body: body)
+            exchange.response = response
+        } catch {
+            exchange.failure = error
+            try ensureRefreshCurrent(epoch)
+            throw error
+        }
+        try ensureRefreshCurrent(epoch)
         guard (200..<300).contains(response.status) else {
-            if response.status == 401 { hasSession = false } // must re-authenticate (§9.3)
+            if response.status == 401 { session.active = false } // must re-authenticate (§9.3)
             throw mapError(response)
+        }
+        refreshCount &+= 1
+        memo.clear() // §17.1 rule 9
+    }
+
+    private func ensureRefreshCurrent(_ epoch: Int) throws {
+        guard epoch == generation else {
+            throw AxiamError.auth(AuthError("The session was replaced or ended while it was being refreshed."))
         }
     }
 
@@ -771,6 +1050,7 @@ public actor AxiamClient {
         try ensureOpen()
         // §17.1 rule 9: cleared on the CALLER'S INTENT to change credentials.
         memo.clear()
+        let signIn = startSignIn()
 
         let exchange = try Opaque.startLogin(password: password)
         // A no-op once finish() has spent the handle; the point is the paths where
@@ -779,6 +1059,7 @@ public actor AxiamClient {
 
         let started = try await opaqueStart(
             path: "api/v1/auth/opaque/login/start",
+            signIn: true,
             body: try encode(OpaqueLoginStartRequest(
                 username_or_email: usernameOrEmail,
                 ke1: exchange.ke1,
@@ -815,45 +1096,18 @@ public actor AxiamClient {
             // branches, the 403 disambiguation, the session adoption and the org-id recovery are
             // the ones a caller already gets, and this call's outcome IS the outcome: its success
             // on success, its error on failure.
-            return try await login(email: usernameOrEmail, password: password)
+            try ensureSignInCurrent(signIn)
+            return try await passwordSignIn(email: usernameOrEmail, password: password, ticket: signIn)
         }
 
         let body = try encode(
             OpaqueLoginFinishRequest(opaque_session: started.opaque_session, ke3: ke3))
-        let response = try await rawSend(
-            method: .post, path: "api/v1/auth/opaque/login/finish", body: body)
-
         // Identical adoption to login(): the union is the same, so the session
         // state, the cached user, the org-id recovery and the 403 disambiguation
         // are too. An application must be able to keep one result handler when a
         // tenant moves to OPAQUE, which it cannot if a branch is missing here.
-        switch response.status {
-        case 200:
-            let success = try decode(LoginSuccessResponse.self, response.body)
-            let user = success.toUser()
-            hasSession = true
-            sessionUser = user
-            deviceAccessToken = nil // CONTRACT 1.52 N-4.4 (C-12): replaces the device credential
-            resolveOrgIDFromToken()
-            challengeToken = nil
-            return .authenticated(user)
-        case 202:
-            let mfa = try decode(MfaRequiredResponse.self, response.body)
-            challengeToken = Sensitive(mfa.challenge_token)
-            return .mfaRequired(availableMethods: mfa.available_methods)
-        case 403:
-            // As in login(): a 403 here can be the login-flow "MFA enrolment
-            // required" response rather than a genuine authorization denial --
-            // disambiguate on the body shape.
-            if let setup = try? JSONDecoder().decode(
-                MfaSetupRequiredResponse.self, from: response.body),
-               setup.mfa_setup_required, !setup.setup_token.isEmpty {
-                return .mfaSetupRequired(setupToken: Sensitive(setup.setup_token))
-            }
-            throw mapError(response)
-        default:
-            throw mapError(response)
-        }
+        return try loginOutcome(try await signInSend(
+            path: "api/v1/auth/opaque/login/finish", body: body, ticket: signIn))
     }
 
     /// Builds a registration record for `password`, to send with any request that sets one:
@@ -899,7 +1153,7 @@ public actor AxiamClient {
     ///   against before then — and on the same terms as ``opaqueEnrollment(password:)``
     ///   otherwise.
     public func opaqueEnrollmentForSelf(password: String) async throws -> OpaqueEnrollment {
-        guard let principal = sessionUser?.principalTenantID else {
+        guard let principal = session.user?.principalTenantID else {
             throw AxiamError.network(NetworkError(
                 "OPAQUE: no principal tenant is known yet — sign in before building a "
                 + "registration record for your own password"))
@@ -970,10 +1224,13 @@ public actor AxiamClient {
     /// ``AxiamError/auth(_:)`` that would be shown as "invalid password".
     private func opaqueStart(
         path: String,
+        signIn: Bool = false,
         body: Data,
         what: String
     ) async throws -> OpaqueStartResponse {
-        let response = try await rawSend(method: .post, path: path, body: body)
+        let response = signIn
+            ? try await transmit(signInSpec(path: path, body: body))
+            : try await rawSend(method: .post, path: path, body: body)
 
         if response.status == 404 {
             throw AxiamError.network(NetworkError(
@@ -990,34 +1247,7 @@ public actor AxiamClient {
         }
     }
 
-    /// Decode the `org_id` claim out of the `axiam_access` cookie the login response set and
-    /// cache it in `resolvedOrgID` (D-14). Best-effort and unverified: the value is used only to
-    /// populate the refresh body, which the server re-derives and re-validates authoritatively,
-    /// so this carries no trust weight (the real credential is the httpOnly cookie the server
-    /// verifies). A malformed token or missing claim leaves `resolvedOrgID` unchanged.
-    private func resolveOrgIDFromToken(_ explicitToken: String? = nil) {
-        guard let token = explicitToken ?? cookieJar.value(named: "axiam_access") else { return }
-        let segments = token.split(separator: ".", omittingEmptySubsequences: false)
-        guard segments.count == 3, let payload = Base64URL.decode(String(segments[1])) else { return }
-        guard let object = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
-              let orgID = object["org_id"] as? String, !orgID.isEmpty else { return }
-        resolvedOrgID = orgID
-    }
-
     // MARK: - Transport plumbing (§3 CSRF, §4 cookies, §5 tenant)
-
-    /// POST that transparently refreshes once on a 401 when a session exists (§9), then retries.
-    private func authorizedPOST(path: String, body: Data) async throws -> HTTPResponseData {
-        let response = try await rawSend(method: .post, path: path, body: body)
-        if response.status == 401, canRefresh {
-            try await refreshOnce()
-            let retried = try await rawSend(method: .post, path: path, body: body)
-            guard (200..<300).contains(retried.status) else { throw mapError(retried) }
-            return retried
-        }
-        guard (200..<300).contains(response.status) else { throw mapError(response) }
-        return response
-    }
 
     /// One §16-eligible operation: the bounded retry budget plus the §19 pairs around it.
     ///
@@ -1025,7 +1255,7 @@ public actor AxiamClient {
     /// check is a `POST` with a body and is the single most important operation in that section —
     /// an SDK that gated retry on the HTTP verb would retry nothing that matters. This method is
     /// therefore reached only from the authz paths; `login`, `verifyMfa`, `logout` and `refresh`
-    /// call ``authorizedPOST(path:body:)`` (or `rawSend`) directly and make exactly one attempt.
+    /// call `rawSend` directly and make exactly one attempt.
     ///
     /// One `requestStart`/`requestEnd` pair **per attempt** (§19.2 rule 5), with a `retry` between
     /// consecutive pairs: a caller must be able to count real wire calls from the events, which
@@ -1035,10 +1265,13 @@ public actor AxiamClient {
         path: String,
         body: Data
     ) async throws -> HTTPResponseData {
+        try ensureSignedIn()
+        let mark = sessionMark()
         let budget = config.retryEnabled ? Retry.maxAttempts : 1
         let template = "/" + path
 
         for attempt in 1...budget {
+            try ensureSameSession(mark)
             telemetry.emit(.requestStart(
                 operation: operation, method: "POST", pathTemplate: template, attempt: attempt))
             let started = Date()
@@ -1046,6 +1279,7 @@ public actor AxiamClient {
             var status: Int?
             var thrown: Error?
             var response: HTTPResponseData?
+            let carried = refreshCount
             do {
                 response = try await rawSend(method: .post, path: path, body: body)
                 status = response?.status
@@ -1077,7 +1311,7 @@ public actor AxiamClient {
             // direction only — the §16 budget is NOT reset by a §9 refresh occurring
             // mid-operation, so the post-refresh call below is exactly one attempt.
             if response.status == 401, canRefresh {
-                try await refreshOnce()
+                try await refreshForReplay(mark, carried: carried)
                 telemetry.emit(.requestStart(
                     operation: operation, method: "POST", pathTemplate: template,
                     attempt: attempt + 1))
@@ -1102,40 +1336,82 @@ public actor AxiamClient {
 
     /// Assemble headers (tenant §5, cookies §4, CSRF §3), execute, and capture response cookies
     /// and CSRF token. Does not map errors — callers decide (login has bespoke status handling).
-    private func rawSend(method: HTTPRequestMethod, path: String, body: Data?) async throws -> HTTPResponseData {
-        let url = config.baseURL.appendingPathComponent(path)
-        return try await executeRequest(method: method, url: url, body: body)
+    private func rawSend(
+        method: HTTPRequestMethod, path: String, body: Data?
+    ) async throws -> HTTPResponseData {
+        try await executeRequest(method: method, url: config.baseURL.appendingPathComponent(path), body: body)
     }
 
-    /// Assemble the headers for `url`, send, and capture the response's cookies and CSRF token.
-    /// The one place a request leaves this client: ``rawSend(method:path:body:)`` and the §27
-    /// management path (which builds its own URL, query string included) both end here.
-    func executeRequest(method: HTTPRequestMethod, url: URL, body: Data?) async throws -> HTTPResponseData {
+    /// The headers of one request on this client's own session.
+    private func requestSpec(method: HTTPRequestMethod, url: URL, body: Data?) -> HTTPRequestSpec {
+        requestSpec(method: method, url: url, body: body, from: session, actingHeader: actingTenantHeader)
+    }
+
+    private func requestSpec(
+        method: HTTPRequestMethod, url: URL, body: Data?, from state: SessionState,
+        actingHeader: (String, String)?
+    ) -> HTTPRequestSpec {
         var headers: [(String, String)] = [
             ("X-Tenant-ID", config.tenantHeaderValue), // §5: on every request
             ("Accept", "application/json"),
         ]
-        if let actingTenantHeader {
-            headers.append(actingTenantHeader) // §5.2 rule 1: only when set
+        if let actingHeader {
+            headers.append(actingHeader) // §5.2 rule 1: only when set
         }
         if body != nil {
             headers.append(("Content-Type", "application/json"))
         }
-        headers.append(contentsOf: credentialHeaders(for: url, method: method))
+        headers.append(contentsOf: credentialHeaders(for: url, method: method, from: state))
+        return HTTPRequestSpec(method: method, url: url, headers: headers, body: body)
+    }
 
-        let spec = HTTPRequestSpec(method: method, url: url, headers: headers, body: body)
+    /// Assemble the headers for `url`, send, and capture the response's cookies and CSRF token.
+    /// ``rawSend(method:path:body:)`` and the §27 management path (which builds its own URL,
+    /// query string included) both end here.
+    func executeRequest(
+        method: HTTPRequestMethod, url: URL, body: Data?
+    ) async throws -> HTTPResponseData {
+        try await transmit(requestSpec(method: method, url: url, body: body))
+    }
+
+    /// Send `spec` and commit its response to the session it was sent under.
+    private func transmit(_ spec: HTTPRequestSpec) async throws -> HTTPResponseData {
+        let sent = generation
         let response = try await transport.execute(spec, timeout: config.requestTimeout)
+        commit(response, from: spec.url, sentUnder: sent)
+        return response
+    }
 
-        // §4: persist any Set-Cookie the server issued.
+    /// The one place an ordinary response changes this client's credentials (§4, §3). A response
+    /// from an earlier session stores nothing (§9 rule 8). A sign-in's response is committed by
+    /// ``adopt(_:user:deviceToken:accessToken:)`` instead.
+    private func commit(_ response: HTTPResponseData, from url: URL, sentUnder sent: Int) {
+        guard sent == generation, !closed else { return }
         let setCookies = response.allHeaders("set-cookie")
         if !setCookies.isEmpty {
-            cookieJar.store(setCookieLines: setCookies, requestURL: url)
+            session.cookies.store(setCookieLines: setCookies, requestURL: url)
         }
-        // §3: capture the CSRF token the server echoes for later state-changing requests.
         if let csrf = response.firstHeader("x-csrf-token") {
-            csrfToken = csrf
+            session.csrfToken = csrf
         }
-        return response
+    }
+
+    /// Send a sign-in request. Its response is stored by nothing but ``adopt``.
+    private func signInSend(path: String, body: Data, ticket: SignInTicket) async throws -> SignInAnswer {
+        let spec = signInSpec(path: path, body: body)
+        let response = try await transport.execute(spec, timeout: config.requestTimeout)
+        return SignInAnswer(response: response, url: spec.url, ticket: ticket)
+    }
+
+    /// The headers of a sign-in request: nothing of the session before it (§9 rule 10). The
+    /// provider sign-in's binding cookie and cookies that are not AXIAM's are still sent.
+    private func signInSpec(path: String, body: Data) -> HTTPRequestSpec {
+        var bare = SessionState()
+        bare.cookies = session.cookies
+        bare.cookies.removeSessionCookies()
+        return requestSpec(
+            method: .post, url: config.baseURL.appendingPathComponent(path), body: body, from: bare,
+            actingHeader: actingTenantHeader)
     }
 
     /// Close one §16/§19 attempt: emit its `requestEnd`, and — when another attempt is
@@ -1176,15 +1452,15 @@ public actor AxiamClient {
     /// ride alongside it (§6.1 rule 6: the server reads `axiam_access` before
     /// `Authorization`). CSRF does not apply to the bearer path: §3 defends a
     /// cookie-based session, and the device token is not one.
-    private func credentialHeaders(for url: URL, method: HTTPRequestMethod) -> [(String, String)] {
-        if let deviceAccessToken {
+    private func credentialHeaders(for url: URL, method: HTTPRequestMethod, from state: SessionState) -> [(String, String)] {
+        if let deviceAccessToken = state.deviceAccessToken {
             return [("Authorization", "Bearer \(deviceAccessToken.expose())"), ("Cookie", "")]
         }
         var out: [(String, String)] = []
-        if let cookieHeader = cookieJar.cookieHeader(for: url) {
+        if let cookieHeader = state.cookies.cookieHeader(for: url) {
             out.append(("Cookie", cookieHeader))
         }
-        if method.isStateChanging, let csrfToken {
+        if method.isStateChanging, let csrfToken = state.csrfToken {
             out.append(("X-CSRF-Token", csrfToken))
         }
         return out
@@ -1279,40 +1555,38 @@ extension AxiamClient {
     }
 
     /// Whether a prior `login`/ceremony left this client holding a session.
-    var hasActiveSession: Bool { hasSession }
+    var hasActiveSession: Bool { session.active }
 
     /// The challenge token a `login` that answered `.mfaRequired` retained (§1), so a
     /// second-factor WebAuthn ceremony can continue it without the caller re-supplying one.
-    func currentChallengeToken() -> Sensitive<String>? { challengeToken }
+    func currentChallengeToken() -> Sensitive<String>? { session.challengeToken }
 
     var configuredTenantID: String? { config.tenantID }
     var configuredTenantSlug: String? { config.tenantSlug }
-    var configuredOrgID: String? { resolvedOrgID ?? config.orgID }
+    var configuredOrgID: String? { session.orgID ?? config.orgID }
     var configuredOrgSlug: String? { config.orgSlug }
 
-    /// Marks the client authenticated after a §24.3 / §25.2 rule 2 credential adoption. The
-    /// session cookies arrived on the same response and were stored by `rawSend`; this is
-    /// the in-memory half.
+    /// The §24.3 / §25.2 rule 2 and §12.1 completions: the JSON POST that answers with a session,
+    /// and its adoption. The sign-in's ticket is taken before the request is sent.
     ///
-    /// `sessionUser` is always SET to `user` — including to `nil` when the completion's own
-    /// response carries no `LoginUserInfo` (a plain WebAuthn authentication, an SSO/federation
-    /// completion). This resets the §5.2 acting-tenant gate to "unknown" rather than leaving a
-    /// PREVIOUS session's `organizationLevel`/`reachableTenantIDs` in place for a new principal
-    /// this response never described — every completed session gets the SAFE reading, which
-    /// sends the acting-tenant header as asked and lets the server's `403` answer, exactly as a
-    /// client holding no login result at all already does (§5.2 rule 1). Leaving the old value
-    /// in place here was a real defect: a caller who authenticated as principal A, switched to
-    /// act on tenant X, then signed in again over WebAuthn as principal B would otherwise keep
-    /// acting on X under A's now-stale `organizationLevel` gate.
-    func adoptSessionAfterCeremony(user: AxiamUser? = nil) {
-        hasSession = true
-        challengeToken = nil
-        sessionUser = user
-        // CONTRACT 1.52 N-4.4 (C-12): every session-establishing completion this choke
-        // point covers (WebAuthn authentication, SSO completions, MFA setup confirm,
-        // WebAuthn setup finish) replaces a held device credential, not just a `login()`.
-        deviceAccessToken = nil
-        resolveOrgIDFromToken()
+    /// `user` is `nil` when the completion's response carries no `LoginUserInfo` (a plain WebAuthn
+    /// authentication, an SSO/federation completion). That resets the §5.2 acting-tenant gate to
+    /// "unknown" rather than leaving a previous principal's `organizationLevel` in place.
+    func completionSend(path: String, body: Data) async throws -> SignInAnswer {
+        try await signInSend(path: path, body: body, ticket: startSignIn())
+    }
+
+    nonisolated func completionResponse(_ answer: SignInAnswer) throws -> HTTPResponseData {
+        guard let response = answer.response else {
+            throw AxiamError.network(NetworkError("no response from transport"))
+        }
+        return response
+    }
+
+    func adoptCompletion(
+        _ answer: SignInAnswer, user: AxiamUser? = nil, accessToken: String? = nil
+    ) throws {
+        try adopt(answer, user: user, accessToken: accessToken)
     }
 
     /// One JSON POST against this client's own base URL, carrying the §3/§4/§5 decoration
@@ -1321,22 +1595,40 @@ extension AxiamClient {
         try await rawSend(method: .post, path: path, body: body)
     }
 
+    /// One request of an account operation that carries neither a password nor a single-use
+    /// proof: a `401` refreshes once and sends it once more (§9). Every other account call is
+    /// sent once.
+    func replayableSend(
+        method: HTTPRequestMethod, path: String, body: Data?
+    ) async throws -> HTTPResponseData {
+        let mark = sessionMark()
+        let carried = refreshCount
+        let response = try await rawSend(method: method, path: path, body: body)
+        guard response.status == 401, canRefresh else { return response }
+        try await refreshForReplay(mark, carried: carried)
+        return try await rawSend(method: method, path: path, body: body)
+    }
+
     /// One JSON POST for the §24.1 `setup/register/*` pair (contract 1.45), which — unlike
     /// every other call `webauthnRawSend` carries — MUST NOT ride this client's own session
     /// credential, even when one is configured (§24.1, §24.8): the setup token in the body
     /// is the only credential these two accept, and attaching a second one invites a server
-    /// that changes its mind about which to trust.
-    ///
-    /// Built like `rawSend` in every other respect. The §5 tenant header still goes out
-    /// (rule 2 admits no exceptions), and a `Set-Cookie` / `X-CSRF-Token` on the RESPONSE is
-    /// still captured into this client's jar — `setup/register/finish` completes a login,
-    /// and its own §24.3 adoption depends on that landing exactly as it does for every other
-    /// credential-adopting call. What is withheld is only what this client already holds
-    /// coming IN: no `Cookie` header is sent, and no `X-CSRF-Token` is echoed, so a session
-    /// already in the jar from an unrelated prior login can never ride alongside the setup
-    /// token.
+    /// that changes its mind about which to trust. No `Cookie` header is sent and no
+    /// `X-CSRF-Token` is echoed; the §5 tenant header still goes out.
     func setupTokenRawSend(path: String, body: Data) async throws -> HTTPResponseData {
-        let url = config.baseURL.appendingPathComponent(path)
+        try await transmit(setupTokenSpec(path: path, body: body))
+    }
+
+    /// `setup/register/finish` completes a login (§24.3 rule 2): as ``setupTokenRawSend``, its
+    /// response stored by nothing but ``adoptCompletion(_:user:accessToken:)``.
+    func setupTokenCompletionSend(path: String, body: Data) async throws -> SignInAnswer {
+        let ticket = startSignIn()
+        let spec = setupTokenSpec(path: path, body: body)
+        let response = try await transport.execute(spec, timeout: config.requestTimeout)
+        return SignInAnswer(response: response, url: spec.url, ticket: ticket)
+    }
+
+    private func setupTokenSpec(path: String, body: Data) -> HTTPRequestSpec {
         var headers: [(String, String)] = [
             ("X-Tenant-ID", config.tenantHeaderValue), // §5: on every request
             ("Accept", "application/json"),
@@ -1345,29 +1637,13 @@ extension AxiamClient {
         if let actingTenantHeader {
             headers.append(actingTenantHeader) // §5.2 rule 1: every /api/v1 REST call
         }
-        let spec = HTTPRequestSpec(method: .post, url: url, headers: headers, body: body)
-        let response = try await transport.execute(spec, timeout: config.requestTimeout)
-
-        // §24.3 rule 2 / §24.8: a completed `finish` still adopts the session this response
-        // sets, exactly as every other §24/§25 credential-adopting call does.
-        let setCookies = response.allHeaders("set-cookie")
-        if !setCookies.isEmpty {
-            cookieJar.store(setCookieLines: setCookies, requestURL: url)
-        }
-        if let csrf = response.firstHeader("x-csrf-token") {
-            csrfToken = csrf
-        }
-        return response
+        return HTTPRequestSpec(
+            method: .post, url: config.baseURL.appendingPathComponent(path), headers: headers,
+            body: body)
     }
 
-    /// One JSON POST against this client's own base URL whose **response carries the session**.
-    ///
-    /// The two §12.1 federation completions (`sso_complete_oauth2`, `sso_complete_handoff`)
-    /// answer `200` alongside `Set-Cookie`, and that cookie is the whole result — the body
-    /// carries no token material (§12.1 note 6). Routed through `rawSend` for exactly that
-    /// reason: `rawSend` is what stores the §4 jar and captures the §3 CSRF token. The two
-    /// federation starts use it too (via `oidcJSONPost`), for the §12.1 rule 12b binding cookie
-    /// they set. Errors are not mapped here; §12 maps them itself.
+    /// The two federation starts (via `oidcJSONPost`), which set the §12.1 rule 12b binding
+    /// cookie. Errors are not mapped here; §12 maps them itself.
     func federationSessionPost(path: String, body: Data) async throws -> HTTPResponseData {
         try await rawSend(method: .post, path: path, body: body)
     }
@@ -1399,7 +1675,7 @@ extension AxiamClient {
         if let actingTenantHeader {
             headers.append(actingTenantHeader) // §5.2 rule 1: every /api/v1 REST call
         }
-        headers.append(contentsOf: credentialHeaders(for: url, method: .get))
+        headers.append(contentsOf: credentialHeaders(for: url, method: .get, from: session))
         let spec = HTTPRequestSpec(method: .get, url: url, headers: headers, body: nil)
         return try await transport.execute(spec, timeout: config.requestTimeout)
     }
@@ -1438,7 +1714,8 @@ extension AxiamClient {
         method: HTTPRequestMethod,
         path: String,
         query: [(String, String)],
-        body: Data?
+        body: Data?,
+        under mark: SessionMark
     ) async throws -> HTTPResponseData {
         let base = config.baseURL.appendingPathComponent(path)
         guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
@@ -1456,7 +1733,7 @@ extension AxiamClient {
 
     /// Whether this client holds a session — §27.4 rule 1's precondition, and the guard on
     /// the §9 refresh-then-retry-once path.
-    func managementHasSession() -> Bool { hasSession }
+    func managementHasSession() -> Bool { session.active }
 
     /// Whether a `401` on a management call should attempt the §9 refresh (§6.1 rule 6:
     /// `false` for a device-authenticated client — there is no refresh token for it).
@@ -1464,17 +1741,27 @@ extension AxiamClient {
 
     /// The §9 single-flight refresh. Reached rather than reimplemented: a management layer
     /// with its own refresh would put 147 endpoints outside this client's one guard.
-    func managementRefreshOnce() async throws { try await refreshOnce() }
+    func managementRefresh(_ mark: SessionMark, carried: Int) async throws {
+        try await refreshForReplay(mark, carried: carried)
+    }
 }
 
 // MARK: - Internal test seams
 
 extension AxiamClient {
-    func _cookieCount() -> Int { cookieJar.count }
-    func _cookieValue(_ name: String) -> String? { cookieJar.value(named: name) }
-    func _csrfToken() -> String? { csrfToken }
-    func _hasSession() -> Bool { hasSession }
-    func _hasChallenge() -> Bool { challengeToken != nil }
+    func _setRefreshStartHook(_ hook: (@Sendable () async -> Void)?) { _refreshStartHook = hook }
+    func _cookieCount() -> Int { session.cookies.count }
+    /// As time passing would: the access cookie is no longer live.
+    func _expireAccessCookie() {
+        session.cookies.store(
+            setCookieLines: ["axiam_access=; Path=/; Max-Age=0"],
+            requestURL: config.baseURL.appendingPathComponent("api/v1/auth/login"))
+    }
+    func _setActingTenant(_ tenantID: UUID) { actingTenant = tenantID.uuidString }
+    func _cookieValue(_ name: String) -> String? { session.cookies.value(named: name) }
+    func _csrfToken() -> String? { session.csrfToken }
+    func _hasSession() -> Bool { session.active }
+    func _hasChallenge() -> Bool { session.challengeToken != nil }
 
     /// Install the §9 rule 6 phase hook (see ``AxiamClient/RefreshPhase``).
     func _setRefreshTestHook(_ hook: (@Sendable (RefreshPhase) async -> Void)?) {
@@ -1540,7 +1827,75 @@ extension LoginSuccessResponse {
             orgID: user.org_id,
             // §5.2.3: a present-but-empty list stays `nil`. It would read as "reaches
             // nothing", the exact opposite of what an omitted field means here.
-            reachableTenantIDs: user.reachable_tenant_ids.flatMap { $0.isEmpty ? nil : $0 }
+            reachableTenantIDs: user.reachable_tenant_ids.flatMap { $0.isEmpty ? nil : $0 },
+            actingTenantName: user.tenant_name
         )
     }
+}
+
+/// A sign-in request's answer, held aside until the session is adopted.
+struct SignInAnswer: Sendable {
+    let response: HTTPResponseData?
+    let url: URL
+    let ticket: SignInTicket
+}
+
+/// When a sign-in started: its place among the sign-ins, and the logouts seen by then.
+struct SignInTicket: Sendable {
+    let number: Int
+    let logouts: Int
+}
+
+/// Everything that belongs to one signed-in session, replaced or dropped as a whole.
+struct SessionState: Sendable {
+    var cookies = CookieJar()
+    var csrfToken: String?
+    var challengeToken: Sensitive<String>?
+    var user: AxiamUser?
+    /// The §6.1 device login's credential. Once set, every REST request carries it as
+    /// `Authorization: Bearer` and withholds the cookie jar; it has no refresh token.
+    var deviceAccessToken: Sensitive<String>?
+    /// What `RefreshRequest` names, from the login result or the access-token claims: a client
+    /// configured with slugs has no other source.
+    var tenantID: String?
+    var orgID: String?
+    /// Signed in, and no refresh refused since.
+    var active = false
+
+    /// The payload of `token`, unverified: it only fills the refresh body, which the server
+    /// re-derives and validates.
+    /// Whether the access token or cookie can still be presented to `url`: present, not dropped
+    /// by its cookie lifetime, and not past its `exp` claim when it has one.
+    func hasUsableAccessToken(for url: URL) -> Bool {
+        guard let token = deviceAccessToken?.wrapped ?? cookies.liveValue("axiam_access", for: url)
+        else { return false }
+        let segments = token.split(separator: ".", omittingEmptySubsequences: false)
+        guard segments.count == 3, let payload = Base64URL.decode(String(segments[1])),
+              let object = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
+              let exp = object["exp"] as? Double
+        else { return true }
+        return exp > Date().timeIntervalSince1970
+    }
+
+    static func claims(of token: String) -> [String: Any] {
+        let segments = token.split(separator: ".", omittingEmptySubsequences: false)
+        guard segments.count == 3, let payload = Base64URL.decode(String(segments[1])),
+              let object = try? JSONSerialization.jsonObject(with: payload) as? [String: Any]
+        else { return [:] }
+        return object.filter { ($0.value as? String)?.isEmpty == false }
+    }
+}
+
+/// What one refresh flight sent and got. Only touched on the client actor.
+final class RefreshExchange: @unchecked Sendable {
+    var sent = false
+    var response: HTTPResponseData?
+    var failure: Error?
+}
+
+/// The session and acting tenant a request is sent under.
+struct SessionMark: Equatable, Sendable {
+    let epoch: Int
+    let actingTenant: String?
+    let tenantSwitches: Int
 }

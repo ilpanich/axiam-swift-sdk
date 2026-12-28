@@ -18,6 +18,76 @@ import Foundation
 /// **wire-call count**, not just the returned value.
 final class RefreshRule6Tests: XCTestCase {
 
+    // MARK: §9 rule 8 — a late refresh does not bring a session back (contract 1.75)
+
+    /// Starts a refresh, holds its response on the wire, runs `overtake`, then releases it.
+    /// Returns the client, the transport and whether the refresh's caller got an `AuthError`.
+    private func overtakenRefresh(
+        fail: Bool = false, _ overtake: (AxiamClient) async throws -> Void
+    ) async throws -> (AxiamClient, RefreshProbeTransport, Bool) {
+        let transport = RefreshProbeTransport(parkFirstRefresh: true, failRefresh: fail)
+        let client = AxiamClient(config: try TestKit.makeConfig(port: 0), transport: transport)
+        _ = try await client.login(email: "a@b.c", password: testPassword)
+        let caller = Task { try await client.refresh() }
+        await transport.awaitRefreshStarted()
+        try await overtake(client)
+        transport.release()
+        do {
+            try await caller.value
+            return (client, transport, false)
+        } catch AxiamError.auth {
+            return (client, transport, true)
+        }
+    }
+
+    func testARefreshOvertakenByALoginIsDiscarded() async throws {
+        for fail in [false, true] {
+            let (client, transport, refused) = try await overtakenRefresh(fail: fail) {
+                _ = try await $0.login(email: "other@b.c", password: testPassword)
+            }
+            XCTAssertTrue(refused)
+            let cookie = await client._cookieValue("axiam_access")
+            XCTAssertEqual(cookie, "login")
+            let signedIn = await client._hasSession()
+            XCTAssertTrue(signedIn, "a stale 401 must not end the new session")
+            if !fail {
+                try await client.refresh()
+                XCTAssertEqual(transport.count("refresh"), 2, "the new session refreshes on its own")
+            }
+            try await client.close()
+        }
+    }
+
+    /// The logout waits for the refresh (rule 9), so the refresh is released once the client has
+    /// been cleared, not after the logout has returned.
+    func testARefreshOvertakenByALogoutIsDiscarded() async throws {
+        let transport = RefreshProbeTransport(parkFirstRefresh: true)
+        let client = AxiamClient(config: try TestKit.makeConfig(port: 0), transport: transport)
+        _ = try await client.login(email: "a@b.c", password: testPassword)
+        let caller = Task { try await client.refresh() }
+        await transport.awaitRefreshStarted()
+        let logout = Task { try await client.logout() }
+        while await client._cookieCount() != 0 { await Task.yield() }
+        transport.release()
+        try await logout.value
+        do {
+            try await caller.value
+            XCTFail("the overtaken refresh must fail its caller")
+        } catch AxiamError.auth {}
+        let cookies = await client._cookieCount()
+        XCTAssertEqual(cookies, 0)
+        let signedIn = await client._hasSession()
+        XCTAssertFalse(signedIn)
+        try await client.close()
+    }
+
+    func testARefreshOvertakenByCloseIsDiscarded() async throws {
+        let (client, _, refused) = try await overtakenRefresh { try await $0.close() }
+        XCTAssertTrue(refused)
+        let cookies = await client._cookieCount()
+        XCTAssertEqual(cookies, 0)
+    }
+
     // MARK: 6a / 6b — the bookkeeping window
 
     /// The slot legitimately holds an already-settled `Task` between that task settling and the
@@ -27,7 +97,7 @@ final class RefreshRule6Tests: XCTestCase {
     func testCallerInBookkeepingWindowJoinsAndTriggersNoSecondWireCall() async throws {
         let transport = RefreshProbeTransport()
         let client = AxiamClient(config: try TestKit.makeConfig(port: 0), transport: transport)
-        _ = try await client.login(email: "a@b.c", password: "pw")
+        _ = try await client.login(email: "a@b.c", password: testPassword)
 
         let once = ProbeLatch()
         let occupiedInWindow = ProbeBox(false)
@@ -69,7 +139,7 @@ final class RefreshRule6Tests: XCTestCase {
     func testCallerInBookkeepingWindowJoinsAFailedRefreshWithoutRetrying() async throws {
         let transport = RefreshProbeTransport(failRefresh: true)
         let client = AxiamClient(config: try TestKit.makeConfig(port: 0), transport: transport)
-        _ = try await client.login(email: "a@b.c", password: "pw")
+        _ = try await client.login(email: "a@b.c", password: testPassword)
 
         let once = ProbeLatch()
         let lateGotAuthError = ProbeBox(false)
@@ -110,7 +180,7 @@ final class RefreshRule6Tests: XCTestCase {
     func testCallerArrivingAfterFullSettlementPerformsItsOwnRefresh() async throws {
         let transport = RefreshProbeTransport()
         let client = AxiamClient(config: try TestKit.makeConfig(port: 0), transport: transport)
-        _ = try await client.login(email: "a@b.c", password: "pw")
+        _ = try await client.login(email: "a@b.c", password: testPassword)
 
         try await client.refresh()
         XCTAssertEqual(transport.count("refresh"), 1)
@@ -142,7 +212,7 @@ final class RefreshRule6Tests: XCTestCase {
     func testLaggingAttemptDoesNotClearNewerLeadersSlot() async throws {
         let transport = RefreshProbeTransport()
         let client = AxiamClient(config: try TestKit.makeConfig(port: 0), transport: transport)
-        _ = try await client.login(email: "a@b.c", password: "pw")
+        _ = try await client.login(email: "a@b.c", password: testPassword)
 
         let once = ProbeLatch()
         let foreignBox = ProbeBox<Task<Void, Error>?>(nil)
@@ -177,7 +247,7 @@ final class RefreshRule6Tests: XCTestCase {
     func testCancellingTheLeaderStrandsNoWaiterAndLeavesTheSlotUsable() async throws {
         let transport = RefreshProbeTransport(parkFirstRefresh: true)
         let client = AxiamClient(config: try TestKit.makeConfig(port: 0), transport: transport)
-        _ = try await client.login(email: "a@b.c", password: "pw")
+        _ = try await client.login(email: "a@b.c", password: testPassword)
 
         let leader = Task { try await client.refresh() }
         await transport.awaitRefreshStarted() // the slot is published and the refresh is on the wire

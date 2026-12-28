@@ -13,7 +13,7 @@ extension AxiamClient {
 
     /// The `actor_token_type` this SDK sends, and the `subject_token_type` a caller names for
     /// the same-domain exchange of §15.1. There is no default: the type is a required
-    /// parameter of ``tokenExchange(subjectToken:subjectTokenType:actorToken:scopes:audience:resource:tenantID:configuration:)``.
+    /// parameter of ``tokenExchange(subjectToken:subjectTokenType:actorToken:scopes:audience:resource:tenantID:configuration:clientIP:)``.
     public static let accessTokenType = "urn:ietf:params:oauth:token-type:access_token"
 
     /// A JWT from a trusted external issuer — the cross-domain exchange of §15.7.
@@ -51,6 +51,11 @@ extension AxiamClient {
     ///   - scopes: omit to inherit the subject's, bounded by this client's registration. The
     ///     response's ``ExchangedToken/scope`` is what was actually granted, which may be
     ///     narrower than what was asked for even on success (§15.2 rule 7) — read it.
+    ///   - clientIP: the end user's address as your backend saw it: one IPv4 or IPv6 address,
+    ///     without a port (§15.2 rule 11, contract 1.75). Sent as `axiam_client_ip`, exactly as
+    ///     given; the SDK never takes it from a request header. The server records it, marked as
+    ///     unverified, and decides nothing on it. A malformed one is `invalid_request`; AXIAM
+    ///     before 1.8.0 ignores it.
     ///
     /// What this deliberately does **not** do:
     ///
@@ -79,7 +84,8 @@ extension AxiamClient {
         audience: String? = nil,
         resource: String? = nil,
         tenantID: String? = nil,
-        configuration: OidcConfiguration? = nil
+        configuration: OidcConfiguration? = nil,
+        clientIP: String? = nil
     ) async throws -> ExchangedToken {
         // §15.1: the type is required, and Swift already refused a call that named none. A
         // BLANK string is what the signature cannot catch — the shape a config-driven caller
@@ -112,6 +118,7 @@ extension AxiamClient {
         if let scopes, !scopes.isEmpty { form["scope"] = scopes.joined(separator: " ") }
         if let audience { form["audience"] = audience }
         if let resource { form["resource"] = resource }
+        if let clientIP { form["axiam_client_ip"] = clientIP }
 
         let endpoint = try preferredEndpoint(document, { $0.tokenEndpoint }, required: document.tokenEndpoint)
         let response = try await oidcFormPost(endpoint, form: form, tenantID: tenantID)

@@ -225,13 +225,11 @@ final class SamlManagementTests: XCTestCase {
         let page2 = Self.json([
             "items": [Self.spObject()], "total": 2, "offset": 1, "limit": 1,
         ] as [String: Any])
-        let empty = Self.json(["items": [Any](), "total": 2, "offset": 2, "limit": 1] as [String: Any])
         let credentials = Self.json([Self.credentialObject("next"), Self.credentialObject("active")])
         let (client, transport) = try await ManagementFixture.signedIn([
             (status: 200, body: page1),
             (status: 200, body: page1),
             (status: 200, body: page2),
-            (status: 200, body: empty),
             (status: 200, body: credentials),
         ])
 
@@ -240,17 +238,16 @@ final class SamlManagementTests: XCTestCase {
         XCTAssertEqual(one.total, 2)
         XCTAssertEqual(one.count, 1, "one page, total apart")
 
-        // §27.4 rule 4's auto-paging form: walks to the empty page, the term on every request.
+        // §27.4 rule 4's auto-paging form: walks until `total` has arrived, the term on every request.
         var collected: [SamlServiceProvider] = []
         for try await provider in client.saml.listServiceProvidersAll(page: request) {
             collected.append(provider)
         }
         XCTAssertEqual(collected.count, 2)
-        let walk = Array(transport.requests.dropFirst().prefix(3))
+        let walk = Array(transport.requests.dropFirst().prefix(2))
         XCTAssertEqual(walk.map(\.query), [
             "offset=0&limit=1&search=payroll",
             "offset=1&limit=1&search=payroll",
-            "offset=2&limit=1&search=payroll",
         ], "every page carries the search")
 
         let list: [SamlIdpCredential] = try await client.saml.listIdpCredentials()

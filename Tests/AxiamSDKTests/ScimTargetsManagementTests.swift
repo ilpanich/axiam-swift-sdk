@@ -255,7 +255,6 @@ final class ScimTargetsManagementTests: XCTestCase {
             (status: 200, body: Self.json(["items": [odd], "total": 2, "offset": 0, "limit": 1])),
             (status: 200, body: Self.json(["items": [odd], "total": 2, "offset": 0, "limit": 1])),
             (status: 200, body: Self.json(["items": [failing], "total": 2, "offset": 1, "limit": 1])),
-            (status: 200, body: Self.json(["items": [Any](), "total": 2, "offset": 2, "limit": 1])),
         ])
 
         let request = PageRequest(offset: 0, limit: 1, search: "downstream")
@@ -275,11 +274,10 @@ final class ScimTargetsManagementTests: XCTestCase {
         XCTAssertNil(all[0].state)
         XCTAssertEqual(all[1].state?.lastFailureReason, "a reason this SDK has never seen")
         XCTAssertEqual(all[1].state?.consecutiveFailures, 3)
-        XCTAssertEqual(transport.count, 4)
+        XCTAssertEqual(transport.count, 3)
         XCTAssertEqual(transport.requests.dropFirst().map(\.query), [
             "offset=0&limit=1&search=downstream",
             "offset=1&limit=1&search=downstream",
-            "offset=2&limit=1&search=downstream",
         ], "every page of the walk carries the search")
 
         // An unknown variant decodes but is never sent: the write is refused locally, before
@@ -291,7 +289,7 @@ final class ScimTargetsManagementTests: XCTestCase {
         } catch AxiamError.network(let error) {
             XCTAssertTrue(error.isValidation)
         }
-        XCTAssertEqual(transport.count, 4, "nothing was sent")
+        XCTAssertEqual(transport.count, 3, "nothing was sent")
         XCTAssertThrowsError(try JSONEncoder().encode(all[0].auth))
     }
 

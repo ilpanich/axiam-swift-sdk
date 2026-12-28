@@ -124,7 +124,7 @@ final class AxiamClientTests: XCTestCase {
                     ("X-CSRF-Token", "csrf1"),
                 ])
             }
-            return .json(200, [:])
+            return TestResponse(status: 204)
         }) { client, _ in
             _ = try await client.login(email: "a@b.c", password: "pw")
             try await client.logout()

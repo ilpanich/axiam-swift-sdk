@@ -13,8 +13,9 @@ package and runs via `swift run`.
 | [`OidcLogin/main.swift`](OidcLogin/main.swift) | `OidcLoginExample` | §12 relying-party flow: discover → begin → **the caller stores state/nonce/verifier** → exchange, plus the §12.7 logout URL |
 | [`DeviceLogin/main.swift`](DeviceLogin/main.swift) | `DeviceLoginExample` | §14 RFC 8628 device grant: the callback that displays the codes, and why `access_denied` and `expired_token` stay distinct |
 | [`TokenExchange/main.swift`](TokenExchange/main.swift) | `TokenExchangeExample` | §15 RFC 8693: delegation vs impersonation, and the three refusals this SDK surfaces rather than papering over |
-| [`UmaResourceServer/main.swift`](UmaResourceServer/main.swift) | `UmaResourceServerExample` | UMA 2.0 (§20), emit half: register a resource, guard it, answer a denial with `WWW-Authenticate: UMA` |
+| [`UmaResourceServer/main.swift`](UmaResourceServer/main.swift) | `UmaResourceServerExample` | UMA 2.0 (§20), emit half: register a resource, guard it (`expectedAudience`, `acceptPermissionTokens`), answer a denial with `WWW-Authenticate: UMA` |
 | [`UmaClient/main.swift`](UmaClient/main.swift) | `UmaClientExample` | The other half: refusal → parse → **trust decision** → exchange → retry with the RPT |
+| [`ManagementManifest/main.swift`](ManagementManifest/main.swift) | `ManagementManifestExample` | §27.6 `plan`/`apply`, one role bound on two resources; `apply` removes unlisted assignments of a role it names |
 | [`Reactor/main.swift`](Reactor/main.swift) | `ReactorExample` | A §22 reactor on the SDK's protocol core (§22.11): the §8b broker-URL guard, the §22.14 builder, and the runtime driven over a transport skeleton you replace with your own AMQP client |
 
 ## Running
@@ -56,6 +57,8 @@ the defaults below:
 | `AXIAM_BASE_URL` | `https://localhost:8443` |
 | `AXIAM_TENANT_SLUG` | `acme` |
 | `AXIAM_ORG_SLUG` | `acme` |
+| `AXIAM_TENANT_ID`, `AXIAM_ORG_ID` | `11111111-1111-1111-1111-111111111111` (the management and UMA examples) |
+| `AXIAM_CLIENT_CERT`, `AXIAM_CLIENT_KEY` | `service.crt`, `service.key` (UmaResourceServer's service account) |
 | `AXIAM_EMAIL` | `user@example.com` |
 | `AXIAM_PASSWORD` | `changeme` |
 | `AXIAM_TOTP_CODE` | `000000` (LoginMFA only) |

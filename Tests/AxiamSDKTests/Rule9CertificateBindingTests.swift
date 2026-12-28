@@ -149,7 +149,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
     func testGuardAcceptsAnUnboundTokenWithOrWithoutACertificate() async throws {
         let jwt = signer.makeJWT(claims: claims())
         try await withGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let ctx = AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET")
 
             let a = try await auth.authenticateSenderConstrained(ctx, presentedThumbprint: nil)
@@ -164,7 +164,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
     func testGuardAcceptsABoundTokenWithItsOwnCertificate() async throws {
         let jwt = signer.makeJWT(claims: claims(cnf: ["x5t#S256": Self.thumbprint]))
         try await withGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let user = try await auth.authenticateSenderConstrained(
                 AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"),
                 presentedThumbprint: Self.thumbprint
@@ -176,7 +176,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
     func testGuardRejectsABoundTokenWithNoOrWrongCertificate() async throws {
         let jwt = signer.makeJWT(claims: claims(cnf: ["x5t#S256": Self.thumbprint]))
         try await withGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let ctx = AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET")
 
             // Explicitly typed: `[nil, x]` would otherwise need inference to
@@ -214,7 +214,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
     func testDefaultAuthenticateRefusesABoundTokenWithNoEvidence() async throws {
         let jwt = signer.makeJWT(claims: claims(cnf: ["x5t#S256": Self.thumbprint]))
         try await withGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let ctx = AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET")
             do {
                 _ = try await auth.authenticate(ctx)
@@ -229,7 +229,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
     func testDefaultAuthenticateAcceptsAnUnboundToken() async throws {
         let jwt = signer.makeJWT(claims: claims())
         try await withGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let user = try await auth.authenticate(AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"))
             XCTAssertEqual(user.userID, "user-42")
         }
@@ -240,7 +240,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
     func testDefaultAuthenticateAcceptsABoundTokenWhenProofsAreSupplied() async throws {
         let jwt = signer.makeJWT(claims: claims(cnf: ["x5t#S256": Self.thumbprint]))
         try await withGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             let user = try await auth.authenticate(
                 AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"),
                 presentedProofs: .certificate(Self.thumbprint)
@@ -254,7 +254,7 @@ final class Rule9CertificateBindingTests: XCTestCase {
     func testDefaultAuthenticateRefusesABoundTokenWithWrongProofs() async throws {
         let jwt = signer.makeJWT(claims: claims(cnf: ["x5t#S256": Self.thumbprint]))
         try await withGuardClient { client, _ in
-            let auth = client.makeAuthenticator()
+            let auth = try client.makeAuthenticator()
             do {
                 _ = try await auth.authenticate(
                     AxiamRequestContext(cookies: ["axiam_access": jwt], method: "GET"),

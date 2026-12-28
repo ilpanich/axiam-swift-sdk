@@ -42,7 +42,9 @@ final class MockTransport: HTTPTransport, @unchecked Sendable {
 
         if path.hasSuffix("/auth/login") {
             increment("login")
-            return json(200, TestKit.loginSuccessBody())
+            let answer = json(200, TestKit.loginSuccessBody())
+            return HTTPResponseData(
+                status: 200, headers: answer.headers + [TestKit.sessionCookie], body: answer.body)
         }
 
         if path.hasSuffix("/auth/refresh") {

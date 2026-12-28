@@ -100,7 +100,9 @@ final class Contract135Tests: XCTestCase {
                 var body = Data(#"{"session_id":"sess-1","expires_in":900,"user":"#.utf8)
                 body.append(user)
                 body.append(Data("}".utf8))
-                return json(200, body)
+                let answer = json(200, body)
+                return HTTPResponseData(
+                    status: 200, headers: answer.headers + [TestKit.sessionCookie], body: answer.body)
             }
 
             return json(404, Data(#"{"message":"not found"}"#.utf8))
@@ -273,22 +275,29 @@ final class Contract135Tests: XCTestCase {
 
     // MARK: - §5.2.3 rules 1 and 2 — tenant_scope on an assignment
 
-    func testAnEmptyTenantScopeNeverReachesTheWire() async throws {
-        // `[]` is refused with 400, and an empty array is what building the field from a
-        // filtered collection produces for "no tenants named", so both spellings of absent
-        // must travel the same way: by not appearing.
-        let (client, transport) = try await ManagementFixture.signedIn([
-            (status: 204, body: ""),
-        ])
-
-        try await client.roles.assignToUser(
-            roleID: Self.someID,
-            body: AssignRoleToUserRequest(tenantScope: [], userID: Self.someID))
-
-        let body = try XCTUnwrap(transport.last?.jsonBody)
-        XCTAssertNil(body["tenant_scope"])
-        // ...and the rest of the body survives the removal.
-        XCTAssertEqual(body["user_id"] as? String, Self.someID)
+    func testAnEmptyTenantScopeIsRefusedAndNothingIsSent() async throws {
+        // Leaving the member out would assign the role for every tenant.
+        let (client, transport) = try await ManagementFixture.signedIn([])
+        let before = transport.count
+        let id = Self.someID
+        let calls: [() async throws -> Void] = [
+            { try await client.roles.assignToUser(
+                roleID: id, body: AssignRoleToUserRequest(tenantScope: [], userID: id)) },
+            { try await client.roles.assignToGroup(
+                roleID: id, body: AssignRoleToGroupRequest(groupID: id, tenantScope: [])) },
+            { try await client.roles.assignToServiceAccount(
+                roleID: id, body: AssignRoleToServiceAccountRequest(serviceAccountID: id, tenantScope: [])) },
+        ]
+        for call in calls {
+            do {
+                try await call()
+                XCTFail("expected a validation error")
+            } catch let AxiamError.network(error) {
+                XCTAssertTrue(error.isValidation)
+                XCTAssertTrue(error.message.contains("tenant_scope"), error.message)
+            }
+        }
+        XCTAssertEqual(transport.count, before)
     }
 
     func testANamedTenantScopeIsSentOnAllThreeBodies() async throws {

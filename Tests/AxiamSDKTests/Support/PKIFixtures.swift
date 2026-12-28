@@ -73,6 +73,14 @@ struct TestSigner: Sendable {
 
     /// An OIDC ID token as the server mints it: header `typ: JWT` (never `at+jwt`), so a test that
     /// passes through the shared verifier also proves §10.1 rules 10 and 11 stay off this path.
+    /// A signed token over `payload` exactly as given, for JSON no encoder will write (`1e400`).
+    func makeJWT(payload: Data) -> String {
+        let header = try! JSONSerialization.data(withJSONObject: ["alg": "EdDSA", "typ": "at+jwt", "kid": kid])
+        let input = TestBase64URL.encode(header) + "." + TestBase64URL.encode(payload)
+        let signature = try! privateKey.signature(for: Data(input.utf8))
+        return input + "." + TestBase64URL.encode(signature)
+    }
+
     func makeIDToken(claims: [String: Any], kidOverride: String? = nil) -> String {
         makeJWT(claims: claims, kidOverride: kidOverride, typ: "JWT")
     }

@@ -11,6 +11,11 @@ enum TestKit {
         orgSlug: String? = "globex",
         expectedIssuer: String? = nil,
         expectedAudience: String? = nil,
+        expectedAudiences: [String]? = nil,
+        // §10.1: a guard states its audience or opts out. A test that names none is about
+        // another rule, so it takes the opt-out unless it says otherwise.
+        acceptAnyTenantAudience: Bool? = nil,
+        acceptPermissionTokens: Bool = false,
         resourceMetadataUrl: String? = nil,
         revocationFeedEnabled: Bool = false,
         revocationPollInterval: TimeInterval? = nil
@@ -23,11 +28,18 @@ enum TestKit {
             requestTimeout: 10,
             expectedIssuer: expectedIssuer,
             expectedAudience: expectedAudience,
+            expectedAudiences: expectedAudiences,
+            acceptAnyTenantAudience: acceptAnyTenantAudience
+                ?? (expectedAudience == nil && expectedAudiences == nil && resourceMetadataUrl == nil),
+            acceptPermissionTokens: acceptPermissionTokens,
             resourceMetadataUrl: resourceMetadataUrl,
             revocationFeedEnabled: revocationFeedEnabled,
             revocationPollInterval: revocationPollInterval
         )
     }
+
+    /// The access cookie every AXIAM sign-in answer sets; without one the SDK refuses it.
+    static let sessionCookie = ("Set-Cookie", "axiam_access=test-access; Path=/; HttpOnly")
 
     static func loginSuccessBody() -> [String: Any] {
         [

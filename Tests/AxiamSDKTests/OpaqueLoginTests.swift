@@ -96,6 +96,12 @@ final class OpaqueLoginTests: XCTestCase {
                 status: status, headers: [("Content-Type", "application/json")], body: data)
         }
 
+        private func signedIn(_ object: Any) -> HTTPResponseData {
+            let answer = json(200, object)
+            return HTTPResponseData(
+                status: 200, headers: answer.headers + [TestKit.sessionCookie], body: answer.body)
+        }
+
         private func ksfFields() -> [String: Any] {
             if ksf == "scrypt" {
                 return ["ksf": "scrypt", "log_n": 15, "r": 8, "p": 1]
@@ -144,14 +150,14 @@ final class OpaqueLoginTests: XCTestCase {
                         "available_methods": ["totp"],
                     ])
                 }
-                return json(200, OpaqueLoginTests.sessionBody(username: OpaqueLoginTests.user))
+                return signedIn(OpaqueLoginTests.sessionBody(username: OpaqueLoginTests.user))
             }
 
             // The plaintext endpoint, reached only by §23.4 rule 7's `optional` retry.
             if path.hasSuffix("/auth/login") {
                 passwordLoginBodies.append(spec.body ?? Data())
                 guard passwordLoginStatus == 200 else { return json(passwordLoginStatus, [:]) }
-                return json(200, OpaqueLoginTests.sessionBody(username: "alice-via-password"))
+                return signedIn(OpaqueLoginTests.sessionBody(username: "alice-via-password"))
             }
 
             if path.hasSuffix("/auth/opaque/register/start") {

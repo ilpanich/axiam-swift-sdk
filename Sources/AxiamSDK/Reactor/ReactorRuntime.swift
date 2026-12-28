@@ -58,7 +58,9 @@ public struct ReactorConfig: Sendable {
 /// 4. **It honours `timeout_ms`** by abandoning work whose window has closed
 ///    rather than replying late.
 ///
-/// - Throws: only what the *transport* throws. A handler's failure is caught and
+/// - Throws: ``NetworkError`` with ``NetworkError/isValidation`` set, before anything is
+///   consumed, when `config.signingKey` is empty; otherwise only what the *transport* throws. A
+///   handler's failure is caught and
 ///   turned into an abstention, because that is what rule 2 requires; a
 ///   transport's is not, because a broker that has gone away is not something to
 ///   keep looping on.
@@ -67,13 +69,17 @@ public func reactorServe(
     transport: ReactorTransport,
     handler: ReactorHandler
 ) async throws {
+    // Before the first delivery is asked for: a reactor whose key was never configured would
+    // otherwise accept whatever anybody signs with the empty key.
+    try ReactorProtocol.requireSigningKey(config.signingKey)
+
     // ONE seen-set for this call's whole lifetime. A fresh one per delivery
     // defeats replay dedup entirely, which is the failure §22.3 names.
     var seenNonces: [String: Date] = [:]
 
     while let delivery = try await transport.nextDelivery() {
         let receivedAt = config.clock()
-        let verified = ReactorProtocol.verifyEvent(
+        let verified = try ReactorProtocol.verifyEvent(
             signingKey: config.signingKey,
             body: delivery.body,
             expectedTenantID: config.tenantID,

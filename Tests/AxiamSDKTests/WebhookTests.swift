@@ -54,6 +54,20 @@ final class WebhookTests: XCTestCase {
         }
     }
 
+    // MARK: - empty secret
+
+    /// A MAC under the empty key can be computed by anybody, so it authenticates nothing.
+    func testAnEmptySecretIsRefused() {
+        let forged = header(secret: "")
+        expectFailure(.signatureMismatch) {
+            try AxiamWebhooks.verify(secret: "", signatureHeader: forged, body: body, now: now)
+        }
+        expectFailure(.signatureMismatch) {
+            try AxiamWebhooks.verify(
+                secret: Sensitive(""), headers: ["X-Axiam-Signature": forged], body: body, now: now)
+        }
+    }
+
     // MARK: - 1. valid + fresh
 
     func testValidSignatureAccepted() throws {
@@ -67,8 +81,10 @@ final class WebhookTests: XCTestCase {
             now: now
         )
         XCTAssertEqual(event.timestamp, timestamp)
+        // Contract 1.75 rule 10: after v1 the event type is the body's and no delivery id.
         XCTAssertEqual(event.eventType, "user.created")
-        XCTAssertEqual(event.deliveryID, "delivery-uuid-1")
+        XCTAssertNil(event.deliveryID)
+        XCTAssertEqual(event.signatureVersion, .v1)
         XCTAssertEqual(event.body, body)
         XCTAssertEqual(event.bodyString, WebhookTests.vectorBody)
     }
@@ -234,6 +250,16 @@ final class WebhookTests: XCTestCase {
         }
     }
 
+    func testAToleranceThatIsNotFiniteIsRefused() {
+        for tolerance in [TimeInterval.infinity, .nan] {
+            expectFailure(.invalidTolerance) {
+                try AxiamWebhooks.verify(
+                    secret: self.secret, signatureHeader: self.header(), body: self.body,
+                    tolerance: tolerance)
+            }
+        }
+    }
+
     func testDefaultToleranceIs300Seconds() {
         XCTAssertEqual(AxiamWebhooks.defaultTolerance, 300)
     }
@@ -257,7 +283,7 @@ final class WebhookTests: XCTestCase {
         expectFailure(.missingSignature) {
             try AxiamWebhooks.verify(
                 secret: self.secret,
-                signatureHeader: "t=\(self.timestamp),v2=deadbeef",
+                signatureHeader: "t=\(self.timestamp),v3=deadbeef",
                 body: self.body,
                 now: self.now
             )
@@ -388,7 +414,9 @@ final class WebhookTests: XCTestCase {
             now: now
         )
         XCTAssertEqual(event.eventType, "user.created")
-        XCTAssertEqual(event.deliveryID, "01JQDELIVERY", "the dedup key is surfaced to the receiver")
+        // Contract 1.75 rule 10: the delivery id is surfaced only when v2 covered it.
+        XCTAssertNil(event.deliveryID)
+        XCTAssertEqual(event.signatureVersion, .v1)
     }
 
     func testVerifyFromHeaderDictionaryWithoutSignatureRejected() {

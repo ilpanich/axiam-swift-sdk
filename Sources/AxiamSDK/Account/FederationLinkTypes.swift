@@ -2,10 +2,10 @@ import Foundation
 
 // CONTRACT.md §38 (contract 1.74) — the values the self-service link operations return.
 //
-// None of them carries a secret: the inputs that are secret (`current_password`,
-// `invitation_token`, `id_token`, `nonce`, `code`) are `Sensitive` arguments and are never
-// stored on a result. `state` is single-use but not secret (§38.3), and `authorizeURL`,
-// `externalAccount` and `externalEmail` are shown to the person, so none of those is wrapped.
+// The inputs that are secret (`current_password`, `invitation_token`, `id_token`, `nonce`,
+// `code`, `offer`) are `Sensitive` arguments and are never stored on a result; the step-up token
+// and the server's nonce (contract 1.75) are `Sensitive` on theirs. `state` is
+// single-use but not secret (§38.3), and `authorizeURL`, `externalAccount` and `externalEmail` are shown to the person, so none of those is wrapped.
 
 /// A federation protocol as `list_my_provider_links` reports it (`OidcConnect`, `OAuth2`,
 /// `Saml`), decoded **openly**: a value this SDK does not list keeps its text rather than
@@ -57,6 +57,10 @@ public struct LinkedProvider: Sendable, Equatable {
     public let externalEmail: String?
     /// When the link was made (RFC 3339, as the server sent it).
     public let createdAt: String
+    /// Whether a new sign-in at this provider can confirm a change to the links (contract 1.75).
+    /// `true` is no promise: the provider may turn out not to say when the person signed in.
+    /// `nil` when the server did not say.
+    public let canStepUp: Bool?
 
     public init(
         id: String,
@@ -65,7 +69,8 @@ public struct LinkedProvider: Sendable, Equatable {
         providerKind: String,
         externalAccount: String,
         externalEmail: String? = nil,
-        createdAt: String
+        createdAt: String,
+        canStepUp: Bool? = nil
     ) {
         self.id = id
         self.federationConfigID = federationConfigID
@@ -74,6 +79,7 @@ public struct LinkedProvider: Sendable, Equatable {
         self.externalAccount = externalAccount
         self.externalEmail = externalEmail
         self.createdAt = createdAt
+        self.canStepUp = canStepUp
     }
 }
 
@@ -119,10 +125,27 @@ public struct MyProviderLinks: Sendable, Equatable {
     public let links: [LinkedProvider]
     /// The providers effective for the account's tenant, each saying how it can be linked.
     public let providers: [LinkableProvider]
+    /// How the account confirms a change to its links (contract 1.75). `nil` when the server did
+    /// not say.
+    public let stepUp: LinkStepUpKind?
+    /// Only with ``LinkStepUpKind/unavailable``: how the account can get a password.
+    public let firstPassword: FirstPasswordKind?
+    /// Whether a provider manages the account (§38.1 rule 19); `false` when an older server does
+    /// not say. Then only an administrator can change the links, or invite the person to add one:
+    /// any other change is a `403` with ``AuthzError/reasonCode`` `managed_by_provider`, whatever
+    /// ``stepUp`` and ``LinkedProvider/canStepUp`` say. Leave the decision to the server.
+    public let managed: Bool
 
-    public init(links: [LinkedProvider], providers: [LinkableProvider]) {
+    public init(
+        links: [LinkedProvider], providers: [LinkableProvider],
+        stepUp: LinkStepUpKind? = nil, firstPassword: FirstPasswordKind? = nil,
+        managed: Bool = false
+    ) {
         self.links = links
         self.providers = providers
+        self.stepUp = stepUp
+        self.firstPassword = firstPassword
+        self.managed = managed
     }
 }
 
@@ -165,6 +188,106 @@ public struct ProviderLinkResult: Sendable, Equatable {
     }
 }
 
+// MARK: - Contract 1.75: step-up, native attempts and link offers
+
+/// How an account confirms a change to its links (§38.1 rule 14), an open set.
+public struct LinkStepUpKind: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    /// Send ``LinkProof/password(_:)``.
+    public static let password = LinkStepUpKind(rawValue: "password")
+    /// Step up at a linked provider whose ``LinkedProvider/canStepUp`` is `true`.
+    public static let provider = LinkStepUpKind(rawValue: "provider")
+    /// Neither; see ``FirstPasswordKind``.
+    public static let unavailable = LinkStepUpKind(rawValue: "unavailable")
+}
+
+/// How an account that cannot confirm a change gets a password, an open set.
+///
+/// Whether an account without a password can set one by "forgot password" depends on its
+/// providers. Show the server's message, or use this value; do not add advice of your own.
+public struct FirstPasswordKind: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    /// "Forgot password" works.
+    public static let resetMail = FirstPasswordKind(rawValue: "reset_mail")
+    /// "Forgot password" works once the address is verified.
+    public static let verifyEmailFirst = FirstPasswordKind(rawValue: "verify_email_first")
+    /// An administrator sets it.
+    public static let administrator = FirstPasswordKind(rawValue: "administrator")
+}
+
+/// What confirms a change to the links (§38.1 rule 15): the caller's current password, or the
+/// token of a step-up at a linked provider.
+///
+/// The application chooses; the SDK never picks, keeps or converts one. The content cannot be
+/// read back and is in no log or error.
+public struct LinkProof: Sendable, CustomStringConvertible {
+    let currentPassword: Sensitive<String>?
+    let stepUpToken: Sensitive<String>?
+
+    /// The account's current password (a directory account: its directory password).
+    public static func password(_ currentPassword: Sensitive<String>) -> LinkProof {
+        LinkProof(currentPassword: currentPassword, stepUpToken: nil)
+    }
+
+    /// The ``ProviderLinkStepUp/stepUpToken`` of
+    /// ``AxiamClient/completeProviderLinkStepUp(state:code:)``. Used once, valid five minutes.
+    public static func stepUpToken(_ token: Sensitive<String>) -> LinkProof {
+        LinkProof(currentPassword: nil, stepUpToken: token)
+    }
+
+    public var description: String { "LinkProof([SENSITIVE])" }
+}
+
+/// The answer to ``AxiamClient/completeProviderLinkStepUp(state:code:)``.
+public struct ProviderLinkStepUp: Sendable {
+    /// Give it to ``LinkProof/stepUpToken(_:)``. Used once, and belongs to this session.
+    public let stepUpToken: Sensitive<String>
+    /// Seconds until the token expires (five minutes on the server).
+    public let expiresInSecs: Int
+}
+
+/// The answer to ``AxiamClient/startNativeProviderLink(provider:)``.
+public struct NativeProviderLinkStart: Sendable {
+    /// Pass it with the ID token to
+    /// ``AxiamClient/linkProviderIdTokenWithProof(provider:idToken:nonce:proof:state:)``.
+    public let state: String
+    /// The raw nonce, to pass beside ``state``. Not for the provider.
+    public let nonce: Sensitive<String>
+    /// The lower-case SHA-256 hex of ``nonce``: give this one to the provider's SDK.
+    public let nonceSHA256: String
+    /// Seconds until the attempt expires (ten minutes on the server).
+    public let expiresInSecs: Int
+}
+
+/// Who is about to be linked, all of it as the provider reported it (§38.1 rule 17).
+///
+/// It says nothing about the account, so do not conclude that the account has a password.
+public struct ProviderLinkOffer: Sendable, Equatable {
+    /// The provider's display name.
+    public let providerName: String
+    /// The provider's kind, kept verbatim.
+    public let providerKind: String
+    /// The provider, as in the public provider list.
+    public let federationConfigID: String
+    /// The account at the provider. **Show it, and ``externalName``, before asking for a
+    /// password.** Without an ``externalName`` it is the provider's masked subject.
+    public let externalAccount: String
+    /// The provider's name for the person, if it gave one.
+    public let externalName: String?
+    /// The address, to fill in on the sign-in page.
+    public let email: String
+    /// The organization to sign in to.
+    public let orgSlug: String
+    /// The tenant to sign in to; `nil` for the organization's own scope.
+    public let tenantSlug: String?
+    /// Seconds until the offer expires.
+    public let expiresInSecs: Int
+}
+
 // MARK: - Wire types
 
 struct LinkedProviderWire: Decodable {
@@ -175,12 +298,13 @@ struct LinkedProviderWire: Decodable {
     let external_account: String
     let external_email: String?
     let created_at: String
+    let can_step_up: Lenient<Bool>?
 
     var value: LinkedProvider {
         LinkedProvider(
             id: id, federationConfigID: federation_config_id, providerName: provider_name,
             providerKind: provider_kind, externalAccount: external_account,
-            externalEmail: external_email, createdAt: created_at)
+            externalEmail: external_email, createdAt: created_at, canStepUp: can_step_up?.value)
     }
 }
 
@@ -203,11 +327,48 @@ struct LinkableProviderWire: Decodable {
 struct MyFederationLinksWire: Decodable {
     let links: [LinkedProviderWire]
     let providers: [LinkableProviderWire]
+    let step_up: Lenient<String>?
+    let first_password: Lenient<String>?
+    let managed: Lenient<Bool>?
+}
+
+/// An optional member that must not fail the whole answer: another type reads as `nil`.
+struct Lenient<Value: Decodable>: Decodable {
+    let value: Value?
+    init(from decoder: any Decoder) throws { value = try? Value(from: decoder) }
 }
 
 struct StartFederationLinkWire: Decodable {
     let authorize_url: String
     let state: String
+    let expires_in_secs: Int
+
+    var value: ProviderLinkStart {
+        ProviderLinkStart(authorizeURL: authorize_url, state: state, expiresInSecs: expires_in_secs)
+    }
+}
+
+struct LinkStepUpWire: Decodable {
+    let step_up_token: String
+    let expires_in_secs: Int
+}
+
+struct StartNativeFederationLinkWire: Decodable {
+    let state: String
+    let nonce: String
+    let nonce_sha256: String
+    let expires_in_secs: Int
+}
+
+struct LinkOfferWire: Decodable {
+    let provider_name: String
+    let provider_kind: String
+    let federation_config_id: String
+    let external_account: String
+    let external_name: String?
+    let email: String
+    let org_slug: String
+    let tenant_slug: String?
     let expires_in_secs: Int
 }
 

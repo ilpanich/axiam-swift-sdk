@@ -24,6 +24,10 @@ public struct AxiamGuards: Sendable {
     }
 
     /// `require_auth` (§11): the endpoint requires any authenticated AXIAM identity.
+    ///
+    /// With ``AxiamConfig/acceptPermissionTokens`` that identity may come from a UMA permission
+    /// token: the handler must read ``AxiamUser/permissions``. ``requireRole(_:)`` and
+    /// ``requireScope(_:)`` refuse such an identity.
     public func requireAuth() -> AxiamGuardHandler {
         let authenticator = self.authenticator
         return { context in
@@ -34,6 +38,9 @@ public struct AxiamGuards: Sendable {
     /// `require_access(action, resource[, scope])` (§11): the **authenticated caller** must pass
     /// an AXIAM authorization check. `subject_id` is the end user's id (§11.2 rule 2), not the
     /// application's service-account session.
+    ///
+    /// A failure of the application's **own** session (expired, refused, signed out) is a
+    /// ``NetworkError`` (503), not an ``AuthError``: the caller's credential was accepted.
     ///
     /// With `umaChallenge` (§20.3), the ``AuthzError`` a denial throws additionally carries a
     /// formatted `WWW-Authenticate: UMA` value naming a freshly minted ticket — see
@@ -48,12 +55,29 @@ public struct AxiamGuards: Sendable {
         let client = self.client
         return { context in
             let user = try await authenticator.authenticate(context)
-            let result = try await client.checkAccessInternal(
-                action: action,
-                resource: resource,
-                scope: scope,
-                subjectID: user.userID
-            )
+            // §11.2 rule 12: an RPT narrows what its user may do and never widens it. Outside its
+            // list the answer is "no" with no check request; inside it, the server still decides.
+            if let permissions = user.permissions,
+               !permissions.contains(where: { $0.covers(action: action, resource: resource) }) {
+                let uma = await Self.umaChallenge(umaChallenge, client: client, action: action, resource: resource)
+                throw AuthzError(
+                    "Access denied for '\(action)': the permission token does not cover it.",
+                    action: action, resourceID: resource, challenge: uma)
+            }
+            let result: AccessResult
+            do {
+                result = try await client.checkAccessInternal(
+                    action: action,
+                    resource: resource,
+                    scope: scope,
+                    subjectID: user.userID
+                )
+            } catch AxiamError.auth(let own) {
+                // The check travels on the application's own session. Its failure says nothing
+                // about the caller, so it is not a 401 for them.
+                throw AxiamError.network(NetworkError(
+                    "authorization unavailable: the application's own session failed: \(own.message)"))
+            }
             guard result.allowed else {
                 // §20.3's UMA challenge wins where both apply: it is per-route opt-in and carries
                 // a live ticket for the exact authority just refused, where §28.5 rule 5's is the
@@ -135,7 +159,7 @@ public struct AxiamGuards: Sendable {
         let required = Set(roles)
         return { context in
             let user = try await authenticator.authenticate(context)
-            guard user.rolesClaimPresent, !required.isDisjoint(with: Set(user.roles)) else {
+            guard user.permissions == nil, user.rolesClaimPresent, !required.isDisjoint(with: Set(user.roles)) else {
                 throw AuthzError("Caller lacks any of the required roles: \(roles.joined(separator: ", ")).")
             }
             return user
@@ -157,7 +181,7 @@ public struct AxiamGuards: Sendable {
         let required = Set(scopes)
         return { context in
             let user = try await authenticator.authenticate(context)
-            guard let granted = user.scopes, !required.isDisjoint(with: Set(granted)) else {
+            guard user.permissions == nil, let granted = user.scopes, !required.isDisjoint(with: Set(granted)) else {
                 throw AuthzError("Caller lacks any of the required scopes: \(scopes.joined(separator: ", ")).")
             }
             return user

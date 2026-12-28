@@ -12,11 +12,9 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 
 **Platform documentation:** <https://ilpanich.github.io/axiam/> — getting started, the authorization model, the OAuth2/OIDC surface, and the operations guides. This README covers the SDK; the site covers the server it talks to.
 
-> **This SDK conforms to contract 1.69 §1–§7, §9–§13, §14,
+> **This SDK conforms to contract 1.75: §1–§7 (with §6.2 and §6.3 on REST), §9–§13, §14,
 > §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33,
-> §36 and §37, with §32.7 and §33.2 signed, to contract 1.70 §6.2 (post-quantum key exchange,
-> REST), to contract 1.71 §34.15, to contract 1.73 §6.3 (TLS 1.3 minimum), and to contract 1.74
-> §34.18 (a), (b), (d) and (e) with §38 rows 1, 2 and 3 — the CONTRACT.md vendored here is 1.74 —
+> §36, §37 and §38 (rows 1, 2 and 3), with §32.7 and §33.2 signed
 > (including §6.1 mTLS —
 > now including rules 6–10, the mTLS device login `authenticateDevice()` — §5.2 rule 1's
 > acting tenant, §12.7 logout, the §11 rule 9 decision reason codes, the §23 OPAQUE login
@@ -106,6 +104,29 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > connection's TLS handle, so the SDK cannot read which group a connection negotiated. Against
 > AXIAM 1.5.0 or later, whose listeners take the client's first supported group, it is
 > `X25519MLKEM768` whenever `rest` reads `true`.
+> **The two further hybrid groups (§6.2 rules 7 and 8) are declined:** `SecP256r1MLKEM768` and
+> `SecP384r1MLKEM1024` are not offered, and there is no `preferStrongestKex` setting, because the
+> BoringSSL bundled with swift-nio-ssl (2.39.1, the latest release) implements neither group —
+> naming either code point fails to build an `NIOSSLContext`, which the test suite asserts. The
+> offered classical groups are swift-nio-ssl's own defaults, so none is lost.
+>
+> **Contract 1.75 (§34.19, §27.17), second round of the audit: implemented.** `CONTRACT.md`,
+> `openapi.json` and `management-registry.json` are those of contract 1.75 (207 operations in 29
+> namespaces). [CHANGELOG.md](CHANGELOG.md) lists what changed. AXIAM 1.8.0 is the first server release that
+> implements it; the SDK also works with an older one, which does not have what is new:
+>
+> - `oauth2Clients.revokeRegistrationToken(tokenID:)` ends an initial access token that has not been
+>   used (RFC 7591). Repeating it succeeds. `404`: not a token of the tenant, or cleaned up. `409`:
+>   already used; delete the client that was registered with it, if there is one.
+>   `listRegistrationTokens()` gives `revokedAt`.
+> - `tokenExchange(… clientIP:)`: the end user's address, see [Token exchange](#token-exchange-15).
+> - `managesAccounts` of a federation configuration, and `allowedClientIds` and `singleUse` of its
+>   `tokenExchange` block. From a server up to AXIAM 1.7.1, which sends none of them, they read as
+>   `false`, an empty list and `false`. On an update an omitted one keeps its stored value.
+> - After a change of a webhook's `secret` the previous one keeps signing for `secretGraceSecs`
+>   (default one day); `previousSecretExpiresAt` says until when.
+> - `AxiamUser.actingTenantName`: the display name of the acting tenant. A label to show; never compare
+>   it or send it as a tenant. `nil` when the server does not send it.
 >
 > **Contract 1.74 (§34.18, security audit 2026-12-16 remediation): implemented.** (a) own-account
 > step-up: `UpdateUserRequest.currentPassword` (`Sensitive`), an optional `currentPassword:` on
@@ -114,7 +135,10 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > `webauthnRegisterFinish(…currentPassword:)` (omitted from the body when `nil`); a request that
 > carries the password is never re-sent by the §9 guard after its `401`. (b) account-lock reports:
 > `users.listLockReports` / `getLockReport` / `resolveLockReport` with `AccountLockReport`,
-> `UnlockRequest`, `UnlockOutcome`, `UnlockResponse` (open enumerations). (d) `users.listRoles`
+> `UnlockRequest`, `UnlockOutcome`, `UnlockResponse` (open enumerations); `users.update` (also to
+> `pendingVerification`) and `users.unlock` answer `409` while a report is open. After resolving one,
+> read `accountStatus` of the answer: an account that was `inactive` or `locked` before keeps that
+> status, so do not take `active` for granted. (d) `users.listRoles`
 > answers `[UserRoleAssignment]` (`source`, `groupID`, `groupName`). (e) `OidcAuthorizeRequest`
 > gains `currentPassword`, `OidcAuthorizeResponse` the server's `state`, `OidcCallbackResponse`
 > `externalAccount`. §38 provider linking: see [Linking a sign-in provider](#linking-a-sign-in-provider-to-an-existing-account-38-contract-174).
@@ -236,7 +260,7 @@ mutual TLS work on **Linux** as well as Apple platforms) and
 | §24 WebAuthn / passkeys | ✅ implemented (contract 1.45) — the eight relying-party operations (register, authenticate, discoverable, and the setup-token pair added at 1.45 for forced first-login enrolment) and §24.6a's JSON bridge on **every** target, plus §24.6b's linked-API ceremony helpers on iOS 16+ and macOS 13+, including the setup-token composed helper. The Linux build keeps the RP layer and the bridge; `webauthnCeremonySupported` answers `false` there rather than throwing |
 | §25 account lifecycle & MFA enrolment | ✅ implemented (contract 1.45) — voluntary and forced TOTP enrolment, a passkey or security key as the first factor at forced enrolment (contract 1.45), email verification, and the password-reset triple |
 | §26 Pushed Authorization Requests (RFC 9126) | ✅ implemented (contract 1.28) — required for a FAPI 2.0 client, which cannot authorize any other way (§21.1) |
-| §27 management API | ✅ implemented — 206 operations across 29 namespaces (contract 1.62 adds `network`, §36), generated from the vendored `management-registry.json` (every paginated list with its auto-paging `…All(page:)` form, contract 1.59), plus the §27.6/§27.7 declarative manifest with a `@resultBuilder` DSL, and `network` as a manifest namespace (§27.6.2, contract 1.62). §27.6.1's three additions (contract 1.51) — `resources[].metadata`, resource-scoped role bindings with `inherit`, and `service_accounts` (with role bindings) — are implemented at the **flat-entity tier**: no `users`, no `scopes` (§27.10, unchanged tier gap) |
+| §27 management API | ✅ implemented — 207 operations across 29 namespaces (contract 1.62 adds `network`, §36), generated from the vendored `management-registry.json` (every paginated list with its auto-paging `…All(page:)` form, contract 1.59), plus the §27.6/§27.7 declarative manifest with a `@resultBuilder` DSL, and `network` as a manifest namespace (§27.6.2, contract 1.62). §27.6.1's three additions (contract 1.51) — `resources[].metadata`, resource-scoped role bindings with `inherit`, and `service_accounts` (with role bindings) — are implemented at the **flat-entity tier**: no `users`, no `scopes` (§27.10, unchanged tier gap) |
 | §28.12 RFC 7592 client configuration | ✅ implemented (contract 1.53) — `readClientRegistration` / `updateClientRegistration` / `deleteClientRegistration`, origin-pinned, bearer-only, no SDK session, writes never retried |
 | §29 `saml`, §30 `directory`, §31 `scim_targets`, §32 `ssf` | ✅ implemented (contracts 1.54–1.57) — generated namespaces plus explicit-null members, call-site notes, `ParseSamlSpMetadata.fromURL`/`.fromXML` and the `init(copying:)` read-modify-write helpers |
 | §32.7 SSF receiver helper | ✅ implemented (contract 1.56, MAY for Swift) — `SsfReceiver.verifySet` / `poll`; at contract 1.59 `poll` returns what it judged and lists the rest in `unjudged` (§34.2 P1) and the replay store fails closed by throwing (P4); at contract 1.60 the key cache expires after five minutes, a failed key fetch counts toward the once-a-minute limit (P6), and `poll` emits `ssfUnjudged` (§19.1) |
@@ -377,6 +401,39 @@ try await client.shutdown()   // release the underlying HTTP client
 
 Tokens are delivered by the server via `httpOnly` cookies and managed by the client's
 in-memory cookie jar (§4); your code never handles raw token strings.
+
+A refresh still in flight when you log in, log out or close is discarded: it restores nothing,
+and the calls waiting on it fail with `AuthError` rather than run under the new session. The
+same holds for any request still in flight across a login, logout or tenant switch: it is not
+sent again. `logout()` clears the cookies and CSRF token **before** it sends, so the client is
+signed out whatever the server answers, a login made meanwhile is not touched, and an
+authenticated call after it throws without making a request.
+
+The server ends a session only for a valid access token. If the access token has expired (or the
+logout is answered `401`) and a refresh cookie is held, `logout()` refreshes once with the
+detached credentials and then logs out once. A refresh
+already running is always waited for, and its new token ends the session; if it fails, the logout
+is still sent once with the access token held.
+
+Only a `204` of the logout is a success. Everything else is thrown, a refused refresh included,
+because the session may still be live at the server. **After a failed `logout()` do not tell the
+person that they are signed out**; say that the sign-out could not be confirmed.
+
+`logout()` ends only a session this client's own sign-in created. A device-certificate token names
+no session: it is discarded, nothing is sent, and the call succeeds. `deviceLogin`, `cibaAwait` and
+`loginClientCredentials` install nothing in this client, so `logout()` does not end what they issued:
+an application holding a refresh token from CIBA or the device grant ends that grant with `revoke`.
+
+A sign-in answered without the session cookie fails with `AuthError` and leaves the previous session
+as it was; there is no public way to give the client a transport that keeps cookies itself.
+
+Sign-ins are ordered by when they start. One that a logout or a close overtakes, or that
+completes after a later-started one was adopted, keeps nothing and throws `AuthError`; a
+later-started sign-in that fails does not block an earlier one. A new sign-in or a logout also resets the acting
+tenant to the configured one. `listAll()`, `manifest.plan` and `manifest.apply` stop with
+`AuthError` when the session or acting tenant changes between two of their requests.
+
+`requestTimeout` is a deadline for the whole exchange, response body included.
 
 ### Organization-level principals (§5.2)
 
@@ -643,6 +700,7 @@ to **one poll interval**, for one cacheable fetch per interval.
 let config = try AxiamConfig(
     baseURL: URL(string: "https://axiam.example.com")!,
     tenantID: tenantID,
+    expectedAudience: "axiam:user",      // every guard states its audience (§10.1)
     revocationFeedEnabled: true          // default false — omit it and nothing below happens
 )
 let client = try AxiamClient(config: config)
@@ -699,8 +757,9 @@ returns an `AxiamUser`, plus declarative helper factories. This keeps the core d
 (no Vapor in the core).
 
 ```swift
-let authenticator = client.makeAuthenticator()          // §10
-let guards        = client.makeGuards()                 // §11 factories
+// Both throw unless the config states expectedAudience(s) or acceptAnyTenantAudience.
+let authenticator = try client.makeAuthenticator()      // §10
+let guards        = try client.makeGuards()             // §11 factories
 
 // A guard handler: (AxiamRequestContext) async throws -> AxiamUser
 let requireAuth   = guards.requireAuth()
@@ -724,8 +783,11 @@ verified and before any authorization call. Bearer-authenticated requests are ex
 treated as state-changing (fail closed), so a cookie-only request then needs the CSRF header.
 
 - `requireAuth` — authenticated identity required (401 on failure).
-- `requireAccess(action, resource:)` — the **authenticated end user** (`subject_id`) must pass
+- `requireAccess(action, resource:)` — the **authenticated caller** (`subject_id`) must pass
   an AXIAM authorization check; 403 on deny. Argument order is `(action, resource)` (§1/§11).
+  The check is asked about the caller, but sent with this client's own session, so the client
+  must be signed in, as an account with a role that grants `authz:check_as`. A failure of that own
+  session is a `NetworkError` (503), never an `AuthError`: the caller's token was accepted.
 - `requireRole(_:)` — local check against the verified token's `roles` claim (no server round-trip);
   documented as coarser than, and not a substitute for, `requireAccess`. It reads `roles` and
   nothing else, never `scope` (§11.2 rule 11(a)). A token with no `roles` claim, or one that is
@@ -750,23 +812,24 @@ documented here:
 
 ### What the guard checks (§10.1 minimum local-verification set)
 
-`authenticate(_:presentedProofs:)` applies **all twelve** rules; a signature check alone is not
+`authenticate(_:presentedProofs:)` applies all of these rules; a signature check alone is not
 a guard.
 
 | # | Claim | Rule |
 |---|---|---|
-| 1 | signature | Against the org JWKS (`GET /oauth2/jwks`, cached 300s, fetched single-flight), with `alg` pinned to **EdDSA before key lookup** — `alg: none` and HS-family confusion never reach a key. |
+| 1 | signature | Against the org JWKS (`GET /oauth2/jwks`, cached 300s, fetched single-flight), with `alg` pinned to **EdDSA before key lookup** — `alg: none` and HS-family confusion never reach a key. The JWK must allow it too: `kty` `OKP`, `crv` `Ed25519`, and `alg`, where stated, `EdDSA`. An entry that cannot be read is skipped, not the whole set. |
 | 2 | `exp` | **Required.** Absent or non-numeric ⇒ reject. An absent `exp` is a permanent credential, not "no expiry constraint". |
 | 3 | `nbf` | Honoured when present; a future `nbf` rejects. Absent `nbf` is fine. |
-| 4 | `tenant_id` | **Required** and matched against the configured tenant. |
+| 4 | `tenant_id` | **Required** and matched against the configured `tenantID` (never the slug). |
 | 5 | `iss` | Checked only when `AxiamConfig.expectedIssuer` is set. |
-| 6 | `aud` | Checked only when `AxiamConfig.expectedAudience` is set (string and array forms both honoured). |
+| 6 | `aud` | **Required**: one of `AxiamConfig.expectedAudience` / `expectedAudiences` (string and array forms both honoured), unless `acceptAnyTenantAudience`. A guard with neither, or both, does not start. |
 | 7 | clock skew | One named 60s constant, `AxiamRequestAuthenticator.clockSkewTolerance`, on rules 2 and 3. Not settable. |
 | 8 | subject of the decision | The guard decides on the CALLER'S credential and no other. On failure it rejects — it never retries, refreshes, or falls back to a different credential (in particular not this SDK client's own session). This is a runtime refusal on the credential actually presented, not a compile-time guarantee: nothing in the guard's signature stops a caller from threading a different credential through, the check is what stops it at the call. |
 | 9 | `cnf` | A token carrying `cnf` is **not** a bearer token. See below — this rule is where contract 1.51 found and fixed a real defect at this entry point. |
 | 10 | header `typ` | When present it must be `at+jwt` (case-insensitive, an `application/` prefix allowed). `JWT`, `axiam-mfa-challenge+jwt`, `logout+jwt` and everything else is refused; an absent `typ` is accepted. **Access-token path only.** |
 | 11 | `purpose` | A token carrying a `purpose` member **at all** is refused, `"purpose": null` included: presence is read from the verified payload, not from a decoded optional. **Access-token path only.** |
 | 12 | `kid` | The header must carry a `kid` and the key is selected by it: no single-key fallback. An unknown `kid` causes at most one JWKS re-fetch per 60 s cooldown window (§12.4 rule 2) and is then refused, so a key rotation is picked up without a fetch per forged token. A failed or empty JWKS fetch is rate-limited by the same window, during which keys already held keep verifying tokens, so a JWKS outage costs one fetch per window, not one per token. |
+| 14 | `permissions` | A UMA permission token (RPT) is refused unless `AxiamConfig.acceptPermissionTokens`. Admitted, it carries only its unexpired entries in `AxiamUser.permissions`, and narrows: `requireAccess` denies anything outside them without a check call, `requireRole` and `requireScope` refuse it. |
 
 When the JWKS endpoint fails, the held keys keep verifying for up to 600 s (300 s cache TTL plus 300 s
 maximum staleness), and a failed fetch is retried at most once a minute; past that, tokens are refused.
@@ -781,6 +844,9 @@ subject to them, and tests pin that. The back-channel logout token is selected b
 refused by rule 10, as the 1.67 server itself refuses them by default. Holders refresh within
 one access-token lifetime (15 minutes by default); upgrade the server first, or accept one
 refresh cycle.
+
+Every time claim (`exp`, `nbf`, `iat`) must be a JSON number from 0 to 253402300799, and `sub`
+a non-empty string.
 
 Every rule fails **closed** — a required claim that is absent, unparseable, or of the wrong JSON
 type rejects the token.
@@ -836,9 +902,12 @@ let config = try AxiamConfig(
     tenantID: "6f1c…-uuid",             // matched against the token's tenant_id claim
     tenantSlug: "acme",
     expectedIssuer: "https://id.example.com",   // optional; unset ⇒ `iss` not checked
-    expectedAudience: "axiam:user"              // optional; unset ⇒ `aud` not checked
+    expectedAudience: "axiam:user"              // "axiam:m2m" for a service that serves machines
 )
 ```
+
+Use `expectedAudiences: ["axiam:user", "axiam:m2m"]` to serve both. `acceptAnyTenantAudience:
+true` instead admits a token issued for any other service of the tenant.
 
 `JwksVerifier.verifySignatureOnlyUnchecked(token:)` is the raw signature primitive §10.1 permits
 for integrators writing their own policy. As its name says, it checks **no** claims — it is not a
@@ -858,6 +927,8 @@ a bearer token (§10.1 rule 9). Check 6 compares `htu` against the request URI w
 fragment removed and **no further normalisation**: a normalising comparison is where two
 unequal URIs become equal, and §21.7.2 is explicit that the strict comparison is the required
 one even though the server's own comparison is defined differently.
+
+A leeway that is negative or not finite is refused.
 
 *Generating* is the client half, and it is not offered. It would mean this SDK holding and
 managing a signing key on the application's behalf, and an application that does DPoP already
@@ -968,7 +1039,7 @@ struct AxiamMiddleware: AsyncMiddleware {
 }
 
 // Registered on the bare app, never behind AxiamMiddleware — it serves itself unauthenticated.
-app.get("well-known", "oauth-protected-resource", "mcp") { _ -> Response in
+app.get(".well-known", "oauth-protected-resource", "mcp") { _ -> Response in
     var headers = HTTPHeaders()
     headers.add(name: .contentType, value: "application/json")
     headers.add(name: .cacheControl, value: "public, max-age=3600")
@@ -1137,6 +1208,11 @@ trimmed, case-folded or looked up, because the server resolves it and ignores on
 nothing. There is no `kc_idp_hint` alias. Under PAR the hint travels in the **pushed body**
 (`oidcPar(…, idpHint:)`) and never in the redirect URL, which stays `client_id` and `request_uri`.
 
+For a client registered `honour`, a request with `prompt=login`, `consent` or `select_account`, or
+with `max_age=0`, is completed only in the browser that started it and after the interaction took
+place; otherwise the callback gets `login_required`. Do not repeat it automatically, and never add
+`axiam_login_hop` or `axiam_consent_hop`: those are the server's own parameters.
+
 ### Native sign-in with a provider ID token (§37, contract 1.65)
 
 An app that used Google's, Apple's or Facebook's *native* SDK holds an ID token the provider
@@ -1258,7 +1334,8 @@ let verified = try await client.verifyLogoutToken(postedToken)
 // because a library with no durable store would drop a real second logout after a restart.
 ```
 
-`verifyLogoutToken` rejects a replayed ID token twice over: it requires the back-channel logout
+`verifyLogoutToken` refuses a token whose `iat` is more than five minutes (plus the clock skew)
+old. It rejects a replayed ID token twice over: it requires the back-channel logout
 `events` key, and it rejects any token carrying a `nonce` (Back-Channel Logout 1.0 §2.4 forbids
 one, and its presence is the documented signature of exactly that replay).
 
@@ -1313,6 +1390,11 @@ Polling follows §14.2 exactly, and four of its rules are the ones implementatio
   body as the `rate_limit_exceeded` `AuthError` (a `429` without one as the `NetworkError`); the
   loop is what waits.
 
+A polling loop (`deviceLogin`, `cibaAwait`) belongs to the session in effect when it was called,
+though it adopts nothing: a sign-in, logout, `close` or tenant switch on the same client abandons
+it with an `AuthError`, and nothing more is sent. An application that signs users in while a device
+grant waits gives the grant a client of its own.
+
 Runnable: [`Examples/DeviceLogin`](Examples/DeviceLogin/main.swift).
 
 ## Token exchange (§15)
@@ -1344,6 +1426,12 @@ An exchange only ever narrows, and this SDK does not hide the refusals:
 `invalid_scope` is never auto-narrowed and re-sent, and a cross-tenant subject token surfaces
 `invalid_grant` without any attempt to refine it — the server collapses that case deliberately,
 because telling it apart is a tenant-enumeration signal.
+
+`clientIP` is a statement, not evidence (§15.2 rule 11). Optional: the end user's address as your
+backend saw it, one IPv4 or IPv6 address without a port. The server records it, marked as
+unverified, in its audit and reactor events; no decision uses it. The SDK sends it as given and
+never takes it from a request header by itself. A malformed one is `invalid_request`. AXIAM before
+1.8.0 ignores it.
 
 There is no refresh token, ever: `ExchangedToken` has nowhere to put one, the result never enters
 the §9 refresh guard, and re-running the exchange is how you get a fresh token. The result is
@@ -1445,8 +1533,11 @@ not hand-roll it on every denial:
 
 ```swift
 let challenger = UmaChallenger(realm: "invoices", asURI: configuration.issuer, pat: pat)
-let guardFn = client.makeGuards().requireAccess(
+let guardFn = try client.makeGuards().requireAccess(
     "invoices:read", resource: invoiceID, umaChallenge: challenger)
+
+// The resource server that redeems this ticket's RPT must opt in:
+// AxiamConfig(…, expectedAudience: "axiam:user", acceptPermissionTokens: true)
 
 // A denial now throws an AuthzError whose `challenge` carries
 //   UMA realm="invoices", as_uri="…", ticket="…"
@@ -1479,10 +1570,26 @@ the §2 taxonomy stays at exactly three cases.
 
 ## Webhook signature verification (§13)
 
-AXIAM signs every webhook delivery with a `t=<unix_seconds>,v1=<hex>` header, where
-`v1 = HMAC-SHA256(secret, "<timestamp>.<raw_body>")`. `AxiamWebhooks.verify(...)` recomputes it,
-compares in constant time over the decoded bytes, and enforces a two-sided freshness window
-(default 300s):
+AXIAM signs every webhook delivery:
+
+```
+X-Axiam-Signature: t=<unix_seconds>,v1=<hex>,v2=<hex>
+v1 = HMAC-SHA256(secret, "<t>.<raw_body>")
+v2 = HMAC-SHA-512(secret, "axiam-webhook-v2\n<t>\n<X-Axiam-Delivery>\n<X-Axiam-Event>\n<raw_body>")
+```
+
+`v2` covers the delivery id and the event type; `v1` covers neither. After a secret change the
+server signs with the new and the previous secret until the grace window ends, so a version may
+occur twice. `AxiamWebhooks.verify(...)` checks the signature in constant time over the decoded
+bytes, with a two-sided freshness window (default 300s).
+
+Pass the `X-Axiam-Delivery` and `X-Axiam-Event` headers (the `headers:` form reads them itself).
+When your server is AXIAM 1.8.0 or later, switch on `requireV2`: without it, somebody who captured
+a delivery can strip the new signature and replay the body for up to five minutes under another
+delivery id.
+
+A `v1` or `v2` value that is not hex of its length does not match, but it is present: with both
+values given, a delivery whose only `v2` is malformed is refused even beside a good `v1`.
 
 ```swift
 // In your webhook receiver — `rawBody` is the UNPARSED request body.
@@ -1490,12 +1597,30 @@ do {
     let event = try AxiamWebhooks.verify(
         secret: Sensitive(webhookSecret),   // the webhook's plaintext secret
         headers: requestHeaders,            // X-Axiam-Signature/-Timestamp/-Event/-Delivery
-        body: rawBody                       // Data, exactly as received
+        body: rawBody,                      // Data, exactly as received
+        requireV2: true                     // AXIAM 1.8.0 or later
     )
-    if await seen.insertIfAbsent(event.deliveryID) {   // dedup is the receiver's job
-        handle(event)
+    // Deduplicate on (this webhook, deliveryID); `deliveryID` is nil unless v2 was verified.
+    guard let key = event.deliveryID.map({ "orders-webhook:\($0)" }) else {
+        try await handle(event)
+        return .init(status: .noContent)
     }
-} catch let error as AxiamWebhookError {
+    // One atomic step: set if absent, with a lease that is longer than the work takes and
+    // shorter than the retry time that remains.
+    switch try await seen.claim(key, lease: .minutes(1)) {
+    case .done: return .init(status: .noContent)
+    case .inProgress: return .init(status: .serviceUnavailable)   // AXIAM sends it again
+    case .claimed: break
+    }
+    do {
+        try await handle(event)
+    } catch {
+        await seen.release(key)                                   // the retry may claim it again
+        throw error
+    }
+    try await seen.markDone(key, keepFor: .hours(24))             // only after the work succeeded
+    return .init(status: .noContent)
+} catch is AxiamWebhookError {
     return .init(status: .badRequest)       // fail closed; never "assume valid"
 }
 ```
@@ -1504,11 +1629,23 @@ do {
   changes key order and whitespace, which changes the MAC input and makes every signature fail.
   Read the body as `Data` *before* any JSON decoding (Vapor: `request.body.data`, not
   `request.content.decode(...)`).
-- **`X-Axiam-Delivery` is the at-least-once dedup key.** A retry replays a *valid* signature
-  inside the freshness window, so keep a short-lived seen-set of delivery ids if handling must be
-  effectively-once.
+- **Deduplication.** The SDK ships no store. The key is the webhook plus `deliveryID`, only from
+  a result verified with `v2`; keep it at least as long as the webhook retries and never less than
+  24 hours. A key that is done is answered `2xx`. One that is in progress is answered `503`, so
+  that AXIAM sends the delivery again: a `2xx` there loses the event if the first copy fails. A new
+  one is claimed in one atomic step before the work (set if absent, with a short lease, for example
+  Redis `SET key value NX EX 60`), marked done after the work succeeded and released when the work
+  failed: a separate read and write lets two concurrent deliveries both run. The lease is **shorter
+  than the retry time that remains**, or a crash during the work loses the event: AXIAM retries at
+  most `retry_policy.max_retries` times (default 5, may be 0). The
+  `seen` store above is your code. Never key on the signature, `t` or the body. With a `v1` result
+  there is no safe key. Give each webhook its own secret.
+- **After `v1`, `eventType` is `nil` for AXIAM's user events:** their body has no `event` member.
+  Do not read the `X-Axiam-Event` header in its place, `v1` does not cover it. Upgrade the server
+  first.
+- An empty secret, and a tolerance that is negative or not finite, are refused.
 - Verification is fail-closed and quiet: `AxiamWebhookError` never carries the expected
-  signature or the secret. A header with no `v1` is a failure, never a pass.
+  signature or the secret. A header with neither `v1` nor `v2` is a failure, never a pass.
 - For tests, inject the clock: `AxiamWebhooks.verify(..., now: Date(timeIntervalSince1970: …))`.
 
 ### Wiring into Vapor
@@ -1718,7 +1855,8 @@ The `optional` retry is not a convenience. `optional` is the state a tenant live
 migration: every account has no OPAQUE record the moment an operator enables it, and acquires one
 only when its password is next set. An SDK that reported the failed exchange would lock out every
 user of the tenant, and enabling `optional` would be indistinguishable from enabling `required`
-with nobody enrolled.
+with nobody enrolled. One mistyped password of a user who has a record then counts as **two** failed
+attempts at the server: the OPAQUE exchange, then the password sign-in.
 
 `mode` is **not** downgrade protection, and this SDK does not treat it as such: a hostile server
 that wanted the plaintext could answer `404` and get a caller's fallback whatever it puts here.
@@ -1742,6 +1880,13 @@ one. `opaqueEnrollment` produces the `opaque` object for `POST /api/v1/users`,
 ```swift
 let enrolment = try await client.opaqueEnrollment(password: newPassword)
 body["opaque"] = enrolment
+```
+
+The typed management API takes its own type for the same two values; convert with
+`managementModel`:
+
+```swift
+let opaque = enrolment.managementModel // for CreateUserRequest(..., opaque: opaque, ...)
 ```
 
 Three things about it differ from the `srpEnrollment` it replaces, and all three are improvements:
@@ -2069,7 +2214,7 @@ try await client.unlinkProvider(linkID: linked.link.id, currentPassword: Sensiti
   `409` (identity linked elsewhere, or the last way into the account) is surfaced, never turned
   into an unlink and re-link.
 - **Step-up.** Start, native link and unlink take the current password; an account with no
-  password of its own is refused `403` and must set one first.
+  password of its own is refused `403` and uses the operations below.
 - `currentPassword`, `invitationToken`, `code`, `idToken` and `nonce` are `Sensitive`; `state`,
   `authorizeURL` and `externalAccount` are not secret.
 
@@ -2077,6 +2222,77 @@ Errors (§38.2): `400` → validation `NetworkError` (one generic answer for a r
 token); `401` → `AuthError`; `403` → `AuthzError`; `404` → `AuthzError` with
 `managementFailure == .notFound`; `409` → `AuthzError` with `.conflict`; `429` → `NetworkError`
 with `statusCode == 429`.
+
+### An account without a password (contract 1.75, §38.1 rules 14 to 16)
+
+`stepUp` of `listMyProviderLinks()` says how the account confirms a change: `.password`, `.provider`
+or `.unavailable`. With `.provider`, sign in again at a linked provider whose `canStepUp` is `true`
+and use the token once, within five minutes:
+
+```swift
+let step = try await client.startProviderLinkStepUp(linkID: link.id, redirectURI: callbackURL)
+// … run step.authorizeURL; at the callback compare `state` with step.state first …
+let confirmed = try await client.completeProviderLinkStepUp(state: step.state, code: Sensitive(code))
+let start = try await client.startProviderLinkWithProof(
+    federationConfigID: github.id, redirectURI: callbackURL,
+    proof: .stepUpToken(confirmed.stepUpToken))
+```
+
+`LinkProof.password(_:)` is the other proof; `unlinkProviderWithProof` and
+`linkProviderIdTokenWithProof` take one too. The SDK never chooses a proof or starts a step-up.
+A `403` is an `AuthzError` with `errorCode` (`step_up_required`, `step_up_unavailable`),
+`reasonCode` and `serverMessage`. Show the server's message; do not add advice of your own. What
+helps after `step_up_unavailable`, by `reasonCode` (an open set):
+
+| `reasonCode` | What helps |
+|---|---|
+| `sign_in_too_old` | sign out at the provider, then try again |
+| `sign_in_time_missing`, `provider_cannot_prove_sign_in` | another linked provider, or a password (`firstPassword` of `listMyProviderLinks()` says how to get one) |
+| `managed_by_provider` | only an administrator can change the links |
+
+At the callback the provider can return `error` instead of `code`: `another_identity`,
+`sign_in_time_missing`, `sign_in_too_old`, `provider_error` or a code of its own (an open set).
+
+**An account managed by its provider** (rule 19). `managed` of `listMyProviderLinks()` is `true`
+(`false` from a server that does not send it). Its links are changed by an administrator only; every
+change by the person is `403` `managed_by_provider`, whatever `stepUp` and `canStepUp` say. The SDK
+refuses nothing by itself, and an application should not either: an administrator's invitation
+(`invitationToken`) still works. Do not offer "forgot password" as a way out.
+
+**Native link, new code** (rule 16). Call `startNativeProviderLink(provider:)` first, give
+`nonceSHA256` to the provider's SDK and ask it for a new sign-in, then
+`linkProviderIdTokenWithProof(provider:idToken:nonce:proof:state:)` with the `nonce` and `state` of
+the start.
+
+### An address that already has an account (contract 1.75, §38.1 rules 17 and 18)
+
+A first provider sign-in whose address belongs to an account is refused with `409`, which may carry
+an offer to link the two. The person signs in to the account once, in the ordinary way, and accepts:
+
+```swift
+do {
+    _ = try await client.ssoComplete(code: code, state: state)
+} catch let AxiamError.authz(refused) {
+    guard let token = refused.linkOffer else { throw AxiamError.authz(refused) }
+    let offer = try await client.getProviderLinkOffer(token)
+    // Show BOTH names before asking for a password. The offer does not say whether the account has one.
+    showProviderAccount(offer.providerName, offer.externalName, offer.externalAccount)
+    if case .mfaRequired = try await client.login(email: offer.email, password: password) {
+        try await client.verifyMfa(totpCode)
+    }
+    _ = try await client.acceptProviderLinkOffer(token)   // or declineProviderLinkOffer(token)
+}
+```
+
+Use one `AxiamClient` for all of it. An offer lives fifteen minutes. `logout()` empties the cookie
+jar and with it the cookie the offer needs, so after `409` `signed_in_to_another_account` sign in as
+the other person without logging out; the offer can still be used. `401` with `reasonCode`
+`link_offer_invalid` means that it cannot; `401` without one is a wrong proof. A session from before
+the offer, or from a provider, needs a `proof`: on `403` `step_up_required` with `reasonCode`
+`current_password` send the password, without it a step-up token. SAML and Apple return to your
+callback page instead, with `error=account_exists`, `state` and `axiam_link_offer`: compare `state`
+before you use the offer. An offer, a step-up token and a nonce are `Sensitive` and are in no log or
+error.
 
 ## Pushed Authorization Requests (§26, RFC 9126)
 
@@ -2184,6 +2400,9 @@ derivation would hand you the tools §22.1 forbids using. A reactor that can bin
 is a reactor that can bind itself to `*.token.pre_issue` and read another
 tenant's issuance events.
 
+**An empty signing key is refused** before anything is consumed, and `verifyEvent` and
+`buildReply` throw for one.
+
 **It fails closed on its own errors** (§22.10 rule 2). A handler that throws, a
 body it cannot verify, or a window that has closed all produce **no reply**, and
 the registration's `failure_policy` decides. A runtime that answered `.allow` for
@@ -2220,7 +2439,7 @@ including a transport skeleton: [`Examples/Reactor`](Examples/Reactor/main.swift
 
 ## Management API (§27)
 
-206 operations across 29 namespaces, reached through namespace handles that sit directly on
+207 operations across 29 namespaces, reached through namespace handles that sit directly on
 the client — the form §27.3's Swift row specifies (property, camelCase, `async`):
 
 ```swift
@@ -2279,9 +2498,15 @@ while true {
     let batch = try await client.roles.list(page: request)
     if batch.isEmpty { break }        // NOT `batch.count < request.limit`
     process(batch.items)
+    if batch.total > 0, request.offset + batch.count >= batch.total { break }
     request = batch.nextRequest
 }
 ```
+
+The server returns at most 200 rows a page, whatever `limit` asks for. `nextRequest` advances by
+the rows received; `PageRequest.next()` advances by `limit` and is right only up to 200.
+Stop on an empty page or once `total` has arrived: the organization list ignores `offset`, so it
+never answers an empty one.
 
 A bare JSON array response is not a page and is never modelled as one; those operations return
 an `Array`.
@@ -2302,6 +2527,7 @@ while true {
     let batch = try await client.users.list(page: request)
     if batch.isEmpty { break }
     process(batch.items)
+    if batch.total > 0, request.offset + batch.count >= batch.total { break }
     request = batch.nextRequest            // …so the whole walk stays filtered
 }
 ```
@@ -2435,12 +2661,18 @@ Four properties, all load-bearing:
   tie-break on key is what makes a plan stable across runs, and therefore readable as a diff.
   Nesting a resource inside another derives the parent link, which is the one thing nesting is
   for here.
-- **Omission is never deletion.** `ChangeAction` has no `delete` case at all, so an incomplete
-  manifest cannot become a destructive one.
+- **Omission never deletes an object.** `ChangeAction` has no `delete` case. Role bindings are
+  the one exception, described below: `apply` removes assignments of a role the manifest names
+  that it does not list. Run `plan` first and read the `remove` lines.
 
 Incoherence is refused *before the first request*: a duplicate key, a `dependsOn` naming
 nothing, or a dependency cycle throws `ManifestError` from `validate(_:)`, which `plan` calls
 itself. Discovering that halfway through, with no rollback, is strictly worse.
+
+**A resource is identified by its name and its parent** (§27.6 rule 2). `dependsOn` naming
+another declared resource is the parent; without it the resource is a root, and a resource of the
+same name further down the tree is not matched. `plan` refuses two server resources of one name
+under one parent.
 
 **A nested resource's `Create` now carries `parent_id` on the wire** (§13 row 17, fixed in
 this port). Before contract 1.51 this SDK derived the parent link in the DSL — `dependsOn`
@@ -2476,21 +2708,34 @@ let report = try await client.manifest.apply(manifest)
 - **`resources[].metadata`** compares by JSON value equality of the whole object — never a
   key-by-key merge, so `apply` can remove a key by stating a smaller object.
 - **A role binding is a plain key (`RoleBindingSpec(role:)`) or scoped
-  (`RoleBindingSpec(role:resource:inherit:)`)**. `inherit` defaults to `true` and is sent on
-  the wire **only when `false`** — an inheritable binding's request body stays byte-for-byte
-  a pre-1.51 body. There is no update endpoint for a binding: a changed resource/`inherit`
-  is **unassign, then assign**, and if the assign fails the previous binding is assigned
-  again and both outcomes are reported in `ApplyReport.failedBinding`/`appliedBindings`. A
-  server `tenant_scope` on the binding is carried across a rebind unchanged — a manifest
-  binding says nothing about it, and dropping it would silently widen an organization-level
-  account's reach.
+  (`RoleBindingSpec(role:resource:inherit:)`)**, keyed on (subject, role, resource), so one role
+  can be bound on several resources and tenant-wide at once. `inherit` defaults to `true` and is
+  sent **only when `false`**. A changed `inherit` is unassign then assign, and if the assign
+  fails the previous binding is assigned again and both outcomes are reported. **If the process
+  ends between the two calls, the subject holds neither until the next `apply`, and losing a role
+  that carries a deny widens its access**: run `apply` again, and do not treat an interrupted one
+  as harmless.
+- **The listed scopes of a role are complete.** For a subject and a role the manifest names
+  together, every other assignment of that role is removed (`BindingAction.remove`), assignments
+  made by hand included. New assignments are made before old ones are removed, so a move never
+  leaves a gap. A role or subject the manifest does not name is left alone. AXIAM's
+  own `404` on an unassign (`errorCode` is `not_found`) means the assignment is already gone:
+  `apply` counts it as removed and goes on. Any other `404`, a gateway's for example, fails the
+  step. When the assignment was already gone and the new one of a changed `inherit` fails,
+  `bindingFailure` says that the subject holds neither. A direct `roles.unassignFrom*` call still
+  fails with `ManagementFailure.notFound`.
+- **`tenant_scope`** is never dropped: a new scope for a role already held carries the held one. A first
+  assignment has none and, in an organization scope, reaches every tenant of the organization.
+  If the held assignments differ, `plan` fails; make that assignment with `roles.assignTo…`.
+- **One role on several scopes needs AXIAM 1.8.0 or later.** An older one
+  answers the second assignment `409`; `apply` stops there and removes nothing.
 - **`service_accounts[]`** reconciles by `name`, which the server does **not** enforce
   (only `client_id` is unique): `plan` fails, before any write, when a stated name matches
   more than one existing account. A `Create`'s one-time `client_secret` reaches
   `PlannedChange.serviceAccountSecret` as `Sensitive<String>`, exactly once, even when a
   later action of the same `apply` fails; a re-run is `NoChange` and never rotates.
 - **Refused before any request** (zero wire calls): a manifest binding one role to one
-  subject twice (`has_role` is `UNIQUE(subject, role)`, with no resource component), and a
+  subject twice on one scope, two roles, groups or service accounts with one name, and a
   global role bound with `inherit: false` (the server refuses this with `400` — a global
   role ignores resource scope — and this SDK checks it client-side too, since it needs no
   server state).
@@ -2543,7 +2788,7 @@ let report = try await client.manifest.apply(manifest)
   `ApplyReport.networkFailureReasonCode` carries its `reason_code` (`stale_version`,
   `strands_profile`, `duplicate_vlan`, … — open, never parsed from the message); run `apply`
   again, which re-reads. `networkFailureError` is the `AxiamError` as given.
-- **No pruning.** This SDK's manifest never deletes (`ChangeAction` has no `delete`), so a
+- **No pruning.** The namespace never deletes (`ChangeAction` has no `delete`), so a
   segment or profile the manifest does not state is left alone.
 - **Human-only.** The namespace answers a service-account token `401`.
 
@@ -2557,7 +2802,9 @@ let report = try await client.manifest.apply(manifest)
   certificate namespaces exist for, end to end: create a service account, issue a device
   certificate from the tenant signing CA, bind it, mark the CA an mTLS trust anchor, then
   configure a second client with that certificate and let the device authorize as itself over
-  §6.1 mTLS. This is the one place a §27.5 one-time secret has to be caught as it goes past.
+  §6.1 mTLS. This is the one place a §27.5 one-time secret has to be caught as it goes past. In the
+  answer to the trust-anchor call, `restartRequired` can be `true` beside a number of
+  `trustedAnchors`: do not derive one from the other.
 
 ## RFC 7592 client configuration (§28.12)
 
@@ -2603,6 +2850,8 @@ _ = try await client.directory.update(body: UpdateDirectoryConfig(
 // the SDK holds no copy to re-send. bindSecret is Sensitive and is never logged.
 _ = try await client.directory.update(body: UpdateDirectoryConfig(
     bindSecret: Sensitive(newSecret), url: "ldaps://dc2.corp.example"))
+// Map external_id only to an attribute that users cannot write themselves: it decides which
+// account an entry is (§30.3 rule 11). The server answers 400 for the commonly writable ones.
 
 // §29 saml — parse (stores nothing), review the draft, then create from it unchanged.
 let draft = try await client.saml.parseSpMetadata(
@@ -2639,7 +2888,8 @@ The `federation` configuration's sparse update follows the same rule as `directo
 (contract 1.60, §27.15 note 8): its ten nullable strings — `metadataURL`, `idpSigningCertPEM`,
 `idpMetadataSigningCertPEM`, `providerSlug`, the three OAuth2 endpoints, `appleTeamID`,
 `appleKeyID` and `buttonIcon` — are `String??`, so `nil` is not sent and leaves the value and
-`.some(nil)` sends `null` and clears it:
+`.some(nil)` sends `null` and clears it. Setting or clearing `appleTeamID` and `appleKeyID` needs
+`clientSecret` in the same request (`400` otherwise):
 
 ```swift
 // Stop pinning the IdP's metadata signing certificate; nothing else changes.
@@ -2720,6 +2970,10 @@ for refused in page.refused {
 _ = try await receiver.poll(streamID: streamID, options: SsfPollOptions(ack: ack, setErrs: errs))
 ```
 
+A SET is accepted only while its `iat` is no older than the replay window and at most 300 s
+ahead (`SsfReceiver.maximumIssuedAtLead`); a `nbf`, if present, is bounded the same way. Keep
+the receiver's clock synchronized.
+
 A SET that verified is **recorded** (replay window: seven days, never less): one re-offered
 because it was not acknowledged reads as `replayed` — acknowledge it rather than reporting it
 in `setErrs`, since this receiver did accept it (contract 1.59, §34.2 P2). Nothing is
@@ -2749,8 +3003,9 @@ throws`: a shared store that cannot answer must **throw**, never return `true`; 
 then raises a `NetworkError` with no reason code and the SET is not accepted. The default
 `InMemorySsfReplayStore` always answers; it is bounded by the window in **time**, not in
 count — every `jti` accepted in the last seven days is held — and is lost on restart. A
-receiver with several instances, or more events than one process should hold, supplies a
-shared persistent store.
+receiver that restarts, has several instances, or sees more events than one process should hold
+must supply a shared persistent store; the store is asked to keep each `jti` for the window plus
+600 s.
 
 ## CIBA (§33)
 

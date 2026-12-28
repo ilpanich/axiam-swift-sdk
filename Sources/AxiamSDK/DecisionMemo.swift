@@ -56,7 +56,7 @@ struct DecisionMemo {
     private var entries: [String: Entry] = [:]
 
     /// Injected monotonic clock in seconds, so the TTL can be tested without waiting.
-    private let now: @Sendable () -> TimeInterval
+    let now: @Sendable () -> TimeInterval
 
     /// Build a memo from a requested (unclamped) TTL.
     ///
@@ -64,7 +64,7 @@ struct DecisionMemo {
     ///   - requestedTTL: `nil` or non-positive disables the memo; anything above ``maxTTL`` is
     ///     clamped to it.
     ///   - now: injected clock.
-    init(requestedTTL: TimeInterval?, now: @escaping @Sendable () -> TimeInterval = { Date().timeIntervalSince1970 }) {
+    init(requestedTTL: TimeInterval?, now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         if let requestedTTL, requestedTTL > 0 {
             self.ttl = min(requestedTTL, Self.maxTTL)
         } else {

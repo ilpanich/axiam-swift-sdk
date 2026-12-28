@@ -43,13 +43,9 @@ final class NetworkManifestTests: XCTestCase {
         NetworkManagementTests.policyObject(["session_timeout_max_secs": secs, "version": version])
     }
 
-    /// A list read: the page, then the empty page that ends the walk; just the one when empty.
+    /// A list read: one page holding every item, which its `total` ends.
     private static func list(_ items: [[String: Any]]) -> [Reply] {
-        let total = items.count
-        let first: Reply = (status: 200, body: json(["items": items, "total": total, "offset": 0, "limit": 200]))
-        guard !items.isEmpty else { return [first] }
-        let end: Reply = (status: 200, body: json(["items": [Any](), "total": total, "offset": 200, "limit": 200]))
-        return [first, end]
+        [(status: 200, body: json(["items": items, "total": items.count, "offset": 0, "limit": 200]))]
     }
 
     /// The reads of one `plan`, in the order it makes them.
@@ -285,7 +281,7 @@ final class NetworkManifestTests: XCTestCase {
             // The profile that followed was not attempted, and nothing was retried.
             XCTAssertEqual(report.remainingNetwork.map(\.kind), [.profile], code)
             XCTAssertEqual(transport.requests.filter { $0.method != "GET" }.count, 1, "\(code): exactly one write")
-            XCTAssertEqual(transport.count, 5, "\(code): four reads and the one write")
+            XCTAssertEqual(transport.count, 3, "\(code): two reads and the one write")
             XCTAssertTrue(
                 report.describe.contains { $0.contains("reason_code: \(code)") }, "\(code): the report says it")
         }

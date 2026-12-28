@@ -20,7 +20,7 @@ final class ActingTenantTests: XCTestCase {
     private static let caseSensitiveTenant = UUID(uuidString: "AABBCCDD-EEFF-4AAB-8CCD-EEFFAABBCCDD")!
 
     /// Every request this client sends, recorded with its headers — answers `/auth/login`
-    /// with a scripted `user` object, `/auth/refresh` and `/auth/logout` with a bare 200,
+    /// with a scripted `user` object, `/auth/refresh` with a bare 200, `/auth/logout` with a 204,
     /// `/authz/check` with an `allowed` decision, and anything under `/api/v1/resources`
     /// with an empty page (so a management call, e.g. `resources.list`, has something to
     /// decode).
@@ -42,9 +42,14 @@ final class ActingTenantTests: XCTestCase {
                     body.append(userJSON)
                     body.append(Data("}".utf8))
                     return HTTPResponseData(
-                        status: 200, headers: [("Content-Type", "application/json")], body: body)
+                        status: 200,
+                        headers: [("Content-Type", "application/json"), TestKit.sessionCookie],
+                        body: body)
                 }
-                if path.hasSuffix("/auth/refresh") || path.hasSuffix("/auth/logout") {
+                if path.hasSuffix("/auth/logout") {
+                    return HTTPResponseData(status: 204, headers: [], body: Data())
+                }
+                if path.hasSuffix("/auth/refresh") {
                     return HTTPResponseData(status: 200, headers: [], body: Data("{}".utf8))
                 }
                 if path.hasSuffix("/authz/check") {

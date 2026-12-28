@@ -52,7 +52,7 @@ let credentials = UmaClientCredentials(
     clientSecret: Sensitive(env("AXIAM_OIDC_CLIENT_SECRET", default: "client-secret"))
 )
 
-let config = try AxiamConfig(baseURL: baseURL, tenantSlug: env("AXIAM_TENANT_SLUG", default: "acme"))
+let config = try AxiamConfig(baseURL: baseURL, tenantID: env("AXIAM_TENANT_ID", default: "11111111-1111-1111-1111-111111111111"))
 let client = try AxiamClient(config: config)
 
 /// A bearer-authenticated GET against the resource server. Plain URLSession rather than

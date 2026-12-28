@@ -168,10 +168,10 @@ final class ManagementSemanticsTests: XCTestCase {
 
         XCTAssertEqual(seen, 2)
         XCTAssertEqual(transport.count, 3)
-        // Advanced by the REQUESTED limit, never by the short count — advancing by 1 would
-        // re-request rows the caller has already seen.
-        XCTAssertEqual(transport.requests.map(\.query), ["offset=0&limit=50", "offset=50&limit=50",
-                                                          "offset=100&limit=50"])
+        // Advanced by the rows received: the server clamps a page, so advancing by the
+        // requested limit would skip the rows it held back.
+        XCTAssertEqual(transport.requests.map(\.query), ["offset=0&limit=50", "offset=1&limit=50",
+                                                          "offset=2&limit=50"])
     }
 
     func testABareArrayOperationIsNotModelledAsAPage() async throws {
@@ -258,8 +258,8 @@ final class ManagementSemanticsTests: XCTestCase {
         // reads as a server bug from the caller's side.
         XCTAssertEqual(transport.requests.map(\.query), [
             "offset=0&limit=50&search=ada",
-            "offset=50&limit=50&search=ada",
-            "offset=100&limit=50&search=ada",
+            "offset=1&limit=50&search=ada",
+            "offset=2&limit=50&search=ada",
         ])
     }
 

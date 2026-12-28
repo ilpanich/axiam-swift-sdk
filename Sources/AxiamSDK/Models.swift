@@ -55,6 +55,10 @@ public struct AxiamUser: Sendable, Equatable {
     /// `nil` when the server omits it.
     public let principalTenantSlug: String?
 
+    /// Display name of the tenant being acted on, ``tenantID`` (§5.2.2, contract 1.75). A label
+    /// to show: never compare it or send it as a tenant. `nil` when the server does not send it.
+    public let actingTenantName: String?
+
     /// The caller's organization as a UUID (§5.2.2 rule 3).
     ///
     /// Read this rather than resolving an organization slug through
@@ -90,6 +94,11 @@ public struct AxiamUser: Sendable, Equatable {
     /// path.
     public let scopes: [String]?
 
+    /// The unexpired permissions of a UMA permission token (CONTRACT.md §10.1 rule 14): `nil` for
+    /// an ordinary token, a list (possibly empty) for an RPT, which a guard admits only under
+    /// ``AxiamConfig/acceptPermissionTokens``. It records what was granted when the RPT was minted.
+    public let permissions: [UmaRptPermission]?
+
     /// The four §5.2.2/§5.2.3 parameters are appended and defaulted, so every call site
     /// written before contract 1.34 still compiles.
     public init(
@@ -104,7 +113,9 @@ public struct AxiamUser: Sendable, Equatable {
         orgID: String? = nil,
         reachableTenantIDs: [String]? = nil,
         rolesClaimPresent: Bool? = nil,
-        scopes: [String]? = nil
+        scopes: [String]? = nil,
+        permissions: [UmaRptPermission]? = nil,
+        actingTenantName: String? = nil
     ) {
         self.userID = userID
         self.tenantID = tenantID
@@ -118,6 +129,8 @@ public struct AxiamUser: Sendable, Equatable {
         self.reachableTenantIDs = reachableTenantIDs
         self.rolesClaimPresent = rolesClaimPresent ?? !roles.isEmpty
         self.scopes = scopes
+        self.permissions = permissions
+        self.actingTenantName = actingTenantName
     }
 }
 
@@ -235,6 +248,7 @@ struct LoginUserInfo: Decodable {
     // reach restriction at all" — rather than leaving either to the caller.
     let principal_tenant_id: String?
     let principal_tenant_slug: String?
+    let tenant_name: String?
     let org_id: String?
     let reachable_tenant_ids: [String]?
 }
@@ -295,7 +309,25 @@ struct ErrorBody: Decodable {
     let message: String?
     let action: String?
     let resource_id: String?
-    /// The `409` sub-code (§36.4, contract 1.62): which conflict this is. Absent from a server
-    /// that predates it, and from every other status.
+    /// The sub-code: which conflict a `409` is (§36.4, contract 1.62), and which refusal a `401`,
+    /// `403` or `409` of the provider links is (§38, contract 1.75).
     let reason_code: String?
+    /// The link offer on the `409` of a provider sign-in (§38.1 rule 17). A secret.
+    let link_offer: Sensitive<String>?
+
+    private enum CodingKeys: String, CodingKey {
+        case error, message, action, resource_id, reason_code, link_offer
+    }
+
+    /// A member of another type is read as absent and does not hide the others.
+    init(from decoder: any Decoder) throws {
+        let members = try decoder.container(keyedBy: CodingKeys.self)
+        func string(_ key: CodingKeys) -> String? { try? members.decode(String.self, forKey: key) }
+        error = string(.error)
+        message = string(.message)
+        action = string(.action)
+        resource_id = string(.resource_id)
+        reason_code = string(.reason_code)
+        link_offer = string(.link_offer).map { Sensitive($0) }
+    }
 }

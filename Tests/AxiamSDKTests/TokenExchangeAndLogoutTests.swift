@@ -53,6 +53,7 @@ final class TokenExchangeAndLogoutTests: XCTestCase {
                     baseURL: URL(string: "http://127.0.0.1:\(port)")!,
                     tenantID: TokenExchangeAndLogoutTests.tenantUUID,
                     requestTimeout: 10,
+                    acceptAnyTenantAudience: true,
                     oidcClientID: TokenExchangeAndLogoutTests.clientID,
                     oidcClientSecret: Sensitive("service-secret"))
             },
@@ -115,6 +116,24 @@ final class TokenExchangeAndLogoutTests: XCTestCase {
                 try XCTUnwrap(server.state.requests(pathContaining: "/oauth2/token").last).body,
                 as: UTF8.self)
             XCTAssertFalse(body.contains("scope="))
+        }
+    }
+
+    /// §15.2 rule 11, contract 1.75: sent once and unchanged, and not at all without it. It is not
+    /// checked here: the server answers `invalid_request` for a bad one.
+    func testClientIPIsSentOnceAndUnchangedAndNotAtAllWithoutIt() async throws {
+        try await withServiceClient(router: makeRouter(tokenBody: narrowedToken)) { client, server in
+            for ip in ["2001:DB8::1", "203.0.113.7", "not an address", nil] {
+                _ = try await client.tokenExchange(
+                    subjectToken: Sensitive("t"), subjectTokenType: AxiamClient.accessTokenType, clientIP: ip)
+                let form = String(
+                    decoding: try XCTUnwrap(server.state.requests(pathContaining: "/oauth2/token").last).body,
+                    as: UTF8.self)
+                let sent = form.split(separator: "&").filter { $0.hasPrefix("axiam_client_ip=") }.map {
+                    $0.dropFirst("axiam_client_ip=".count).replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+                }
+                XCTAssertEqual(sent, ip.map { [$0] } ?? [])
+            }
         }
     }
 
@@ -482,6 +501,31 @@ final class TokenExchangeAndLogoutTests: XCTestCase {
             XCTAssertEqual(verified.sid, "session-7")
             XCTAssertEqual(verified.subject, "user-42")
             XCTAssertEqual(verified.jwtID, "logout-token-1")
+        }
+    }
+
+    /// §12.7.3 rule 6: `exp` must be in the future, so a token without one is refused.
+    func testVerifyLogoutTokenRequiresExp() async throws {
+        var claims = logoutClaims()
+        claims.removeValue(forKey: "exp")
+        try await withServiceClient(router: makeRouter()) { client, _ in
+            let token = self.signer.makeLogoutToken(claims: claims)
+            do {
+                _ = try await client.verifyLogoutToken(token)
+                XCTFail("expected a logout token with no `exp` to be refused")
+            } catch let AxiamError.auth(error) {
+                XCTAssertTrue(error.message.contains("`exp`"))
+                XCTAssertEqual(error.oauthError, "token_expired")
+            }
+        }
+    }
+
+    /// A NaN skew makes every time comparison false, which is the opposite of a bound.
+    func testTheClockSkewIsAlwaysClamped() throws {
+        let url = URL(string: "https://id.example.com")!
+        for (given, expected) in [(-5.0, 0.0), (3600, 60), (.infinity, 60), (.nan, 60), (30, 30)] {
+            let config = try AxiamConfig(baseURL: url, tenantSlug: "acme", oidcClockSkew: given)
+            XCTAssertEqual(config.oidcClockSkew, expected, "skew \(given)")
         }
     }
 

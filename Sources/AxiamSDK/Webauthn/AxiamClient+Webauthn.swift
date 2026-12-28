@@ -28,14 +28,21 @@ extension AxiamClient {
     /// tenant's attestation policy needs FIDO metadata the server cannot reach: a
     /// configuration state, not a transient one, and §24.4 rule 2 deliberately does not
     /// retry it.
+    ///
+    /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
     public func webauthnRegisterStart() async throws -> WebauthnChallenge {
         try ensureOpen()
+        try ensureSignedIn()
         try requireWebauthnSession("webauthnRegisterStart")
-        return try await webauthnStart(path: WebauthnPath.registerStart, body: Data("{}".utf8))
+        let http = try await replayableSend(
+            method: .post, path: WebauthnPath.registerStart, body: Data("{}".utf8))
+        return try parseWebauthnStartResponse(http)
     }
 
     /// `POST /api/v1/auth/webauthn/register/finish` (CONTRACT.md §24.1) — hand the
     /// authenticator's answer back and store the credential.
+    ///
+    /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
     ///
     /// - Parameters:
     ///   - stateToken: the token from ``webauthnRegisterStart()``.
@@ -58,6 +65,7 @@ extension AxiamClient {
         currentPassword: Sensitive<String>? = nil
     ) async throws -> WebauthnCredential {
         try ensureOpen()
+        try ensureSignedIn()
         try requireWebauthnSession("webauthnRegisterFinish")
 
         var extraFields = ["credential_name": credentialName]
@@ -209,14 +217,15 @@ extension AxiamClient {
                 "credential_name": credentialName,
             ]
         )
-        let http = try await setupTokenRawSend(path: WebauthnPath.setupRegisterFinish, body: body)
+        let answer = try await setupTokenCompletionSend(path: WebauthnPath.setupRegisterFinish, body: body)
+        let http = try completionResponse(answer)
         guard http.status == 200 else {
             throw webauthnFinishErrorSurfacingPolicyMessage(http, operation: "webauthnSetupRegisterFinish")
         }
 
         let success = try webauthnDecode(LoginSuccessResponse.self, http)
         let user = success.toUser()
-        adoptSessionAfterCeremony(user: user)
+        try adoptCompletion(answer, user: user)
         return user
     }
 
@@ -273,11 +282,12 @@ extension AxiamClient {
             response: response,
             operation: operation
         )
-        let http = try await webauthnRawSend(path: path, body: body)
+        let answer = try await completionSend(path: path, body: body)
+        let http = try completionResponse(answer)
         guard http.status == 200 else { throw webauthnMapError(http, "\(operation) failed") }
 
         let wire = try webauthnDecode(WebauthnLoginResponse.self, http)
-        adoptSessionAfterCeremony()
+        try adoptCompletion(answer, accessToken: wire.access_token)
         return WebauthnLoginResult(
             accessToken: Sensitive(wire.access_token),
             refreshToken: Sensitive(wire.refresh_token),

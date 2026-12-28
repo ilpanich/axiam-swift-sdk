@@ -103,6 +103,10 @@ final class RefreshProbeTransport: HTTPTransport, @unchecked Sendable {
             return json(200, ["allowed": true])
         }
 
+        if path.hasSuffix("/auth/logout") {
+            return json(204, [:])
+        }
+
         return json(404, [:])
     }
 
@@ -179,6 +183,8 @@ final class ProbeCounter: @unchecked Sendable {
     func increment() { lock.lock(); count += 1; lock.unlock() }
 
     private var current: Int { lock.lock(); defer { lock.unlock() }; return count }
+
+    var value: Int { current }
 
     func wait(atLeast target: Int, seconds: Double = 5) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)

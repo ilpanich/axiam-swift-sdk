@@ -80,7 +80,8 @@ final class ManagementStubTransport: HTTPTransport, @unchecked Sendable {
         if spec.url.path.hasSuffix("/auth/login") {
             return HTTPResponseData(
                 status: 200,
-                headers: [("Content-Type", "application/json"), ("X-CSRF-Token", "csrf-1")],
+                headers: [("Content-Type", "application/json"), ("X-CSRF-Token", "csrf-1"),
+                          TestKit.sessionCookie],
                 body: Self.loginBody)
         }
 

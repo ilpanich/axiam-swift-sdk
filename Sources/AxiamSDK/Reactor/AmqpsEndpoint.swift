@@ -16,6 +16,32 @@ public struct AmqpsEndpoint: Sendable, Equatable {
     public let clientKeyPEM: String?
 }
 
+/// The URL's credentials and the client key are never printed (CONTRACT.md §7).
+extension AmqpsEndpoint: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String {
+        "AmqpsEndpoint(url: \(redactingUserinfo(url)), host: \(host), port: \(port), "
+            + "virtualHost: \(virtualHost), clientKeyPEM: \(clientKeyPEM == nil ? "nil" : "[SENSITIVE]"))"
+    }
+
+    public var debugDescription: String { description }
+
+    public var customMirror: Mirror {
+        Mirror(
+            self,
+            children: [
+                "url": redactingUserinfo(url), "host": host, "port": port, "virtualHost": virtualHost,
+            ],
+            displayStyle: .struct)
+    }
+}
+
+/// `url` without any `user:password@`.
+private func redactingUserinfo(_ url: String) -> String {
+    guard let at = url.range(of: "@", options: .backwards) else { return url }
+    let scheme = url.range(of: "://").map { String(url[url.startIndex..<$0.upperBound]) } ?? ""
+    return scheme + String(url[at.upperBound...])
+}
+
 /// A broker URL or its TLS material that §8b refuses.
 public enum AmqpsEndpointError: Error, Sendable, Equatable, CustomStringConvertible {
     /// Every scheme but `amqps://`, `amqp://` included. There is **no loopback
@@ -89,7 +115,7 @@ public func amqpsEndpoint(
         // Rule 5's posture applied to parsing: a URL this cannot read is not a
         // URL it can vouch for, so it fails closed rather than being passed on
         // for a socket to interpret.
-        throw AmqpsEndpointError.unparseable(url)
+        throw AmqpsEndpointError.unparseable(redactingUserinfo(url))
     }
     let scheme = String(url[url.startIndex..<separator.lowerBound]).lowercased()
     guard scheme == "amqps" else { throw AmqpsEndpointError.schemeRefused(scheme) }
@@ -108,32 +134,32 @@ public func amqpsEndpoint(
         let path = String(rest[rest.index(after: slash)...])
         if !path.isEmpty { virtualHost = path }
     }
-    guard !authority.isEmpty else { throw AmqpsEndpointError.unparseable(url) }
+    guard !authority.isEmpty else { throw AmqpsEndpointError.unparseable(redactingUserinfo(url)) }
 
     var host = authority
     var port = 5671  // the broker TLS port
     if authority.hasPrefix("[") {
         // An IPv6 literal is bracketed; its colons are not a port separator.
         guard let close = authority.firstIndex(of: "]") else {
-            throw AmqpsEndpointError.unparseable(url)
+            throw AmqpsEndpointError.unparseable(redactingUserinfo(url))
         }
         host = String(authority[authority.index(after: authority.startIndex)..<close])
         let after = authority.index(after: close)
         if after < authority.endIndex, authority[after] == ":" {
             guard let parsed = Int(authority[authority.index(after: after)...]) else {
-                throw AmqpsEndpointError.unparseable(url)
+                throw AmqpsEndpointError.unparseable(redactingUserinfo(url))
             }
             port = parsed
         }
     } else if let colon = authority.range(of: ":", options: .backwards) {
         host = String(authority[authority.startIndex..<colon.lowerBound])
         guard let parsed = Int(authority[colon.upperBound...]) else {
-            throw AmqpsEndpointError.unparseable(url)
+            throw AmqpsEndpointError.unparseable(redactingUserinfo(url))
         }
         port = parsed
     }
     guard !host.isEmpty, port > 0, port <= 65535 else {
-        throw AmqpsEndpointError.unparseable(url)
+        throw AmqpsEndpointError.unparseable(redactingUserinfo(url))
     }
 
     // Rule 2 carries the CA through; rule 4 needs no code at all, because there

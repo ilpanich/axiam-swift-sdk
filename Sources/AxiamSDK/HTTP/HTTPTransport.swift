@@ -89,6 +89,31 @@ final class AsyncHTTPClientTransport: HTTPTransport {
     }
 
     func execute(_ spec: HTTPRequestSpec, timeout: TimeInterval, maxBodyBytes: Int) async throws -> HTTPResponseData {
+        // One deadline for the whole exchange: `AsyncHTTPClient`'s own covers the response head
+        // only, so a server that stalls the body would otherwise hold the caller, and whatever
+        // waits on it, for ever. The loser of the race is cancelled, which aborts the request.
+        let limit = SaneInterval.timeout(timeout)
+        let path = spec.url.path
+        return try await withThrowingTaskGroup(of: HTTPResponseData.self) { group in
+            group.addTask { [self] in
+                try await self.exchange(spec, timeout: limit, maxBodyBytes: maxBodyBytes)
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: SaneInterval.nanoseconds(limit))
+                throw AxiamError.network(NetworkError(
+                    "No complete response from \(path) within the request timeout"))
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else {
+                throw AxiamError.network(NetworkError("no response from transport"))
+            }
+            return first
+        }
+    }
+
+    private func exchange(
+        _ spec: HTTPRequestSpec, timeout: TimeInterval, maxBodyBytes: Int
+    ) async throws -> HTTPResponseData {
         var request = HTTPClientRequest(url: spec.url.absoluteString)
         request.method = Self.niaMethod(spec.method)
         for (name, value) in spec.headers {
@@ -100,7 +125,7 @@ final class AsyncHTTPClientTransport: HTTPTransport {
 
         let response: HTTPClientResponse
         do {
-            response = try await client.execute(request, timeout: .seconds(Int64(timeout.rounded())))
+            response = try await client.execute(request, timeout: .nanoseconds(Int64(SaneInterval.nanoseconds(timeout))))
         } catch {
             // Connection refused / timeout / TLS / DNS all surface here → NetworkError (§2).
             throw AxiamError.network(NetworkError("Transport failure calling \(spec.url.path)", cause: error))

@@ -122,7 +122,9 @@ public enum SsfKeySource: Sendable, Equatable {
 /// Remembers the `jti`s already accepted, for step 9.
 ///
 /// Pluggable so a receiver running several instances can share one store (§32.7).
-/// ``InMemorySsfReplayStore`` is the default.
+/// ``InMemorySsfReplayStore`` is the default. It is per process and forgets at restart, so a
+/// captured SET that is still young enough verifies again: a receiver that restarts or runs more
+/// than one instance needs a persistent, shared store, and a synchronized clock.
 ///
 /// **Fail closed** (CONTRACT.md §34.2 P4). A store that cannot answer — a shared store that
 /// is down, a timeout, a lost connection — must **throw**, never return `true`: `true` is an
@@ -185,8 +187,9 @@ public struct SsfReceiverConfiguration: Sendable {
     public var keySource: SsfKeySource
     /// The bearer for ``SsfReceiver/poll(streamID:options:)``; `nil` for a push-only receiver.
     public var accessTokenProvider: SsfAccessTokenProvider?
-    /// How long a `jti` is remembered, in seconds. At least
-    /// ``SsfReceiver/minimumReplayWindow`` (seven days), which is also the default.
+    /// How old a SET may be, in seconds, by its `iat`. At least
+    /// ``SsfReceiver/minimumReplayWindow`` (seven days), which is also the default, and finite.
+    /// The replay store is asked to remember each `jti` for this plus ten minutes.
     public var replayWindow: TimeInterval
     /// Where accepted `jti`s are kept; `nil` uses an ``InMemorySsfReplayStore``.
     public var replayStore: (any SsfReplayStore)?
@@ -320,6 +323,9 @@ public actor SsfReceiver {
     /// (§32.6). A shorter window would forget a `jti` the transmitter can still re-send.
     public static let minimumReplayWindow: TimeInterval = 7 * 24 * 60 * 60
 
+    /// How far in the future a SET's `iat` may be, in seconds (§32.7 step 8).
+    public static let maximumIssuedAtLead: TimeInterval = 300
+
     /// The once-a-minute limit (CONTRACT.md §34.2 P6): an unknown-`kid` refetch, and any
     /// fetch after a FAILED one, happen at most once per this many seconds. A successful fill
     /// of an empty or expired cache is not counted.
@@ -350,21 +356,25 @@ public actor SsfReceiver {
     /// Build a receiver over `client`.
     ///
     /// - Throws: a local ``NetworkError`` with ``NetworkError/isValidation`` set when
-    ///   `replayWindow` is below ``minimumReplayWindow``, or `issuer` / `audience` is empty.
+    ///   `replayWindow` is below ``minimumReplayWindow`` or not finite, or `issuer` /
+    ///   `audience` is empty.
     public init(client: AxiamClient, configuration: SsfReceiverConfiguration) throws {
         try self.init(client: client, configuration: configuration, now: { Date() })
     }
 
-    /// The designated initializer, with an injectable clock for the refetch rate limit.
+    /// The designated initializer, with an injectable clock for the age check and the refetch
+    /// rate limit.
     init(
         client: AxiamClient,
         configuration: SsfReceiverConfiguration,
         now: @escaping @Sendable () -> Date
     ) throws {
-        guard configuration.replayWindow >= Self.minimumReplayWindow else {
+        guard configuration.replayWindow.isFinite,
+              configuration.replayWindow >= Self.minimumReplayWindow
+        else {
             throw ManagementChecks.refusal(
                 "ssf.receiver",
-                "replay_window must be at least seven days, the transmitter's buffer "
+                "replay_window must be finite and at least seven days, the transmitter's buffer "
                     + "retention (CONTRACT.md §32.7)")
         }
         guard !configuration.issuer.isEmpty, !configuration.audience.isEmpty else {
@@ -394,10 +404,10 @@ public actor SsfReceiver {
     /// 5. the Ed25519 signature [`invalid_key`];
     /// 6. `iss` equal to the configured issuer [`invalid_issuer`];
     /// 7. `aud` equal to, or an array containing, the audience [`invalid_audience`];
-    /// 8. no `exp`, no `sub`; a non-empty string `jti`, a numeric `iat`, an object `sub_id`;
-    ///    exactly one `events` member [`invalid_request`];
-    /// 9. a `jti` not seen within the replay window [`replayed`] — recorded only once steps
-    ///    1–8 passed.
+    /// 8. no `exp`, no `sub`; a non-empty string `jti`, a numeric `iat` no older than the
+    ///    replay window and no more than ``maximumIssuedAtLead`` ahead of this host's clock, an
+    ///    object `sub_id`; exactly one `events` member [`invalid_request`];
+    /// 9. a `jti` not already recorded [`replayed`] — recorded only once steps 1–8 passed.
     ///
     /// **A SET that verifies has been recorded**: verifying it again is `replayed`.
     /// Acknowledge a polled SET once you have processed it.
@@ -465,7 +475,8 @@ public actor SsfReceiver {
         }
 
         // 5.
-        guard jwk.kty == "OKP", jwk.crv == "Ed25519",
+        // The key decides the algorithm, not the header (§12.4 rule 1).
+        guard jwk.verifiesEdDSA,
               let x = jwk.x, let raw = Base64URL.decode(x),
               let publicKey = try? Curve25519.Signing.PublicKey(rawRepresentation: raw)
         else {
@@ -504,14 +515,19 @@ public actor SsfReceiver {
         guard let jti = claims["jti"]?.stringValue, !jti.isEmpty else {
             throw Self.refuse(.invalidRequest, "no jti")
         }
-        let iat: Int
-        switch claims["iat"] {
-        case .some(.int(let value)):
-            iat = value
-        case .some(.number(let value)):
-            iat = Int(value)
-        default:
+        // Range first, on the raw number; only a value inside it is ever converted.
+        guard let issuedAt = NumericDate.seconds(claims["iat"]) else {
             throw Self.refuse(.invalidRequest, "no numeric iat")
+        }
+        let current = now().timeIntervalSince1970
+        guard issuedAt >= current - replayWindow, issuedAt <= current + Self.maximumIssuedAtLead else {
+            throw Self.refuse(.invalidRequest, "iat is outside the accepted window")
+        }
+        if claims["nbf"] != nil {
+            guard let notBefore = NumericDate.seconds(claims["nbf"]),
+                  notBefore <= now().timeIntervalSince1970 + Self.maximumIssuedAtLead else {
+                throw Self.refuse(.invalidRequest, "nbf is not a time, or is in the future")
+            }
         }
         guard let subID = claims["sub_id"], case .object = subID else {
             throw Self.refuse(.invalidRequest, "no sub_id object")
@@ -529,7 +545,9 @@ public actor SsfReceiver {
         // no acceptance and no verdict (§34.2 P3, P4).
         let fresh: Bool
         do {
-            fresh = try await replayStore.checkAndRecord(jti: jti, window: replayWindow)
+            // Remembered for longer than the SET is accepted, so no SET outlives its record.
+            fresh = try await replayStore.checkAndRecord(
+                jti: jti, window: replayWindow + 2 * Self.maximumIssuedAtLead)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -544,7 +562,7 @@ public actor SsfReceiver {
 
         return SecurityEvent(
             jti: jti,
-            iat: iat,
+            iat: Int(issuedAt.rounded(.up)),
             iss: iss,
             aud: aud,
             txn: claims["txn"]?.stringValue,
@@ -666,14 +684,15 @@ public actor SsfReceiver {
     /// outage is not one fetch per SET.
     private func key(for kid: String) async throws -> Jwk? {
         let current = now()
+        // A negative age (the clock was stepped back) is expired, and limits nothing.
         if let fetchedAt = keysFetchedAt,
-           current.timeIntervalSince(fetchedAt) >= Self.keyCacheLifetime {
+           !(0..<Self.keyCacheLifetime).contains(current.timeIntervalSince(fetchedAt)) {
             keys = nil
             keysFetchedAt = nil
         }
         if keys == nil {
             if let last = lastCountedFetch,
-               current.timeIntervalSince(last) < Self.forcedRefetchInterval {
+               (0..<Self.forcedRefetchInterval).contains(current.timeIntervalSince(last)) {
                 throw AxiamError.network(NetworkError(
                     "the SSF transmitter's JWKS fetch failed less than a minute ago; no fetch "
                         + "was made and the SET is not judged (CONTRACT.md §34.2 P6)"))
@@ -688,17 +707,19 @@ public actor SsfReceiver {
                 throw error
             }
         }
-        if let found = keys?.first(where: { $0.kid == kid }) {
+        // Another kind of key may share the `kid`: only one that can verify EdDSA answers.
+        if let found = keys?.first(where: { $0.kid == kid && $0.verifiesEdDSA }) {
             return found
         }
-        if let last = lastCountedFetch, current.timeIntervalSince(last) < Self.forcedRefetchInterval {
+        if let last = lastCountedFetch,
+           (0..<Self.forcedRefetchInterval).contains(current.timeIntervalSince(last)) {
             return nil
         }
         lastCountedFetch = current
         let refetched = try await fetchKeys()
         keys = refetched
         keysFetchedAt = current
-        return refetched.first(where: { $0.kid == kid })
+        return refetched.first(where: { $0.kid == kid && $0.verifiesEdDSA })
     }
 
     private func fetchKeys() async throws -> [Jwk] {
@@ -718,6 +739,9 @@ public actor SsfReceiver {
         }
         guard let document = try? JSONDecoder().decode(JwksDocument.self, from: response.body) else {
             throw AxiamError.network(NetworkError("the SSF transmitter's JWKS did not decode"))
+        }
+        guard !document.keys.isEmpty else {
+            throw AxiamError.network(NetworkError("the SSF transmitter's JWKS holds no keys"))
         }
         return document.keys
     }

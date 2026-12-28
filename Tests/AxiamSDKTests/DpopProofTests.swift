@@ -92,6 +92,18 @@ final class DpopProofTests: XCTestCase {
         DpopVerifier.Request(httpMethod: method, httpURI: uri, accessToken: token)
     }
 
+    func testALeewayThatIsNotFiniteIsRefused() throws {
+        for leeway in [TimeInterval.infinity, .nan, -1] {
+            let request = DpopVerifier.Request(
+                httpMethod: method, httpURI: uri, accessToken: token, leeway: leeway)
+            XCTAssertThrowsError(
+                try DpopVerifier.verifyProof(try goodProof(), request: request, jtiStore: store), "\(leeway)"
+            ) { error in
+                XCTAssertEqual((error as? NetworkError)?.isValidation, true, "\(error)")
+            }
+        }
+    }
+
     // MARK: - The happy path
 
     func testWellFormedProofVerifiesAndReturnsThumbprint() throws {
@@ -293,6 +305,27 @@ final class DpopProofTests: XCTestCase {
 
     /// Check 8 — freshness bounds the window; the `jti` guard is what makes the window
     /// unusable. Without this the same proof works repeatedly for a full minute.
+    /// §10.1 "Time claims": `true` is not the time 1.
+    func testABooleanIatIsNotATime() throws {
+        let proof = try sign(key, header: header(), claims: claims(["iat": true]))
+        let request = DpopVerifier.Request(
+            httpMethod: method, httpURI: uri, accessToken: token, now: Date(timeIntervalSince1970: 1))
+        XCTAssertThrowsError(try DpopVerifier.verifyProof(proof, request: request, jtiStore: store))
+    }
+
+    /// The `jti` outlives the window its proof is accepted in, the last instant included.
+    func testCheck8TheJtiIsKeptPastTheAcceptanceWindow() throws {
+        final class Recorder: DpopJtiStore, @unchecked Sendable {
+            var until = Date.distantPast
+            func claim(_ jti: String, expiresAt: Date) -> Bool { until = expiresAt; return true }
+        }
+        let issued = Date().timeIntervalSince1970.rounded(.down)
+        let recorder = Recorder()
+        let proof = try sign(key, header: header(), claims: claims(["iat": Int(issued)]))
+        _ = try DpopVerifier.verifyProof(proof, request: request(), jtiStore: recorder)
+        XCTAssertGreaterThan(recorder.until.timeIntervalSince1970, issued + DpopVerifier.iatLeeway)
+    }
+
     func testCheck8ReplayedProofIsRefused() throws {
         let proof = try goodProof()
         _ = try DpopVerifier.verifyProof(proof, request: request(), jtiStore: store)

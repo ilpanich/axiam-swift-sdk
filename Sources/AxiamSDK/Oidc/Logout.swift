@@ -71,6 +71,9 @@ extension AxiamClient {
             configuration: try await oidcDiscover())
     }
 
+    /// How old a logout token's `iat` may be, the bound the other AXIAM SDKs apply.
+    static let maxLogoutTokenAge: TimeInterval = 300
+
     /// Verify a back-channel logout token the OP POSTed to this relying party's own endpoint
     /// (§12.7.3).
     ///
@@ -88,7 +91,7 @@ extension AxiamClient {
     /// 4. `nonce` is **absent**. Back-Channel Logout 1.0 §2.4 forbids it, and its presence is
     ///    the documented signature of an ID token being replayed — rejected, not ignored.
     /// 5. At least one of `sid` and `sub` is present. A token naming neither identifies nothing.
-    /// 6. `exp` is in the future and `iat` recent.
+    /// 6. `exp` is present and in the future, and `iat` at most five minutes old.
     ///
     /// **When ``VerifiedLogoutToken/sid`` is present, end that session only.** Falling back to
     /// "every session for `sub`" when a `sid` was supplied is the same over-reach the server
@@ -122,7 +125,15 @@ extension AxiamClient {
 
         let segments = token.split(separator: ".", omittingEmptySubsequences: false)
         guard segments.count == 3, let payload = Base64URL.decode(String(segments[1])),
-              let wire = try? JSONDecoder().decode(LogoutTokenWire.self, from: payload) else {
+              let claims = try? JSONDecoder().decode([String: ManagementJSON].self, from: payload) else {
+            throw AxiamError.auth(AuthError("logout token is not a well-formed JWT"))
+        }
+        // Every time claim is range-checked on the raw payload, before it becomes a `Date`.
+        guard NumericDate.claimsAreValid(claims) else {
+            throw AxiamError.auth(AuthError(
+                "logout token carries an exp, nbf or iat that is not a time", oauthError: "token_expired"))
+        }
+        guard let wire = try? JSONDecoder().decode(LogoutTokenWire.self, from: payload) else {
             throw AxiamError.auth(AuthError("logout token is not a well-formed JWT"))
         }
 
@@ -146,13 +157,18 @@ extension AxiamClient {
         }
 
         // Rule 4 — reject, do not ignore.
-        guard wire.nonce == nil else {
+        // The member's presence, so that `"nonce": null` is refused too.
+        guard claims["nonce"] == nil else {
             throw AxiamError.auth(AuthError(
                 "logout token carries a `nonce`, which Back-Channel Logout 1.0 §2.4 forbids: "
                 + "this is the documented signature of an ID token being replayed"))
         }
 
         // Rule 5.
+        // Each of the two that is present must be a non-empty string.
+        guard ["sid", "sub"].allSatisfy({ claims[$0] == nil || claims[$0]?.stringValue?.isEmpty == false }) else {
+            throw AxiamError.auth(AuthError("logout token carries an empty or non-string `sid` or `sub`"))
+        }
         guard wire.sid != nil || wire.sub != nil else {
             throw AxiamError.auth(AuthError("logout token names neither `sid` nor `sub`"))
         }
@@ -163,12 +179,24 @@ extension AxiamClient {
         guard let iat = wire.iat else {
             throw AxiamError.auth(AuthError("logout token carries no `iat`", oauthError: "token_expired"))
         }
-        if let exp = wire.exp, Date(timeIntervalSince1970: exp) <= now.addingTimeInterval(-skew) {
+        guard let exp = wire.exp else {
+            throw AxiamError.auth(AuthError("logout token carries no `exp`", oauthError: "token_expired"))
+        }
+        if Date(timeIntervalSince1970: exp) <= now.addingTimeInterval(-skew) {
             throw AxiamError.auth(AuthError("logout token has expired", oauthError: "token_expired"))
+        }
+        // The skew is already at most 60 s. AXIAM's own logout tokens carry no `nbf`.
+        if let notBefore = NumericDate.seconds(claims["nbf"]),
+           Date(timeIntervalSince1970: notBefore) > now.addingTimeInterval(skew) {
+            throw AxiamError.auth(AuthError("logout token is not yet valid", oauthError: "token_expired"))
         }
         let issuedAt = Date(timeIntervalSince1970: iat)
         guard issuedAt <= now.addingTimeInterval(skew) else {
             throw AxiamError.auth(AuthError("logout token `iat` is in the future", oauthError: "token_expired"))
+        }
+
+        guard now.timeIntervalSince(issuedAt) <= Self.maxLogoutTokenAge + skew else {
+            throw AxiamError.auth(AuthError("logout token `iat` is too old", oauthError: "token_expired"))
         }
 
         return VerifiedLogoutToken(

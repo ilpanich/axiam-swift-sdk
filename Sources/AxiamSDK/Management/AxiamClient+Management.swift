@@ -64,7 +64,10 @@ extension AxiamClient {
         let retryable = method == .get && config.retryEnabled
         let budget = retryable ? Retry.maxAttempts : 1
 
+        let now = sessionMark()
+        let mark = SessionPin.current?.mark(for: self, now: now) ?? now
         for attempt in 1...budget {
+            try ensureSameSession(mark)
             telemetry.emit(.requestStart(
                 operation: operation, method: method.rawValue,
                 pathTemplate: template, attempt: attempt))
@@ -73,9 +76,10 @@ extension AxiamClient {
             var status: Int?
             var thrown: Error?
             var response: HTTPResponseData?
+            let carried = refreshCount
             do {
                 response = try await managementRawSend(
-                    method: method, path: path, query: query, body: body)
+                    method: method, path: path, query: query, body: body, under: mark)
                 status = response?.status
             } catch is CancellationError {
                 telemetry.emit(.requestEnd(
@@ -105,13 +109,13 @@ extension AxiamClient {
             // direction only — a refresh does NOT reset the §16 budget, so this is exactly
             // one further attempt.
             if response.status == 401, managementCanRefresh(), !carriesPassword {
-                try await managementRefreshOnce()
+                try await managementRefresh(mark, carried: carried)
                 telemetry.emit(.requestStart(
                     operation: operation, method: method.rawValue,
                     pathTemplate: template, attempt: attempt + 1))
                 let refreshStarted = Date()
                 let retried = try await managementRawSend(
-                    method: method, path: path, query: query, body: body)
+                    method: method, path: path, query: query, body: body, under: mark)
                 telemetry.emit(.requestEnd(
                     operation: operation, method: method.rawValue, pathTemplate: template,
                     attempt: attempt + 1, status: retried.status,
@@ -207,6 +211,7 @@ extension AxiamClient {
             message: "\(operation): \(detail)",
             action: errBody?.action,
             resourceID: errBody?.resource_id,
-            reasonCode: errBody?.reason_code)
+            reasonCode: errBody?.reason_code,
+            errorCode: errBody?.error)
     }
 }

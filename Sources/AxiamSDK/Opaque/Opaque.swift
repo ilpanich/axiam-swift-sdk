@@ -23,8 +23,10 @@ public enum Opaque {
 
     /// Blinds `password` to open an enrolment.
     ///
-    /// - Throws: ``AxiamError/network(_:)`` if the library is unavailable or refuses.
+    /// - Throws: ``AxiamError/network(_:)`` if the password holds a NUL character, or the library
+    ///   is unavailable or refuses.
     public static func startRegistration(password: String) throws -> RegistrationExchange {
+        try requireNoNul(password)
         let lib = try OpaqueLibrary.require()
 
         guard let started = lib.registrationStart(password: password) else {
@@ -37,8 +39,10 @@ public enum Opaque {
 
     /// Blinds `password` to open a login.
     ///
-    /// - Throws: ``AxiamError/network(_:)`` if the library is unavailable or refuses.
+    /// - Throws: ``AxiamError/network(_:)`` if the password holds a NUL character, or the library
+    ///   is unavailable or refuses.
     public static func startLogin(password: String) throws -> LoginExchange {
+        try requireNoNul(password)
         let lib = try OpaqueLibrary.require()
 
         guard let started = lib.loginStart(password: password) else {
@@ -47,6 +51,16 @@ public enum Opaque {
         }
 
         return LoginExchange(lib: lib, handle: started.state, ke1: started.ke1)
+    }
+
+    /// Refuses a password holding a NUL character. The C ABI takes a NUL-terminated string, so it
+    /// would silently use only what precedes it. The message never echoes the password.
+    ///
+    /// Not an ``AxiamError/auth(_:)``: nothing was checked, so no password fallback may follow.
+    static func requireNoNul(_ password: String) throws {
+        guard !password.utf8.contains(0) else {
+            throw AxiamError.network(NetworkError("OPAQUE: a password must not contain a NUL character"))
+        }
     }
 
     /// The library's description of the last failure, or `fallback`.

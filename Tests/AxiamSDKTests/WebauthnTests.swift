@@ -430,7 +430,7 @@ final class WebauthnTests: XCTestCase {
             if request.uri.contains("discoverable/start") {
                 return .json(200, Self.challengeBody(Self.discoverableChallenge, stateToken: nonsense))
             }
-            return .json(200, Self.webauthnLoginBody())
+            return .json(200, Self.webauthnLoginBody(), headers: [TestKit.sessionCookie])
         }) { client, server in
             let challenge = try await client.webauthnDiscoverableStart()
             XCTAssertEqual(challenge.stateToken.expose(), nonsense)
@@ -456,7 +456,7 @@ final class WebauthnTests: XCTestCase {
             if request.uri.contains("register/start") {
                 return .json(200, Self.challengeBody(Self.creationChallenge))
             }
-            return .json(200, Self.webauthnLoginBody())
+            return .json(200, Self.webauthnLoginBody(), headers: [TestKit.sessionCookie])
         }) { client, _ in
             _ = try await client.login(email: "a@b.c", password: "pw")
             let challenge = try await client.webauthnRegisterStart()
@@ -569,7 +569,7 @@ final class WebauthnTests: XCTestCase {
 
     func testSetupRegisterFinishSendsSetupTokenStateTokenAndCredentialName() async throws {
         try await withClient(router: { _, _ in
-            .json(200, TestKit.loginSuccessBody())
+            .json(200, TestKit.loginSuccessBody(), headers: [TestKit.sessionCookie])
         }) { client, server in
             _ = try await client.webauthnSetupRegisterFinish(
                 setupToken: Sensitive(Self.setupToken),
@@ -646,7 +646,7 @@ final class WebauthnTests: XCTestCase {
             if request.uri.hasSuffix("setup/register/start") {
                 return .json(200, Self.challengeBody(Self.minimalCreationChallenge))
             }
-            return .json(200, TestKit.loginSuccessBody())
+            return .json(200, TestKit.loginSuccessBody(), headers: [TestKit.sessionCookie])
         }) { client, server in
             _ = try await client.login(email: "a@b.c", password: "pw")
             let hasSession = await client._hasSession()

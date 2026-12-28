@@ -2500,6 +2500,9 @@ public struct AccountLockReport: Codable, Sendable {
     /// `current_email`, which the lock marked unverified.
     public let previousAddressRestored: Bool
 
+    /// The server's `previous_status` field.
+    public let previousStatus: UserStatus?
+
     /// When the report was filed (the link was used).
     public let reportedAt: String
 
@@ -2531,6 +2534,7 @@ public struct AccountLockReport: Codable, Sendable {
         oldEmail: String,
         outcome: UnlockOutcome? = nil,
         previousAddressRestored: Bool,
+        previousStatus: UserStatus? = nil,
         reportedAt: String,
         resolutionNote: String? = nil,
         resolvedAt: String? = nil,
@@ -2548,6 +2552,7 @@ public struct AccountLockReport: Codable, Sendable {
         self.oldEmail = oldEmail
         self.outcome = outcome
         self.previousAddressRestored = previousAddressRestored
+        self.previousStatus = previousStatus
         self.reportedAt = reportedAt
         self.resolutionNote = resolutionNote
         self.resolvedAt = resolvedAt
@@ -2567,6 +2572,7 @@ public struct AccountLockReport: Codable, Sendable {
         case oldEmail = "old_email"
         case outcome = "outcome"
         case previousAddressRestored = "previous_address_restored"
+        case previousStatus = "previous_status"
         case reportedAt = "reported_at"
         case resolutionNote = "resolution_note"
         case resolvedAt = "resolved_at"
@@ -2587,6 +2593,7 @@ public struct AccountLockReport: Codable, Sendable {
         self.oldEmail = try container.decode(String.self, forKey: .oldEmail)
         self.outcome = try container.decodeIfPresent(UnlockOutcome.self, forKey: .outcome)
         self.previousAddressRestored = try container.decode(Bool.self, forKey: .previousAddressRestored)
+        self.previousStatus = try container.decodeIfPresent(UserStatus.self, forKey: .previousStatus)
         self.reportedAt = try container.decode(String.self, forKey: .reportedAt)
         self.resolutionNote = try container.decodeIfPresent(String.self, forKey: .resolutionNote)
         self.resolvedAt = try container.decodeIfPresent(String.self, forKey: .resolvedAt)
@@ -2607,6 +2614,7 @@ public struct AccountLockReport: Codable, Sendable {
         try container.encode(oldEmail, forKey: .oldEmail)
         try container.encodeIfPresent(outcome, forKey: .outcome)
         try container.encode(previousAddressRestored, forKey: .previousAddressRestored)
+        try container.encodeIfPresent(previousStatus, forKey: .previousStatus)
         try container.encode(reportedAt, forKey: .reportedAt)
         try container.encodeIfPresent(resolutionNote, forKey: .resolutionNote)
         try container.encodeIfPresent(resolvedAt, forKey: .resolvedAt)
@@ -2811,9 +2819,7 @@ public struct AssignRoleToGroupRequest: Codable, Sendable {
         try container.encode(groupID, forKey: .groupID)
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
     }
 }
 
@@ -2878,9 +2884,7 @@ public struct AssignRoleToServiceAccountRequest: Codable, Sendable {
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
         try container.encode(serviceAccountID, forKey: .serviceAccountID)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
     }
 }
 
@@ -2944,9 +2948,7 @@ public struct AssignRoleToUserRequest: Codable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
         try container.encode(userID, forKey: .userID)
     }
 }
@@ -3537,13 +3539,12 @@ public struct CertificatePolicy: Codable, Sendable {
 /// be trusted. Each is clamped again in code against the three constants above, so a settings
 /// row written by hand cannot lift them.
 public struct CimdPolicy: Codable, Sendable {
-    /// Permit an `http://` `client_id` and an `http://` fetch. **Development only, and it does
-    /// more than its name says.** AXIAM's shared SSRF guard couples the scheme rule to the
-    /// address rule — the same seam that lets an integration test point a fetch at a loopback
-    /// mock server — so a tenant that allows `http` also allows the first hop to resolve to a
-    /// private address. Redirect hops are validated strictly whatever this says, and a public
-    /// deployment that sets it has removed the control that makes `169.254.169.254`
-    /// unreachable.
+    /// Permit an `http://` `client_id` and an `http://` fetch. **Development only**, and
+    /// without effect unless the server also sets `AXIAM__OAUTH2__CIMD_ALLOW_HTTP=true` (off by
+    /// default). Where both are on it does more than its name says. AXIAM's shared SSRF guard
+    /// couples the scheme rule to the address rule, so the first hop may also resolve to a
+    /// private or loopback address. Cloud metadata endpoints (`169.254.169.254` among them)
+    /// stay refused, and redirect hops are validated strictly whatever this says.
     public let allowHttp: Bool?
 
     /// Refuse a document whose `token_endpoint_auth_method` is `none`. Off by default, because
@@ -4019,6 +4020,13 @@ public struct CreateFederationConfigRequest: Codable, Sendable {
     /// (CQ-B40/REQ-14 AC-5). Required for SAML configs.
     public let idpSigningCertPEM: String?
 
+    /// The provider manages its accounts: a person whose account is linked to it adds and
+    /// removes no provider link themselves (`403`, `reason_code` `managed_by_provider`), and
+    /// gets no first password by reset mail. Default `false`. For an organization's own
+    /// provider. Holds while the provider is disabled; a change is audited
+    /// (`federation.manages_accounts_changed`).
+    public let managesAccounts: Bool?
+
     /// OIDC discovery URL or SAML metadata URL.
     public let metadataURL: String?
 
@@ -4071,6 +4079,7 @@ public struct CreateFederationConfigRequest: Codable, Sendable {
         clientSecret: Sensitive<String>,
         idpMetadataSigningCertPEM: String? = nil,
         idpSigningCertPEM: String? = nil,
+        managesAccounts: Bool? = nil,
         metadataURL: String? = nil,
         nativeLogin: NativeLoginTrustRequest? = nil,
         `protocol`: String,
@@ -4096,6 +4105,7 @@ public struct CreateFederationConfigRequest: Codable, Sendable {
         self.clientSecret = clientSecret
         self.idpMetadataSigningCertPEM = idpMetadataSigningCertPEM
         self.idpSigningCertPEM = idpSigningCertPEM
+        self.managesAccounts = managesAccounts
         self.metadataURL = metadataURL
         self.nativeLogin = nativeLogin
         self.`protocol` = `protocol`
@@ -4123,6 +4133,7 @@ public struct CreateFederationConfigRequest: Codable, Sendable {
         case clientSecret = "client_secret"
         case idpMetadataSigningCertPEM = "idp_metadata_signing_cert_pem"
         case idpSigningCertPEM = "idp_signing_cert_pem"
+        case managesAccounts = "manages_accounts"
         case metadataURL = "metadata_url"
         case nativeLogin = "native_login"
         case `protocol` = "protocol"
@@ -4151,6 +4162,7 @@ public struct CreateFederationConfigRequest: Codable, Sendable {
         self.clientSecret = Sensitive(try container.decode(String.self, forKey: .clientSecret))
         self.idpMetadataSigningCertPEM = try container.decodeIfPresent(String.self, forKey: .idpMetadataSigningCertPEM)
         self.idpSigningCertPEM = try container.decodeIfPresent(String.self, forKey: .idpSigningCertPEM)
+        self.managesAccounts = try container.decodeIfPresent(Bool.self, forKey: .managesAccounts)
         self.metadataURL = try container.decodeIfPresent(String.self, forKey: .metadataURL)
         self.nativeLogin = try container.decodeIfPresent(NativeLoginTrustRequest.self, forKey: .nativeLogin)
         self.`protocol` = try container.decode(String.self, forKey: .`protocol`)
@@ -4179,6 +4191,7 @@ public struct CreateFederationConfigRequest: Codable, Sendable {
         try container.encode(clientSecret.expose(), forKey: .clientSecret)
         try container.encodeIfPresent(idpMetadataSigningCertPEM, forKey: .idpMetadataSigningCertPEM)
         try container.encodeIfPresent(idpSigningCertPEM, forKey: .idpSigningCertPEM)
+        try container.encodeIfPresent(managesAccounts, forKey: .managesAccounts)
         try container.encodeIfPresent(metadataURL, forKey: .metadataURL)
         try container.encodeIfPresent(nativeLogin, forKey: .nativeLogin)
         try container.encode(`protocol`, forKey: .`protocol`)
@@ -5441,7 +5454,7 @@ public struct CreateWebhookRequest: Codable, Sendable {
     /// The server's `retry_policy` field.
     public let retryPolicy: RetryPolicy?
 
-    /// HMAC-SHA256 shared secret for signing payloads.
+    /// Shared secret deliveries are signed with (HMAC-SHA256 for `v1`, HMAC-SHA-512 for `v2`).
     public let secret: Sensitive<String>
 
     /// The HTTPS URL to deliver events to.
@@ -6136,6 +6149,10 @@ public struct FederationConfigResponse: Codable, Sendable {
     /// the metadata is not signature-checked.
     public let idpMetadataSigningCertPEM: String?
 
+    /// Whether the provider manages its accounts: the people linked to it change none of their
+    /// provider links themselves (default `false`).
+    public let managesAccounts: Bool
+
     /// The server's `metadata_url` field.
     public let metadataURL: String?
 
@@ -6198,6 +6215,7 @@ public struct FederationConfigResponse: Codable, Sendable {
         hasBundledMark: Bool,
         id: String,
         idpMetadataSigningCertPEM: String? = nil,
+        managesAccounts: Bool,
         metadataURL: String? = nil,
         mintsClientSecret: Bool,
         nativeLogin: NativeLoginTrustResponse,
@@ -6229,6 +6247,7 @@ public struct FederationConfigResponse: Codable, Sendable {
         self.hasBundledMark = hasBundledMark
         self.id = id
         self.idpMetadataSigningCertPEM = idpMetadataSigningCertPEM
+        self.managesAccounts = managesAccounts
         self.metadataURL = metadataURL
         self.mintsClientSecret = mintsClientSecret
         self.nativeLogin = nativeLogin
@@ -6262,6 +6281,7 @@ public struct FederationConfigResponse: Codable, Sendable {
         case hasBundledMark = "has_bundled_mark"
         case id = "id"
         case idpMetadataSigningCertPEM = "idp_metadata_signing_cert_pem"
+        case managesAccounts = "manages_accounts"
         case metadataURL = "metadata_url"
         case mintsClientSecret = "mints_client_secret"
         case nativeLogin = "native_login"
@@ -6296,6 +6316,7 @@ public struct FederationConfigResponse: Codable, Sendable {
         self.hasBundledMark = try container.decode(Bool.self, forKey: .hasBundledMark)
         self.id = try container.decode(String.self, forKey: .id)
         self.idpMetadataSigningCertPEM = try container.decodeIfPresent(String.self, forKey: .idpMetadataSigningCertPEM)
+        self.managesAccounts = try container.decodeIfPresent(Bool.self, forKey: .managesAccounts) ?? false
         self.metadataURL = try container.decodeIfPresent(String.self, forKey: .metadataURL)
         self.mintsClientSecret = try container.decode(Bool.self, forKey: .mintsClientSecret)
         self.nativeLogin = try container.decode(NativeLoginTrustResponse.self, forKey: .nativeLogin)
@@ -6330,6 +6351,7 @@ public struct FederationConfigResponse: Codable, Sendable {
         try container.encode(hasBundledMark, forKey: .hasBundledMark)
         try container.encode(id, forKey: .id)
         try container.encodeIfPresent(idpMetadataSigningCertPEM, forKey: .idpMetadataSigningCertPEM)
+        try container.encode(managesAccounts, forKey: .managesAccounts)
         try container.encodeIfPresent(metadataURL, forKey: .metadataURL)
         try container.encode(mintsClientSecret, forKey: .mintsClientSecret)
         try container.encode(nativeLogin, forKey: .nativeLogin)
@@ -7252,7 +7274,8 @@ public struct ImportCaCertificateRequest: Codable, Sendable {
     /// the way in and no endpoint returns it.
     public let privateKeyPEM: Sensitive<String>?
 
-    /// PEM-encoded CA certificate.
+    /// PEM-encoded CA certificate: exactly one. A second PEM block is refused, and AXIAM stores
+    /// the certificate alone, without any text around it.
     public let publicCertPEM: String
 
     public init(
@@ -7653,14 +7676,16 @@ public struct MtlsTrustAnchorResponse: Codable, Sendable {
     /// The flag as now stored.
     public let mtlsTrustAnchor: Bool
 
-    /// Whether the change still needs a restart to take effect. `false` when the live listener
-    /// accepted the new anchor set — the ordinary case on a TLS deployment. `true` only when
-    /// there was no listener to reload into (plaintext, or `client_auth = off`), where the flag
-    /// is stored and applies at the next start.
+    /// Whether the change still needs a restart to take effect. `false` when the live listeners
+    /// were reloaded — the ordinary case on a TLS deployment. `true` when there was no listener
+    /// to reload into (plaintext), where the flag is stored and applies at the next start, or
+    /// when the reload of a listener, HTTPS or gRPC, failed, which the server tries again by
+    /// itself.
     public let restartRequired: Bool
 
-    /// How many CAs the listener now trusts for client authentication, when it was reloaded.
-    /// `None` when nothing was reloaded.
+    /// How many CAs the HTTPS listener (without one, the gRPC listener) now trusts for client
+    /// authentication, when it was reloaded: those of the operator's own bundle where it reads
+    /// one. `None` when it was not.
     public let trustedAnchors: Int?
 
     public init(
@@ -8759,7 +8784,7 @@ public struct OidcAuthorizeRequest: Codable, Sendable {
     /// Accepted for compatibility and **ignored** (U-bundle review L4): the server generates
     /// the `state`, writes it into the authorization URL and returns it in the response. A
     /// caller-chosen value would let whoever chose it plant a link attempt another session
-    /// completes.
+    /// completes. **Deprecated**: do not send it.
     public let state: String?
 
     public init(
@@ -10015,6 +10040,11 @@ public struct RegistrationTokenResponse: Codable, Sendable {
     /// The operator-facing label.
     public let name: String
 
+    /// When it was revoked before it was used; `null` if it was not. Its `expires_at` is the
+    /// same moment then, so the next cleanup run removes it from the list, as it does an
+    /// expired token.
+    public let revokedAt: String?
+
     /// The tenant a registration on this token lands in.
     public let tenantID: String
 
@@ -10032,6 +10062,7 @@ public struct RegistrationTokenResponse: Codable, Sendable {
         expiresAt: String,
         id: String,
         name: String,
+        revokedAt: String? = nil,
         tenantID: String,
         usedAt: String? = nil,
         usedByClientID: String? = nil
@@ -10041,6 +10072,7 @@ public struct RegistrationTokenResponse: Codable, Sendable {
         self.expiresAt = expiresAt
         self.id = id
         self.name = name
+        self.revokedAt = revokedAt
         self.tenantID = tenantID
         self.usedAt = usedAt
         self.usedByClientID = usedByClientID
@@ -10052,6 +10084,7 @@ public struct RegistrationTokenResponse: Codable, Sendable {
         case expiresAt = "expires_at"
         case id = "id"
         case name = "name"
+        case revokedAt = "revoked_at"
         case tenantID = "tenant_id"
         case usedAt = "used_at"
         case usedByClientID = "used_by_client_id"
@@ -10064,6 +10097,7 @@ public struct RegistrationTokenResponse: Codable, Sendable {
         self.expiresAt = try container.decode(String.self, forKey: .expiresAt)
         self.id = try container.decode(String.self, forKey: .id)
         self.name = try container.decode(String.self, forKey: .name)
+        self.revokedAt = try container.decodeIfPresent(String.self, forKey: .revokedAt)
         self.tenantID = try container.decode(String.self, forKey: .tenantID)
         self.usedAt = try container.decodeIfPresent(String.self, forKey: .usedAt)
         self.usedByClientID = try container.decodeIfPresent(String.self, forKey: .usedByClientID)
@@ -10076,6 +10110,7 @@ public struct RegistrationTokenResponse: Codable, Sendable {
         try container.encode(expiresAt, forKey: .expiresAt)
         try container.encode(id, forKey: .id)
         try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(revokedAt, forKey: .revokedAt)
         try container.encode(tenantID, forKey: .tenantID)
         try container.encodeIfPresent(usedAt, forKey: .usedAt)
         try container.encodeIfPresent(usedByClientID, forKey: .usedByClientID)
@@ -10541,9 +10576,7 @@ public struct RoleAssignment: Codable, Sendable {
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
         try container.encode(role, forKey: .role)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
     }
 }
 
@@ -10600,9 +10633,7 @@ public struct RoleGroupAssignment: Codable, Sendable {
         try container.encode(group, forKey: .group)
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
     }
 }
 
@@ -10660,9 +10691,7 @@ public struct RoleServiceAccountAssignment: Codable, Sendable {
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
         try container.encode(serviceAccount, forKey: .serviceAccount)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
     }
 }
 
@@ -10718,9 +10747,7 @@ public struct RoleUserAssignment: Codable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
         try container.encode(user, forKey: .user)
     }
 }
@@ -14074,6 +14101,12 @@ public struct TokenExchangeTrustRequest: Codable, Sendable {
     /// is deliberately no accept-all value.
     public let acceptedAudiences: [String]?
 
+    /// The OAuth2 clients (`client_id`) that may exchange this provider's tokens. Empty means
+    /// any client registered for the exchange grant. At most 64 entries, none blank, each a
+    /// client of this tenant. **Omitted on an update, the stored list is kept**, unlike the
+    /// other members; send `[]` to clear it.
+    public let allowedClientIds: [String]?
+
     /// Off unless explicitly enabled. Configuring a provider for *login* is not agreement to
     /// accept its tokens as API credentials.
     public let enabled: Bool?
@@ -14088,51 +14121,65 @@ public struct TokenExchangeTrustRequest: Codable, Sendable {
     /// entry contributes nothing.
     public let scopeMap: ManagementJSON?
 
+    /// Accept each token of this provider for one exchange only. `false` by default. **Omitted
+    /// on an update, the stored value is kept.**
+    public let singleUse: Bool?
+
     /// `linked_only` (default) or `jit_provision`.
     public let subjectMapping: String?
 
     public init(
         acceptedAudiences: [String]? = nil,
+        allowedClientIds: [String]? = nil,
         enabled: Bool? = nil,
         maxLifetimeSecs: Int? = nil,
         maxTokenAgeSecs: Int? = nil,
         scopeMap: ManagementJSON? = nil,
+        singleUse: Bool? = nil,
         subjectMapping: String? = nil
     ) {
         self.acceptedAudiences = acceptedAudiences
+        self.allowedClientIds = allowedClientIds
         self.enabled = enabled
         self.maxLifetimeSecs = maxLifetimeSecs
         self.maxTokenAgeSecs = maxTokenAgeSecs
         self.scopeMap = scopeMap
+        self.singleUse = singleUse
         self.subjectMapping = subjectMapping
     }
 
     enum CodingKeys: String, CodingKey {
         case acceptedAudiences = "accepted_audiences"
+        case allowedClientIds = "allowed_client_ids"
         case enabled = "enabled"
         case maxLifetimeSecs = "max_lifetime_secs"
         case maxTokenAgeSecs = "max_token_age_secs"
         case scopeMap = "scope_map"
+        case singleUse = "single_use"
         case subjectMapping = "subject_mapping"
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.acceptedAudiences = try container.decodeIfPresent([String].self, forKey: .acceptedAudiences)
+        self.allowedClientIds = try container.decodeIfPresent([String].self, forKey: .allowedClientIds)
         self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled)
         self.maxLifetimeSecs = try container.decodeIfPresent(Int.self, forKey: .maxLifetimeSecs)
         self.maxTokenAgeSecs = try container.decodeIfPresent(Int.self, forKey: .maxTokenAgeSecs)
         self.scopeMap = try container.decodeIfPresent(ManagementJSON.self, forKey: .scopeMap)
+        self.singleUse = try container.decodeIfPresent(Bool.self, forKey: .singleUse)
         self.subjectMapping = try container.decodeIfPresent(String.self, forKey: .subjectMapping)
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(acceptedAudiences, forKey: .acceptedAudiences)
+        try container.encodeIfPresent(allowedClientIds, forKey: .allowedClientIds)
         try container.encodeIfPresent(enabled, forKey: .enabled)
         try container.encodeIfPresent(maxLifetimeSecs, forKey: .maxLifetimeSecs)
         try container.encodeIfPresent(maxTokenAgeSecs, forKey: .maxTokenAgeSecs)
         try container.encodeIfPresent(scopeMap, forKey: .scopeMap)
+        try container.encodeIfPresent(singleUse, forKey: .singleUse)
         try container.encodeIfPresent(subjectMapping, forKey: .subjectMapping)
     }
 }
@@ -14142,6 +14189,9 @@ public struct TokenExchangeTrustRequest: Codable, Sendable {
 public struct TokenExchangeTrustResponse: Codable, Sendable {
     /// The server's `accepted_audiences` field.
     public let acceptedAudiences: [String]
+
+    /// Empty: any client registered for the exchange grant.
+    public let allowedClientIds: [String]
 
     /// The server's `enabled` field.
     public let enabled: Bool
@@ -14155,51 +14205,64 @@ public struct TokenExchangeTrustResponse: Codable, Sendable {
     /// The server's `scope_map` field.
     public let scopeMap: ManagementJSON
 
+    /// The server's `single_use` field.
+    public let singleUse: Bool
+
     /// The server's `subject_mapping` field.
     public let subjectMapping: String
 
     public init(
         acceptedAudiences: [String],
+        allowedClientIds: [String],
         enabled: Bool,
         maxLifetimeSecs: Int? = nil,
         maxTokenAgeSecs: Int,
         scopeMap: ManagementJSON,
+        singleUse: Bool,
         subjectMapping: String
     ) {
         self.acceptedAudiences = acceptedAudiences
+        self.allowedClientIds = allowedClientIds
         self.enabled = enabled
         self.maxLifetimeSecs = maxLifetimeSecs
         self.maxTokenAgeSecs = maxTokenAgeSecs
         self.scopeMap = scopeMap
+        self.singleUse = singleUse
         self.subjectMapping = subjectMapping
     }
 
     enum CodingKeys: String, CodingKey {
         case acceptedAudiences = "accepted_audiences"
+        case allowedClientIds = "allowed_client_ids"
         case enabled = "enabled"
         case maxLifetimeSecs = "max_lifetime_secs"
         case maxTokenAgeSecs = "max_token_age_secs"
         case scopeMap = "scope_map"
+        case singleUse = "single_use"
         case subjectMapping = "subject_mapping"
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.acceptedAudiences = try container.decode([String].self, forKey: .acceptedAudiences)
+        self.allowedClientIds = try container.decodeIfPresent([String].self, forKey: .allowedClientIds) ?? []
         self.enabled = try container.decode(Bool.self, forKey: .enabled)
         self.maxLifetimeSecs = try container.decodeIfPresent(Int.self, forKey: .maxLifetimeSecs)
         self.maxTokenAgeSecs = try container.decode(Int.self, forKey: .maxTokenAgeSecs)
         self.scopeMap = try container.decode(ManagementJSON.self, forKey: .scopeMap)
+        self.singleUse = try container.decodeIfPresent(Bool.self, forKey: .singleUse) ?? false
         self.subjectMapping = try container.decode(String.self, forKey: .subjectMapping)
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(acceptedAudiences, forKey: .acceptedAudiences)
+        try container.encode(allowedClientIds, forKey: .allowedClientIds)
         try container.encode(enabled, forKey: .enabled)
         try container.encodeIfPresent(maxLifetimeSecs, forKey: .maxLifetimeSecs)
         try container.encode(maxTokenAgeSecs, forKey: .maxTokenAgeSecs)
         try container.encode(scopeMap, forKey: .scopeMap)
+        try container.encode(singleUse, forKey: .singleUse)
         try container.encode(subjectMapping, forKey: .subjectMapping)
     }
 }
@@ -14278,13 +14341,15 @@ public struct UnlockRequest: Codable, Sendable {
 
 /// What the unlock did.
 public struct UnlockResponse: Codable, Sendable {
-    /// The account's status after the unlock (`Active` unless it was in a state other than
-    /// `Locked`, which the unlock leaves alone).
+    /// The account's status after the unlock: `Active`, unless the account was `Inactive` or
+    /// `Locked` before the report, or has been given a status other than `Locked` since, which
+    /// the unlock leaves alone. `Inactive` while an erasure of the account is pending.
     public let accountStatus: UserStatus
 
     /// Whether a password-reset mail was enqueued to the address `outcome` chose. `false` for
-    /// an account whose password is not AXIAM's (directory or federated) and when the daily
-    /// reset limit refused it.
+    /// an account whose password is not AXIAM's (directory or federated), for one the unlock
+    /// leaves disabled (`account_status` is `Inactive`), and when the daily reset limit refused
+    /// it.
     public let passwordResetSent: Bool
 
     /// The resolved report.
@@ -14559,6 +14624,9 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
     /// Explicit `null` clears the stored cert; omitted leaves it.
     public let idpSigningCertPEM: String??
 
+    /// The provider manages its accounts; see the create request. Omitted leaves it.
+    public let managesAccounts: Bool?
+
     /// OIDC discovery or SAML metadata URL. Explicit `null` clears it; omitted leaves it.
     public let metadataURL: String??
 
@@ -14601,6 +14669,7 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
         enabled: Bool? = nil,
         idpMetadataSigningCertPEM: String?? = nil,
         idpSigningCertPEM: String?? = nil,
+        managesAccounts: Bool? = nil,
         metadataURL: String?? = nil,
         nativeLogin: NativeLoginTrustRequest? = nil,
         provider: String? = nil,
@@ -14625,6 +14694,7 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
         self.enabled = enabled
         self.idpMetadataSigningCertPEM = idpMetadataSigningCertPEM
         self.idpSigningCertPEM = idpSigningCertPEM
+        self.managesAccounts = managesAccounts
         self.metadataURL = metadataURL
         self.nativeLogin = nativeLogin
         self.provider = provider
@@ -14651,6 +14721,7 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
         case enabled = "enabled"
         case idpMetadataSigningCertPEM = "idp_metadata_signing_cert_pem"
         case idpSigningCertPEM = "idp_signing_cert_pem"
+        case managesAccounts = "manages_accounts"
         case metadataURL = "metadata_url"
         case nativeLogin = "native_login"
         case provider = "provider"
@@ -14730,6 +14801,7 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
         } else {
             self.idpSigningCertPEM = nil
         }
+        self.managesAccounts = try container.decodeIfPresent(Bool.self, forKey: .managesAccounts)
         if container.contains(.metadataURL) {
             if try container.decodeNil(forKey: .metadataURL) {
                 self.metadataURL = .some(nil)
@@ -14825,6 +14897,7 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
                 try container.encodeNil(forKey: .idpSigningCertPEM)
             }
         }
+        try container.encodeIfPresent(managesAccounts, forKey: .managesAccounts)
         if let metadataURLMember = metadataURL {
             if let metadataURLValue = metadataURLMember {
                 try container.encode(metadataURLValue, forKey: .metadataURL)
@@ -15655,9 +15728,17 @@ public struct UpdateWebhookRequest: Codable, Sendable {
     /// The server's `retry_policy` field.
     public let retryPolicy: RetryPolicy?
 
-    /// New HMAC-SHA256 shared secret (D-02 secret rotation). Encrypted server-side with
-    /// AES-256-GCM before storage; omit to leave the existing secret untouched.
+    /// New shared secret (D-02 secret rotation). Encrypted server-side with AES-256-GCM before
+    /// storage; omit to leave the existing secret untouched. The replaced secret keeps signing
+    /// beside the new one for `secret_grace_secs`. Sending the current secret again changes
+    /// nothing, except that with a `secret_grace_secs` of `0` it ends an open window.
     public let secret: Sensitive<String>?
+
+    /// How long the replaced secret keeps signing, in seconds: 0 to 604800 (seven days), 86400
+    /// (a day) when left out. `0` ends it at once, for a receiver that is no longer trusted;
+    /// with the current secret, `0` ends the window an earlier change opened, and changes no
+    /// secret. Only together with `secret`.
+    public let secretGraceSecs: Int?
 
     /// The server's `url` field.
     public let url: String?
@@ -15667,12 +15748,14 @@ public struct UpdateWebhookRequest: Codable, Sendable {
         events: [String]? = nil,
         retryPolicy: RetryPolicy? = nil,
         secret: Sensitive<String>? = nil,
+        secretGraceSecs: Int? = nil,
         url: String? = nil
     ) {
         self.enabled = enabled
         self.events = events
         self.retryPolicy = retryPolicy
         self.secret = secret
+        self.secretGraceSecs = secretGraceSecs
         self.url = url
     }
 
@@ -15681,6 +15764,7 @@ public struct UpdateWebhookRequest: Codable, Sendable {
         case events = "events"
         case retryPolicy = "retry_policy"
         case secret = "secret"
+        case secretGraceSecs = "secret_grace_secs"
         case url = "url"
     }
 
@@ -15694,6 +15778,7 @@ public struct UpdateWebhookRequest: Codable, Sendable {
         } else {
             self.secret = nil
         }
+        self.secretGraceSecs = try container.decodeIfPresent(Int.self, forKey: .secretGraceSecs)
         self.url = try container.decodeIfPresent(String.self, forKey: .url)
     }
 
@@ -15703,6 +15788,7 @@ public struct UpdateWebhookRequest: Codable, Sendable {
         try container.encodeIfPresent(events, forKey: .events)
         try container.encodeIfPresent(retryPolicy, forKey: .retryPolicy)
         try container.encodeIfPresent(secret?.expose(), forKey: .secret)
+        try container.encodeIfPresent(secretGraceSecs, forKey: .secretGraceSecs)
         try container.encodeIfPresent(url, forKey: .url)
     }
 }
@@ -15955,9 +16041,7 @@ public struct UserRoleAssignment: Codable, Sendable {
         try container.encodeIfPresent(inherit, forKey: .inherit)
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
         try container.encode(role, forKey: .role)
-        if let tenantScope, !tenantScope.isEmpty {
-            try container.encode(tenantScope, forKey: .tenantScope)
-        }
+        try container.encodeIfPresent(tenantScope, forKey: .tenantScope)
         try container.encodeIfPresent(groupID, forKey: .groupID)
         try container.encodeIfPresent(groupName, forKey: .groupName)
         try container.encode(source, forKey: .source)
@@ -16092,6 +16176,10 @@ public struct WebhookResponse: Codable, Sendable {
     /// The server's `id` field.
     public let id: String
 
+    /// Until when the secret that was replaced last keeps signing deliveries beside the current
+    /// one; `null` when none does.
+    public let previousSecretExpiresAt: String?
+
     /// The server's `retry_policy` field.
     public let retryPolicy: RetryPolicy
 
@@ -16109,6 +16197,7 @@ public struct WebhookResponse: Codable, Sendable {
         enabled: Bool,
         events: [String],
         id: String,
+        previousSecretExpiresAt: String? = nil,
         retryPolicy: RetryPolicy,
         tenantID: String,
         updatedAt: String,
@@ -16118,6 +16207,7 @@ public struct WebhookResponse: Codable, Sendable {
         self.enabled = enabled
         self.events = events
         self.id = id
+        self.previousSecretExpiresAt = previousSecretExpiresAt
         self.retryPolicy = retryPolicy
         self.tenantID = tenantID
         self.updatedAt = updatedAt
@@ -16129,6 +16219,7 @@ public struct WebhookResponse: Codable, Sendable {
         case enabled = "enabled"
         case events = "events"
         case id = "id"
+        case previousSecretExpiresAt = "previous_secret_expires_at"
         case retryPolicy = "retry_policy"
         case tenantID = "tenant_id"
         case updatedAt = "updated_at"
@@ -16141,6 +16232,7 @@ public struct WebhookResponse: Codable, Sendable {
         self.enabled = try container.decode(Bool.self, forKey: .enabled)
         self.events = try container.decode([String].self, forKey: .events)
         self.id = try container.decode(String.self, forKey: .id)
+        self.previousSecretExpiresAt = try container.decodeIfPresent(String.self, forKey: .previousSecretExpiresAt)
         self.retryPolicy = try container.decode(RetryPolicy.self, forKey: .retryPolicy)
         self.tenantID = try container.decode(String.self, forKey: .tenantID)
         self.updatedAt = try container.decode(String.self, forKey: .updatedAt)
@@ -16153,6 +16245,7 @@ public struct WebhookResponse: Codable, Sendable {
         try container.encode(enabled, forKey: .enabled)
         try container.encode(events, forKey: .events)
         try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(previousSecretExpiresAt, forKey: .previousSecretExpiresAt)
         try container.encode(retryPolicy, forKey: .retryPolicy)
         try container.encode(tenantID, forKey: .tenantID)
         try container.encode(updatedAt, forKey: .updatedAt)

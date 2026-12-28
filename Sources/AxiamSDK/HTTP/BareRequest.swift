@@ -53,7 +53,8 @@ extension AxiamClient {
         body: Data?,
         retry: BareRetry,
         deadline: Date? = nil,
-        now: @Sendable () -> Date = { Date() }
+        now: @Sendable () -> Date = { Date() },
+        session mark: SessionMark? = nil
     ) async throws -> HTTPResponseData {
         try ensureOpen()
         let retryable: Bool
@@ -122,6 +123,8 @@ extension AxiamClient {
                     operation: operation, attempt: attempt, delay: wait,
                     reason: status.map { "HTTP \($0)" } ?? "transport failure"))
                 try await _sleep(wait)
+                try ensureNotClosedWhileWaiting()
+                if let mark { try ensurePollCurrent(mark) }
                 continue
             }
 

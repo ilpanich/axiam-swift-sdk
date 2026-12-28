@@ -54,6 +54,10 @@ public struct AuthError: Error, Sendable, CustomStringConvertible {
     /// limiter, CONTRACT.md §37.3), in seconds, clamped to one hour. `nil` for every
     /// other failure and for a `429` that carried no usable header. Added in 1.2.0, additively.
     public let retryAfter: TimeInterval?
+    /// The `reason_code` of a `401` of the provider link operations (CONTRACT.md §38, contract
+    /// 1.75), verbatim. `link_offer_invalid`: the link offer cannot be used any more. `nil`
+    /// otherwise.
+    public let reasonCode: String?
 
     public init(
         _ message: String,
@@ -61,7 +65,8 @@ public struct AuthError: Error, Sendable, CustomStringConvertible {
         oauthErrorDescription: String? = nil,
         challenge: String? = nil,
         setFailureReason: SetFailureReason? = nil,
-        retryAfter: TimeInterval? = nil
+        retryAfter: TimeInterval? = nil,
+        reasonCode: String? = nil
     ) {
         self.message = message
         self.oauthError = oauthError
@@ -69,6 +74,7 @@ public struct AuthError: Error, Sendable, CustomStringConvertible {
         self.challenge = challenge
         self.setFailureReason = setFailureReason
         self.retryAfter = retryAfter
+        self.reasonCode = reasonCode
     }
 
     public var description: String { "AuthError: \(message)" }
@@ -107,9 +113,23 @@ public struct AuthzError: Error, Sendable, CustomStringConvertible {
     /// message is for a human. It is not the `reason` of an authorization decision (§3); the name
     /// follows that decision's own `reason_code`.
     ///
-    /// `nil` for every failure that is not a `409` — and for a `409` from a server that predates
-    /// the member, or from an operation that does not carry one.
+    /// The provider link operations (§38, contract 1.75) also carry one on a `403`:
+    /// `current_password` with `step_up_required`, and why a provider's sign-in proves nothing
+    /// with `step_up_unavailable`.
+    ///
+    /// `nil` for every other failure — and for a `409` from a server that predates the member, or
+    /// from an operation that does not carry one.
     public let reasonCode: String?
+    /// The body's `error` code, verbatim, or `nil` when the body is not a JSON object carrying
+    /// one. AXIAM's own `404` says `not_found`; another server or a proxy in front does not.
+    public let errorCode: String?
+    /// The body's `message`, for a person to read. Set by the provider link operations and the
+    /// provider sign-ins (§38, §12.1).
+    public let serverMessage: String?
+    /// On the `409` of a first provider sign-in whose address belongs to an account: the offer to
+    /// link the two (§38.1 rule 17), for ``AxiamClient/getProviderLinkOffer(_:)`` and
+    /// ``AxiamClient/acceptProviderLinkOffer(_:proof:)``. `nil` when the server made none.
+    public let linkOffer: Sensitive<String>?
 
     public init(
         _ message: String,
@@ -117,7 +137,10 @@ public struct AuthzError: Error, Sendable, CustomStringConvertible {
         resourceID: String? = nil,
         challenge: String? = nil,
         managementFailure: ManagementFailure? = nil,
-        reasonCode: String? = nil
+        reasonCode: String? = nil,
+        errorCode: String? = nil,
+        serverMessage: String? = nil,
+        linkOffer: Sensitive<String>? = nil
     ) {
         self.message = message
         self.action = action
@@ -125,6 +148,9 @@ public struct AuthzError: Error, Sendable, CustomStringConvertible {
         self.challenge = challenge
         self.managementFailure = managementFailure
         self.reasonCode = reasonCode
+        self.errorCode = errorCode
+        self.serverMessage = serverMessage
+        self.linkOffer = linkOffer
     }
 
     public var description: String { "AuthzError: \(message)" }
@@ -195,6 +221,22 @@ extension AxiamError {
 // MARK: - HTTP status → error mapping (§2)
 
 enum ErrorMapper {
+    /// The provider link operations and the provider sign-ins (§38, §12.1): the case `mapped`
+    /// is, with the codes, the message and the link offer of the body.
+    static func withLinkDetails(_ mapped: AxiamError, _ body: ErrorBody?) -> AxiamError {
+        switch mapped {
+        case .auth(let error):
+            return .auth(AuthError(error.message, reasonCode: body?.reason_code))
+        case .authz(let error):
+            return .authz(AuthzError(
+                error.message, action: error.action, resourceID: error.resourceID,
+                managementFailure: error.managementFailure, reasonCode: body?.reason_code,
+                errorCode: body?.error, serverMessage: body?.message, linkOffer: body?.link_offer))
+        case .network:
+            return mapped
+        }
+    }
+
     /// The §27.4 rule 7 mapping, which REFINES `map(status:...)` rather than replacing it.
     ///
     /// Every status keeps the case §2 already gave it — 404 and 409 stay `.authz`, 400 and 422
@@ -209,18 +251,20 @@ enum ErrorMapper {
         message: String,
         action: String? = nil,
         resourceID: String? = nil,
-        reasonCode: String? = nil
+        reasonCode: String? = nil,
+        errorCode: String? = nil
     ) -> AxiamError {
         switch status {
         case 404:
             return .authz(AuthzError(
-                message, action: action, resourceID: resourceID, managementFailure: .notFound))
+                message, action: action, resourceID: resourceID, managementFailure: .notFound,
+                errorCode: errorCode))
         case 409:
             // §36.4: a `409`'s `reason_code` is surfaced as the server spelled it. It is read
             // for a 409 only, so no other status grows a member it was never specified to have.
             return .authz(AuthzError(
                 message, action: action, resourceID: resourceID, managementFailure: .conflict,
-                reasonCode: reasonCode))
+                reasonCode: reasonCode, errorCode: errorCode))
         case 400, 422:
             return .network(NetworkError(message, statusCode: status, isValidation: true))
         default:

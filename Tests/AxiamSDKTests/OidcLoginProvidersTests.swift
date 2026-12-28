@@ -561,6 +561,7 @@ final class OidcLoginProvidersTests: XCTestCase {
                 headers: [
                     ("Content-Type", "application/json"),
                     ("Set-Cookie", "axiam_session=abc; Path=/; HttpOnly"),
+                    TestKit.sessionCookie,
                 ],
                 body: body)
         }

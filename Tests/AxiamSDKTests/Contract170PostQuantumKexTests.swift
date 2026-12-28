@@ -31,6 +31,17 @@ final class Contract170PostQuantumKexTests: XCTestCase {
     }
 
     /// Rule 1: "with or without a §6.1 client certificate".
+    /// Rules 7 and 8 (contract 1.75): the BoringSSL that swift-nio-ssl bundles has neither
+    /// `SecP256r1MLKEM768` nor `SecP384r1MLKEM1024`, so the SDK offers neither and ships no
+    /// `preferStrongestKex`. When this test fails, the library has gained a group: offer it.
+    func testTheTwoFurtherHybridGroupsAreNotSupportedByTheTLSLibrary() {
+        for codePoint: UInt16 in [0x11EB, 0x11ED] {
+            var tls = TLSConfiguration.makeClientConfiguration()
+            tls.curves = [NIOTLSCurve(rawValue: codePoint)]
+            XCTAssertThrowsError(try NIOSSLContext(configuration: tls), "group \(codePoint)")
+        }
+    }
+
     func testTheOfferIsTheSameWithAClientCertificate() throws {
         guard let pki = ECTestPKI.generate(.p384) else {
             throw XCTSkip("openssl is required to generate the §6.1 test client identity")

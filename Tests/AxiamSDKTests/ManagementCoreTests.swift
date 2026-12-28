@@ -44,15 +44,14 @@ final class ManagementCoreTests: XCTestCase {
         XCTAssertEqual(page.total, 412)
         XCTAssertFalse(page.isEmpty)
         XCTAssertEqual(Array(page), [1, 2, 3])
-        XCTAssertEqual(page.nextRequest.offset, 50)
+        XCTAssertEqual(page.nextRequest.offset, 3, "offset plus the rows received, not plus the limit")
     }
 
     func testAnEmptyPageIsTheStopCondition() {
         let page = Page(items: [Int](), total: 412, request: PageRequest())
 
-        // Empty, even though the SERVER says there are 412 across all pages. Rule 4's stop
-        // condition is this page being empty, not the total being exhausted — a caller who
-        // stopped on `total` would loop forever against a server that over-reports.
+        // Empty, even though the SERVER says there are 412 across all pages: an empty page ends
+        // a walk whatever `total` says, so a server that over-reports cannot keep it going.
         XCTAssertTrue(page.isEmpty)
         XCTAssertEqual(page.count, 0)
         XCTAssertEqual(page.total, 412)

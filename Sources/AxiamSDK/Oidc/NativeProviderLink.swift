@@ -54,7 +54,8 @@ extension AxiamClient {
     ///   - nonce: the **raw** nonce — ``ProviderNonce/raw`` from ``nativeNonce()`` — whose SHA-256
     ///     hex the provider's SDK was given. Never the hash, never the token's `nonce` claim.
     ///   - currentPassword: the signed-in user's current password (§38.1 rule 2). An account with
-    ///     no password of its own is refused `403` and must set one first.
+    ///     no password of its own is refused `403`; it confirms with
+    ///     ``linkProviderIdTokenWithProof(provider:idToken:nonce:proof:state:)``.
     /// - Returns: the ``ProviderLinkResult``; ``ProviderLinkResult/alreadyLinked`` `true` is a
     ///   success. Show ``LinkedProvider/externalAccount`` to the person (rule 13).
     /// - Throws: a validation ``NetworkError`` for an empty `provider`, `idToken` or `nonce` (no
@@ -69,7 +70,49 @@ extension AxiamClient {
         nonce: Sensitive<String>,
         currentPassword: Sensitive<String>
     ) async throws -> ProviderLinkResult {
-        let operation = "linkProviderIdToken"
+        try await linkNative(
+            "linkProviderIdToken", provider: provider, idToken: idToken, nonce: nonce,
+            proof: .password(currentPassword), state: nil)
+    }
+
+    /// `POST /api/v1/users/me/federation-links/native/start` (§38.1 rule 16, contract 1.75) — begin
+    /// a native link.
+    ///
+    /// Give ``NativeProviderLinkStart/nonceSHA256`` to the provider's SDK, ask it for a new sign-in,
+    /// and pass the ID token with `nonce` and `state` to
+    /// ``linkProviderIdTokenWithProof(provider:idToken:nonce:proof:state:)``. Exactly one request.
+    public func startNativeProviderLink(provider: String) async throws -> NativeProviderLinkStart {
+        let wire = try await linkCall(
+            "startNativeProviderLink", FederationLinkPath.nativeStart, ["provider": provider],
+            as: StartNativeFederationLinkWire.self)
+        return NativeProviderLinkStart(
+            state: wire.state, nonce: Sensitive(wire.nonce), nonceSHA256: wire.nonce_sha256,
+            expiresInSecs: wire.expires_in_secs)
+    }
+
+    /// ``linkProviderIdToken(provider:idToken:nonce:currentPassword:)`` with a `proof` of either
+    /// kind and the `nonce` and `state` of ``startNativeProviderLink(provider:)`` (§38.1 rules 15
+    /// and 16). `state` is left out when `nil`.
+    public func linkProviderIdTokenWithProof(
+        provider: String,
+        idToken: Sensitive<String>,
+        nonce: Sensitive<String>,
+        proof: LinkProof,
+        state: String? = nil
+    ) async throws -> ProviderLinkResult {
+        try await linkNative(
+            "linkProviderIdTokenWithProof", provider: provider, idToken: idToken, nonce: nonce,
+            proof: proof, state: state)
+    }
+
+    private func linkNative(
+        _ operation: String,
+        provider: String,
+        idToken: Sensitive<String>,
+        nonce: Sensitive<String>,
+        proof: LinkProof,
+        state: String?
+    ) async throws -> ProviderLinkResult {
         try ensureOpen()
         // As §37.2 rule 4: empty inputs are refused locally, and nothing else about them is
         // judged here. The messages name the argument only.
@@ -88,7 +131,9 @@ extension AxiamClient {
             provider: provider,
             id_token: idToken.wrapped,
             nonce: nonce.wrapped,
-            current_password: currentPassword.wrapped))
+            current_password: proof.currentPassword?.wrapped,
+            step_up_token: proof.stepUpToken?.wrapped,
+            state: state))
         let http = try await federationLinkSend(.post, FederationLinkPath.native, body: body)
         guard http.status == 200 else { throw federationLinkError(http, operation) }
         return try federationLinkDecode(FederationLinkResultWire.self, http, operation).value
