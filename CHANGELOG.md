@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
   The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+### Fixed: a failed role restore reports its own error (CONTRACT §27.6.1)
+
+- `ApplyReport.restoreError` is new and optional: the error of the restore that failed after a
+  failed role rebind. It is `nil` when the restore succeeded or was not attempted. Before, that
+  error was thrown away. Existing initialiser calls compile unchanged.
 
 ## [1.8.0] - 2026-12-28
 

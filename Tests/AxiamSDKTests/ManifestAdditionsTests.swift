@@ -230,7 +230,44 @@ final class ManifestAdditionsTests: XCTestCase {
         XCTAssertFalse(report.isComplete)
         XCTAssertNotNil(report.failedBinding)
         XCTAssertEqual(report.failedBinding?.restored, true)
+        XCTAssertNil(report.restoreError)
         // Exactly 3 write requests after the 4 reads: unassign, failed assign, restore assign.
+        XCTAssertEqual(transport.count, 7)
+    }
+
+    /// §27.6.1: when the restore fails too, the report carries the restore's own error, apart
+    /// from the assign's.
+    func testAFailedRestoreReportsItsOwnError() async throws {
+        let oldResourceID = "r-old"
+        let roleID = "role1"
+        let groupID = "group1"
+
+        let (client, transport) = try await ManagementFixture.signedIn([
+            (200, """
+                {"items": [\(Self.resourceObject(id: oldResourceID, name: "old", metadata: "{}"))], "total": 1}
+                """),
+            (200, Self.rolePage(id: roleID, name: "editor")),
+            (200, Self.groupPage(id: groupID, name: "editors")),
+            (200, Self.roleAssignment(groupID: groupID, groupName: "editors", resourceID: oldResourceID, inherit: nil)),
+            (204, ""),  // unassign (old) succeeds
+            (409, #"{"error":"conflict","message":"already assigned"}"#), // assign FAILS
+            (403, #"{"error":"forbidden","message":"not allowed"}"#), // restore FAILS differently
+        ])
+        let manifest = Manifest(entities: [
+            ManifestEntity(kind: .resource, key: "old", name: "old", resourceType: "folder"),
+            ManifestEntity(kind: .role, key: "editor", name: "editor"),
+            ManifestEntity(
+                kind: .group, key: "editors", name: "editors",
+                roleBindings: [RoleBindingSpec(role: "editor", resource: "old", inherit: false)]),
+        ])
+        let report = try await client.manifest.apply(manifest)
+        XCTAssertEqual(report.failedBinding?.restored, false)
+        let restoreError = try XCTUnwrap(report.restoreError)
+        XCTAssertNotEqual(String(describing: restoreError), report.bindingFailure)
+        guard case .authz(let denied)? = restoreError as? AxiamError else {
+            return XCTFail("expected the restore's 403")
+        }
+        XCTAssertNotEqual(denied.managementFailure, .conflict)
         XCTAssertEqual(transport.count, 7)
     }
 

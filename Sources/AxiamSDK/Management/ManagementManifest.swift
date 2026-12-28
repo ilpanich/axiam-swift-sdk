@@ -385,6 +385,10 @@ public struct ApplyReport: Sendable {
     public let failedBinding: BindingOutcome?
     /// Why the binding failed.
     public let bindingFailure: String
+    /// The restore's own error (§27.6.1), when a failed `rebind` could not put the previous
+    /// binding back either (``BindingOutcome/restored`` is `false`). `nil` otherwise. The
+    /// failed assign's error is ``bindingFailure``, not this one.
+    public let restoreError: (any Error)?
     /// Binding changes never attempted, because of `failedBinding`.
     public let remainingBindings: [BindingChange]
     /// §27.6.2 `network` actions that succeeded, in order — run only once every entity change and
@@ -427,7 +431,8 @@ public struct ApplyReport: Sendable {
         failedNetwork: NetworkChange? = nil,
         networkFailure: String = "",
         networkFailureError: AxiamError? = nil,
-        remainingNetwork: [NetworkChange] = []
+        remainingNetwork: [NetworkChange] = [],
+        restoreError: (any Error)? = nil
     ) {
         self.applied = applied
         self.failed = failed
@@ -442,6 +447,7 @@ public struct ApplyReport: Sendable {
         self.networkFailure = networkFailure
         self.networkFailureError = networkFailureError
         self.remainingNetwork = remainingNetwork
+        self.restoreError = restoreError
     }
 
     /// True when every planned change landed — entities, bindings AND `network` actions.
@@ -951,7 +957,8 @@ public struct ManifestApi: Sendable {
                         ? "; the previous assignment was already gone; the subject holds no such binding"
                         : ""),
                     remainingBindings: Array(pendingBindings[(index + 1)...]),
-                    remainingNetwork: computed.pendingNetwork)
+                    remainingNetwork: computed.pendingNetwork,
+                    restoreError: error.restoreError)
             } catch {
                 var failure = String(describing: error)
                 // A server older than AXIAM 1.8.0 keys an assignment on (subject, role) alone.
@@ -997,6 +1004,7 @@ public struct ManifestApi: Sendable {
     private struct BindingApplyFailure: Error {
         let restored: Bool?
         let underlying: Error
+        var restoreError: (any Error)?
     }
 
     /// Validate a manifest without contacting the server.
@@ -1392,7 +1400,7 @@ public struct ManifestApi: Sendable {
                 // Nothing was removed by this run, so there is nothing to restore.
                 guard removed else { throw BindingApplyFailure(restored: nil, underlying: error) }
                 // Restore the previous binding exactly as it was. A failure restoring
-                // it too is reported (`restored: false`) rather than thrown again: the
+                // it too is reported (`restored: false`, with its error) rather than thrown: the
                 // ORIGINAL assign failure is the one the caller needs to see and fix.
                 // In a task of its own: a caller cancelled between the two calls above must
                 // not leave the subject without the role. The task keeps the session pin.
@@ -1407,8 +1415,9 @@ public struct ManifestApi: Sendable {
                     throw BindingApplyFailure(restored: true, underlying: error)
                 } catch let failure as BindingApplyFailure {
                     throw failure
-                } catch {
-                    throw BindingApplyFailure(restored: false, underlying: error)
+                } catch let restoreError {
+                    throw BindingApplyFailure(
+                        restored: false, underlying: error, restoreError: restoreError)
                 }
             }
         }

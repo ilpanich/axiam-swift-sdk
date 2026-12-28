@@ -2711,10 +2711,11 @@ let report = try await client.manifest.apply(manifest)
   (`RoleBindingSpec(role:resource:inherit:)`)**, keyed on (subject, role, resource), so one role
   can be bound on several resources and tenant-wide at once. `inherit` defaults to `true` and is
   sent **only when `false`**. A changed `inherit` is unassign then assign, and if the assign
-  fails the previous binding is assigned again and both outcomes are reported. **If the process
-  ends between the two calls, the subject holds neither until the next `apply`, and losing a role
-  that carries a deny widens its access**: run `apply` again, and do not treat an interrupted one
-  as harmless.
+  fails the previous binding is assigned again and both outcomes are reported:
+  `failedBinding?.restored` says whether that worked, and when it did not,
+  `ApplyReport.restoreError` is the restore's own error. **If the process ends between the two
+  calls, the subject holds neither until the next `apply`, and losing a role that carries a deny
+  widens its access**: run `apply` again, and do not treat an interrupted one as harmless.
 - **The listed scopes of a role are complete.** For a subject and a role the manifest names
   together, every other assignment of that role is removed (`BindingAction.remove`), assignments
   made by hand included. New assignments are made before old ones are removed, so a move never
