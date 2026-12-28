@@ -236,6 +236,22 @@ final class ReviewFindingsTests: XCTestCase {
         XCTAssertEqual(transport.assigns, [true], "the previous binding, inheritable, was assigned again")
     }
 
+    func testARebindCancelledWhileTheUnassignIsInFlightStillRestores() async throws {
+        let transport = CancellingRebindTransport(stamp: Self.stamp, duringUnassign: true)
+        let config = try AxiamConfig(
+            baseURL: Self.base, tenantID: ManagementFixture.tenantID, orgID: ManagementFixture.orgID)
+        let client = AxiamClient(config: config, transport: transport)
+        _ = try await client.login(email: "a@b.c", password: testPassword)
+        let manifest = Manifest(entities: [
+            .init(kind: .role, key: "editor", name: "editor"),
+            .init(kind: .group, key: "writers", name: "writers",
+                  roleBindings: [RoleBindingSpec(role: "editor", inherit: false)]),
+        ])
+        let report = try await Task { try await client.manifest.apply(manifest) }.value
+        XCTAssertNotNil(report.failedBinding, "the cancelled step is still reported as failed")
+        XCTAssertEqual(transport.assigns, [true], "the previous binding, inheritable, was assigned again")
+    }
+
     // MARK: - Guards
 
     func testTheApplicationsOwnSessionFailureIsNotTheCallersAuthError() async throws {
@@ -287,14 +303,19 @@ final class ReviewFindingsTests: XCTestCase {
     }
 }
 
-/// A group holds `editor` inheritably; the first assign of the rebind is cancelled.
+/// A group holds `editor` inheritably; the rebind is cancelled during its first assign, or
+/// during its unassign after the server has carried it out.
 private final class CancellingRebindTransport: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private let stamp: String
     private var recorded: [Bool] = []
     private var attempts = 0
+    private let duringUnassign: Bool
 
-    init(stamp: String) { self.stamp = stamp }
+    init(stamp: String, duringUnassign: Bool = false) {
+        self.stamp = stamp
+        self.duringUnassign = duringUnassign
+    }
 
     /// `inherit` of every assign the server accepted.
     var assigns: [Bool] { lock.locked { recorded } }
@@ -318,10 +339,14 @@ private final class CancellingRebindTransport: HTTPTransport, @unchecked Sendabl
                 ? role : #"{\#(stamp),"id":"g-1","name":"writers","description":"","metadata":{}}"#
             return ok(#"{"items":[\#(offset == "0" ? item : "")],"total":1}"#)
         }
-        if spec.method == .delete { return ok("", 204) }
+        if spec.method == .delete {
+            guard duringUnassign else { return ok("", 204) }
+            withUnsafeCurrentTask { $0?.cancel() }
+            throw AxiamError.network(NetworkError("cancelled"))
+        }
         // As the production transport does once the task is cancelled.
         let attempt = lock.locked { () -> Int in attempts += 1; return attempts }
-        if attempt == 1 { withUnsafeCurrentTask { $0?.cancel() } }
+        if attempt == 1, !duringUnassign { withUnsafeCurrentTask { $0?.cancel() } }
         if Task.isCancelled { throw AxiamError.network(NetworkError("cancelled")) }
         let object = spec.body.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
         lock.locked { recorded.append(object?["inherit"] as? Bool ?? true) }

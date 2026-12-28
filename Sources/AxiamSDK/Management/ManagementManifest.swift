@@ -1382,9 +1382,28 @@ public struct ManifestApi: Sendable {
             // unassign, then assign, and the subject holds no such role between the two
             // calls. If the assign fails, the SDK MUST attempt to assign the previous
             // binding again... and report both outcomes."
-            let removed = try await unassignForPlan(
-                subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
-                resourceID: change.serverResourceID)
+            // Restores the previous binding exactly as it was, in a task of its own: a caller
+            // cancelled during this rebind must not leave the subject without the role. The
+            // task keeps the session pin.
+            let restore: @Sendable () async -> Result<Void, any Error> = {
+                await Task {
+                    try await assign(
+                        subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
+                        resourceID: change.serverResourceID,
+                        inherit: change.serverInherit, tenantScope: change.serverTenantScope)
+                }.result
+            }
+            let removed: Bool
+            do {
+                removed = try await unassignForPlan(
+                    subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
+                    resourceID: change.serverResourceID)
+            } catch {
+                // A cancelled caller never heard the answer, so the server may have carried the
+                // unassign out. A refused restore here means it had not.
+                if Task.isCancelled { _ = await restore() }
+                throw error
+            }
             do {
                 let resourceID = try change.binding.resource.map { try resolvedOrThrow($0, entityIDs: entityIDs) }
                 try await assign(
@@ -1399,23 +1418,13 @@ public struct ManifestApi: Sendable {
             } catch {
                 // Nothing was removed by this run, so there is nothing to restore.
                 guard removed else { throw BindingApplyFailure(restored: nil, underlying: error) }
-                // Restore the previous binding exactly as it was. A failure restoring
-                // it too is reported (`restored: false`, with its error) rather than thrown: the
-                // ORIGINAL assign failure is the one the caller needs to see and fix.
-                // In a task of its own: a caller cancelled between the two calls above must
-                // not leave the subject without the role. The task keeps the session pin.
-                let restore = Task {
-                    try await assign(
-                        subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
-                        resourceID: change.serverResourceID,
-                        inherit: change.serverInherit, tenantScope: change.serverTenantScope)
-                }
-                do {
-                    try await restore.value
+                // A failure restoring it is reported (`restored: false`, with its error) rather
+                // than thrown: the ORIGINAL assign failure is the one the caller needs to see
+                // and fix.
+                switch await restore() {
+                case .success:
                     throw BindingApplyFailure(restored: true, underlying: error)
-                } catch let failure as BindingApplyFailure {
-                    throw failure
-                } catch let restoreError {
+                case .failure(let restoreError):
                     throw BindingApplyFailure(
                         restored: false, underlying: error, restoreError: restoreError)
                 }
