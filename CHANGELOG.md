@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-28
+
 ### Fixed: an empty tenant scope is refused, not dropped (CONTRACT §5.2.3 rule 1)
 
 - `roles.assignTo…` with `tenantScope: []` now throws a validation error and sends nothing. Before,
@@ -20,6 +22,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Conforms to the AXIAM SDK contract 1.75.
 **Do not release it before AXIAM 1.8.0, the first server release that implements contract 1.75.**
+
+- `AxiamConfig.expectedAudiences`, `acceptAnyTenantAudience`, `acceptPermissionTokens`,
+  `AxiamUser.permissions`, `SsfReceiver.maximumIssuedAtLead`, `BindingAction.remove`.
+- One role on several scopes in a manifest (resources and tenant-wide).
+
+- Convert an OPAQUE enrolment for user requests
+
+- Vendor contract 1.75 and its management surface
+
+- Expose managed on listMyProviderLinks
+
+- Link a provider without a password, and link offers at sign-in
+
+- Verify the v2 signature (H-131, CA-08)
+
+- One role on several scopes (RS-1)
+
+- Record that the two further hybrid groups are unavailable (PQ-1)
 
 ### Added: contract 1.75 management surface, and the end user's address on a token exchange
 
@@ -170,11 +190,23 @@ Additive; the released operations send the same requests.
 - `oidcBegin` adds `openid` to a scope that lacks it, so an ID token now comes back where none did.
 - An empty SSF key set is a failed fetch (`NetworkError`, no verdict), not a refused SET.
 
-### Added
+### Changed
 
-- `AxiamConfig.expectedAudiences`, `acceptAnyTenantAudience`, `acceptPermissionTokens`,
-  `AxiamUser.permissions`, `SsfReceiver.maximumIssuedAtLead`, `BindingAction.remove`.
-- One role on several scopes in a manifest (resources and tenant-wide).
+- Longer timeouts and generated passwords in the session tests
+
+- Vendor contract 1.75 with the passed empty tenant scope rule
+
+- Name server versions by release, and correct five notes
+
+- Release a held refresh before awaiting the logout that waits for it
+
+- Upgrade notes for sign-in order, polls and the code exchange
+
+- An interrupted inherit change leaves the subject without the role
+
+- Session, deadline and manifest behaviour; MCP metadata route
+
+- Upgrade notes, README and examples for the contract 1.75 changes
 
 ### Security
 
@@ -253,6 +285,86 @@ Additive; the released operations send the same requests.
 - After an SSO or WebAuthn sign-in, a client configured with slugs can refresh.
 - `manifest.plan` reads every page, not only the first 200 entries.
 - A manifest rebind cancelled between its two calls still restores the previous assignment.
+
+- Refuse an empty tenant scope instead of dropping it
+
+- A sign-in sends nothing of the previous session
+
+- Read the signature header as the shared vectors do
+
+- Report every logout the server did not confirm
+
+- Count only AXIAM's own 404 on unassign as removed
+
+- Treat a 404 on unassign as removed (S2-R6)
+
+- A public client can revoke a token (CONTRACT.md 12.1 rule 4)
+
+- Logout of a device token sends nothing and succeeds (CONTRACT.md 6.1)
+
+- A tenant switched away and back is a session change (CONTRACT.md 9 rule 10)
+
+- Account operations refresh and replay once after a 401 (CONTRACT.md 9)
+
+- A sign-in without a session cookie changes nothing (CONTRACT.md 9)
+
+- Refuse a code exchange without an id_token (CONTRACT.md 12.4)
+
+- A session change abandons device and CIBA polls (CONTRACT.md 9 rule 10)
+
+- A late 401 does not start a second refresh (CONTRACT.md 9 rule 6d)
+
+- Order sign-ins by their start (CONTRACT.md 9)
+
+- Logout waits for any running refresh (CONTRACT.md 9 rule 9)
+
+- A walk skips no rows and ends at total (CONTRACT.md 27.4 rule 4)
+
+- Match a resource by name and parent (CONTRACT.md 27.6 rule 2)
+
+- close() ends waiting retries and polling loops (CONTRACT.md 9 rule 9)
+
+- Manifest reads every page, restores a cancelled rebind, refuses duplicates; guard errors
+
+- Commit session credentials in one place (CONTRACT.md 9 rules 8 and 9)
+
+- oidcBegin always requests openid (CONTRACT.md 12.1 rule 4)
+
+- Do not print keys, passwords or tokens
+
+- Refuse a logout token with a null nonce or an old iat
+
+- Bound intervals, use a monotonic memo clock, select the EdDSA SSF key
+
+- Total request deadline over head and body; one revocation-feed fetch at a time
+
+- Cookies honour Max-Age and Expires
+
+- Keep a nonce or jti through the last instant its message is accepted
+
+- Keep a request to the session it was sent under, and sign out for good
+
+- Refuse a logout token or SET that is not yet valid
+
+- Discard a refresh overtaken by a login, logout or close
+
+- range-check signed time claims and require a subject (H-046)
+
+- Refuse an empty AMQP signing key and non-finite tolerances (H-046)
+
+- Bound a SET's age so a captured one cannot be replayed (H-116)
+
+- Let the JWK decide the signature algorithm (CA-07)
+
+- Require a stated audience and refuse RPTs in the guards (H-059)
+
+- Require exp in a logout token and bound a NaN skew (H-049)
+
+- Compare tenant_id with the tenant id only (H-047)
+
+- Refuse an empty webhook secret (H-046)
+
+- Refuse an OPAQUE password with an embedded NUL (H-054)
 
 ## [1.7.1] - 2026-12-22
 
