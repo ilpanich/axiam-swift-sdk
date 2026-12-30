@@ -20,6 +20,33 @@ final class Contract176Tests: XCTestCase {
         XCTAssertEqual(transport.count, 0)
     }
 
+    /// §27.1 rule 2: the three identifiers that are text reach the wire, each as one segment.
+    func testTextIdentifiersReachTheWireAsOneSegment() async throws {
+        let (client, transport) = try await ManagementFixture.signedIn([(204, ""), (204, ""), (204, "")])
+        let user = UUID().uuidString.lowercased()
+        let token = UUID().uuidString + "+/="
+        var paths: [String] = []
+        func sent() throws {
+            let url = try XCTUnwrap(transport.last).url
+            paths.append(try XCTUnwrap(
+                URLComponents(url: url, resolvingAgainstBaseURL: false)).percentEncodedPath)
+        }
+
+        try await client.users.deleteMFAMethod(userID: user, methodID: "totp")
+        try sent()
+        _ = try? await client.privacy.withdrawScopeConsent(clientID: "https://client.example.test/app")
+        try sent()
+        _ = try? await client.privacy.downloadExport(token: token)
+        try sent()
+
+        XCTAssertEqual(paths[0], "/api/v1/users/\(user)/mfa-methods/totp")
+        XCTAssertEqual(
+            paths[1], "/api/v1/account/consents/oidc-scopes/https%3A%2F%2Fclient.example.test%2Fapp")
+        XCTAssertEqual(paths[2].split(separator: "/").count, 5)
+        XCTAssertEqual(
+            paths[2].split(separator: "/").last?.removingPercentEncoding, token)
+    }
+
     func testATemplateKindStaysOnePathSegment() async throws {
         let (client, transport) = try await ManagementFixture.signedIn([(404, "{}")])
         _ = try? await client.emailTemplates.getTenant(kind: "a/../b?c#d")
