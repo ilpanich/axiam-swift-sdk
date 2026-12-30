@@ -12,6 +12,7 @@ final class MockTransport: HTTPTransport, @unchecked Sendable {
     private var counts: [String: Int] = [:]
     private var refreshed = false
     private var parked: CheckedContinuation<Void, Never>?
+    private var released = false
 
     func count(_ key: String) -> Int {
         lock.lock(); defer { lock.unlock() }
@@ -33,6 +34,7 @@ final class MockTransport: HTTPTransport, @unchecked Sendable {
         lock.lock()
         let continuation = parked
         parked = nil
+        released = true  // a refresh that arrives after this is not held
         lock.unlock()
         continuation?.resume()
     }
@@ -51,6 +53,11 @@ final class MockTransport: HTTPTransport, @unchecked Sendable {
             increment("refresh")
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 lock.lock()
+                if released {
+                    lock.unlock()
+                    continuation.resume()
+                    return
+                }
                 parked = continuation
                 lock.unlock()
             }

@@ -16,10 +16,14 @@ final class RefreshSingleFlightTests: XCTestCase {
 
         _ = try await client.login(email: "a@b.c", password: "pw")
 
-        // Release the parked refresh after all 8 callers have certainly reached the guard
-        // (mock has zero latency, so they park effectively immediately).
+        // Release the parked refresh once the other seven callers have joined it.
+        let joined = ProbeCounter()
+        await client._setRefreshTestHook { phase in
+            if phase == .waiterJoining { joined.increment() }
+        }
         let releaser = Task {
-            try? await Task.sleep(nanoseconds: 150_000_000)
+            let all = await joined.wait(atLeast: 7)
+            XCTAssertTrue(all, "seven callers join the refresh in flight")
             mock.release()
         }
 
