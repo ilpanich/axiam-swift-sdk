@@ -89,6 +89,10 @@ do {
     //
     // Building the URL clears nothing locally (§12.7.2 rule 4): a backend holding a
     // service-account session must not lose it because a *user* logged out.
+    //
+    // Without a valid id_token_hint for the browser's current session, AXIAM (1.9.0) asks the
+    // person "Do you want to sign out?". They may stay signed in, so your post_logout_redirect_uri
+    // is not certain to be called.
     if let idToken = tokens.idToken {
         let url = try await client.logoutURL(
             idToken: idToken,

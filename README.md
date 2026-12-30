@@ -12,7 +12,7 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 
 **Platform documentation:** <https://ilpanich.github.io/axiam/> — getting started, the authorization model, the OAuth2/OIDC surface, and the operations guides. This README covers the SDK; the site covers the server it talks to.
 
-> **This SDK conforms to contract 1.75: §1–§7 (with §6.2 and §6.3 on REST), §9–§13, §14,
+> **This SDK conforms to contract 1.76: §1–§7 (with §6.2 and §6.3 on REST), §9–§13, §14,
 > §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33,
 > §36, §37 and §38 (rows 1, 2 and 3), with §32.7 and §33.2 signed
 > (including §6.1 mTLS —
@@ -23,6 +23,11 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > SDK's core carries no Vapor dependency and its §10/§11 guard is likewise framework-agnostic,
 > so the route is a documented `AsyncMiddleware` wiring; §28.5 rule 8's gRPC/AMQP challenge
 > form does not apply, as this SDK's guard covers neither transport).**
+>
+> **Contract 1.76 (§34.20).** `CONTRACT.md`, `openapi.json`, `management-registry.json` and
+> `proto/` are those of contract 1.76 (216 operations in 30 namespaces). The `emailTemplates`
+> namespace and `privacy.getOIDCConsentClient` need **AXIAM 1.9.0** or later. See
+> [What contract 1.76 changes](#what-contract-176-changes).
 >
 > **Server floor:** federation-config admin calls (`federation.create_config`, `get_config`,
 > `list_configs`, `update_config`) of this 1.2-line SDK need an AXIAM server **1.2.0 or later**:
@@ -260,7 +265,7 @@ mutual TLS work on **Linux** as well as Apple platforms) and
 | §24 WebAuthn / passkeys | ✅ implemented (contract 1.45) — the eight relying-party operations (register, authenticate, discoverable, and the setup-token pair added at 1.45 for forced first-login enrolment) and §24.6a's JSON bridge on **every** target, plus §24.6b's linked-API ceremony helpers on iOS 16+ and macOS 13+, including the setup-token composed helper. The Linux build keeps the RP layer and the bridge; `webauthnCeremonySupported` answers `false` there rather than throwing |
 | §25 account lifecycle & MFA enrolment | ✅ implemented (contract 1.45) — voluntary and forced TOTP enrolment, a passkey or security key as the first factor at forced enrolment (contract 1.45), email verification, and the password-reset triple |
 | §26 Pushed Authorization Requests (RFC 9126) | ✅ implemented (contract 1.28) — required for a FAPI 2.0 client, which cannot authorize any other way (§21.1) |
-| §27 management API | ✅ implemented — 207 operations across 29 namespaces (contract 1.62 adds `network`, §36), generated from the vendored `management-registry.json` (every paginated list with its auto-paging `…All(page:)` form, contract 1.59), plus the §27.6/§27.7 declarative manifest with a `@resultBuilder` DSL, and `network` as a manifest namespace (§27.6.2, contract 1.62). §27.6.1's three additions (contract 1.51) — `resources[].metadata`, resource-scoped role bindings with `inherit`, and `service_accounts` (with role bindings) — are implemented at the **flat-entity tier**: no `users`, no `scopes` (§27.10, unchanged tier gap) |
+| §27 management API | ✅ implemented — 216 operations across 30 namespaces (contract 1.76; contract 1.62 adds `network`, §36), generated from the vendored `management-registry.json` (every paginated list with its auto-paging `…All(page:)` form, contract 1.59), plus the §27.6/§27.7 declarative manifest with a `@resultBuilder` DSL, and `network` as a manifest namespace (§27.6.2, contract 1.62). §27.6.1's three additions (contract 1.51) — `resources[].metadata`, resource-scoped role bindings with `inherit`, and `service_accounts` (with role bindings) — are implemented at the **flat-entity tier**: no `users`, no `scopes` (§27.10, unchanged tier gap) |
 | §28.12 RFC 7592 client configuration | ✅ implemented (contract 1.53) — `readClientRegistration` / `updateClientRegistration` / `deleteClientRegistration`, origin-pinned, bearer-only, no SDK session, writes never retried |
 | §29 `saml`, §30 `directory`, §31 `scim_targets`, §32 `ssf` | ✅ implemented (contracts 1.54–1.57) — generated namespaces plus explicit-null members, call-site notes, `ParseSamlSpMetadata.fromURL`/`.fromXML` and the `init(copying:)` read-modify-write helpers |
 | §32.7 SSF receiver helper | ✅ implemented (contract 1.56, MAY for Swift) — `SsfReceiver.verifySet` / `poll`; at contract 1.59 `poll` returns what it judged and lists the rest in `unjudged` (§34.2 P1) and the replay store fails closed by throwing (P4); at contract 1.60 the key cache expires after five minutes, a failed key fetch counts toward the once-a-minute limit (P6), and `poll` emits `ssfUnjudged` (§19.1) |
@@ -1333,6 +1338,10 @@ let verified = try await client.verifyLogoutToken(postedToken)
 // server itself refuses to make. `verified.jwtID` is there so you can dedup; this SDK does not,
 // because a library with no durable store would drop a real second logout after a restart.
 ```
+
+Without a valid `id_token_hint` for the browser's current session, AXIAM (1.9.0) asks the person
+"Do you want to sign out?". They may stay signed in, so your `post_logout_redirect_uri` is not
+certain to be called.
 
 `verifyLogoutToken` refuses a token whose `iat` is more than five minutes (plus the clock skew)
 old. It rejects a replayed ID token twice over: it requires the back-channel logout
@@ -2439,7 +2448,27 @@ including a transport skeleton: [`Examples/Reactor`](Examples/Reactor/main.swift
 
 ## Management API (§27)
 
-207 operations across 29 namespaces, reached through namespace handles that sit directly on
+### What contract 1.76 changes
+
+- **`client.emailTemplates`** (AXIAM 1.9.0): list, read, replace and delete the mail templates of
+  an organization or a tenant. `kind` is a string such as `"password_reset"`, sent as one path
+  segment. `setOrg`/`setTenant` replace all three texts.
+- **`client.privacy.getOIDCConsentClient`** (AXIAM 1.9.0): what a consent screen shows about a
+  client. It needs the token of a console sign-in.
+- **Optional members:** `ServiceAccountResponse.tokensValidAfter`, `AccountLockReport.addressHistory`
+  (empty when absent; printing a report shows no address), `linkDeletionGraceDays` on the directory
+  models (a `set` without it goes back to the server's default; `SetDirectoryConfig(copying:)`
+  carries it) and `algorithm` on the passkey models.
+- **`serviceAccounts.rotateSecret`** ends every token of the account. A client that signed in as
+  that account with `authenticateDevice()` and makes the rotation itself drops its token; call
+  `authenticateDevice()` again.
+- **Path values:** `""`, `"."` and `".."` are refused before the request, and a reserved character
+  is escaped once.
+- **`organizations.list`** can return more than one organization: match on id or slug, never take
+  the first.
+- **Guards:** answer a refused request with a fixed body. An error's message is for your log.
+
+216 operations across 30 namespaces, reached through namespace handles that sit directly on
 the client — the form §27.3's Swift row specifies (property, camelCase, `async`):
 
 ```swift
@@ -2716,6 +2745,11 @@ let report = try await client.manifest.apply(manifest)
   `ApplyReport.restoreError` is the restore's own error. **If the process ends between the two
   calls, the subject holds neither until the next `apply`, and losing a role that carries a deny
   widens its access**: run `apply` again, and do not treat an interrupted one as harmless.
+  **Cancelling `apply` during the pair** (contract 1.76) does not leave the subject without the
+  role: the previous binding is restored by a task the cancellation does not reach, each request
+  bounded by `requestTimeout`. Nothing is restored after a definite refusal of the unassign.
+  Closing the client, signing out or signing in as somebody else ends the pair too, and what is
+  left of it is refused locally: wait for `apply` before you close or sign out.
 - **The listed scopes of a role are complete.** For a subject and a role the manifest names
   together, every other assignment of that role is removed (`BindingAction.remove`), assignments
   made by hand included. New assignments are made before old ones are removed, so a move never

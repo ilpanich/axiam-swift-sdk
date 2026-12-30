@@ -908,6 +908,10 @@ public struct ManifestApi: Sendable {
     /// groups, service accounts, in that order) runs to completion FIRST; role bindings
     /// run only afterward, because a binding names a role and a subject that this same
     /// apply may just have created.
+    ///
+    /// A cancelled call restores a role binding it was in the middle of replacing (§27.6.1).
+    /// Closing the client, signing out or signing in as somebody else ends that too, and what is
+    /// left of it is refused locally: wait for this call before you close or sign out.
     public func apply(_ manifest: Manifest) async throws -> ApplyReport {
         try await SessionPin.$current.withValue(SessionPin.current ?? SessionPin()) {
             try await computeAndApply(manifest)

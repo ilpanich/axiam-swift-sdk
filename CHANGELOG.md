@@ -7,11 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added: contract 1.76 (CONTRACT.md §34.20)
+
+- `CONTRACT.md` (1.76), `openapi.json`, `management-registry.json` and `proto/` are re-vendored;
+  the §27 surface has 216 operations in 30 namespaces. New: `emailTemplates` (eight operations)
+  and `privacy.getOIDCConsentClient`. Both need **AXIAM 1.9.0** or later.
+- Optional members `tokensValidAfter`, `addressHistory`, `linkDeletionGraceDays` and `algorithm`
+  (also on `WebauthnCredential`). Printing an `AccountLockReport` or `AddressChange` shows no
+  address.
+- A test that a JWKS with two keys verifies both and refuses an unlisted one.
+
+### Changed: contract 1.76
+
+- `serviceAccounts.rotateSecret` drops the device token the client holds for the rotated account.
+- A cancelled `manifest.apply` restores a role binding only when the unassign may have taken
+  effect, sends nothing of a rebind cancelled before it began, and reports a failed restore also
+  when the cancellation hit the unassign.
+- `""`, `"."` and `".."` are refused as path values before the request (management routes, UMA
+  resource sets, SSF poll).
+
+### Fixed: path and query values
+
+- A management path value with a reserved character was escaped twice (`/` arrived as `%252F`).
+- A `+` in a management query value was sent as it is, which a server reads as a space.
+
+### Fixed: a directory read-modify-write keeps the grace period
+
+- `SetDirectoryConfig(copying:)` did not copy `linkDeletionGraceDays`, so writing the result back
+  reset it to the server's default.
+
 ### Changed
 
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
-  The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+  That re-vendoring changed neither the SDK's API nor `CONTRACT.md`; contract 1.76 is above.
 ### Fixed
 
 - A manifest rebind cancelled while its unassign is in flight restores the previous assignment
