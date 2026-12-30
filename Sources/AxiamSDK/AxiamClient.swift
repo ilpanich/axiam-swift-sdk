@@ -856,6 +856,16 @@ public actor AxiamClient {
         sessionReplaced()
     }
 
+    /// Drops the device token when it belongs to this service account, whose secret this client
+    /// has just rotated: the server no longer accepts it (§27.18 (b)).
+    func dropDeviceToken(of serviceAccountID: String) {
+        guard let held = session.deviceAccessToken,
+              let subject = SessionState.claims(of: held.wrapped)["sub"] as? String,
+              subject.caseInsensitiveCompare(serviceAccountID) == .orderedSame
+        else { return }
+        endSession()
+    }
+
     /// Ends the session: nothing of it is kept.
     private func endSession() {
         session = SessionState()

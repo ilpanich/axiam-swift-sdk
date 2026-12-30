@@ -126,6 +126,14 @@ DEFAULT_WHEN_ABSENT: dict[tuple[str, str], str] = {
     ("TokenExchangeTrustResponse", "single_use"): "false",
 }
 
+# Optional response arrays where an absent member means the same as an empty one (contract 1.76
+# §27.18). Generated non-optional, with `[]` when absent and as the initialiser's default.
+ABSENT_IS_EMPTY: set[tuple[str, str]] = {("AccountLockReport", "address_history")}
+
+# Operations after which the token this client holds for the named service account is no
+# longer accepted (contract 1.76 §27.18 (b)): the client drops it. Value: the path parameter.
+ENDS_TOKENS_OF: dict[str, str] = {"service_accounts.rotate_secret": "sa_id"}
+
 # Field documentation the contract makes an SDK state "where it documents the field"
 # (§29.3 rule 2), keyed by (schema, wire name) and appended to the field's own description.
 FIELD_NOTES: dict[tuple[str, str], str] = {
@@ -955,9 +963,13 @@ def fields_of(schema_name: str, secrets: set[str]) -> tuple[list[dict[str, Any]]
             raise SystemExit(
                 f"DEFAULT_WHEN_ABSENT names {schema_name}.{wire}, which is not a required, "
                 "non-secret, two-state member.")
+        absent_is_empty = (schema_name, wire) in ABSENT_IS_EMPTY
+        if absent_is_empty:
+            default = "[]"
         out.append({
             "wire": wire, "name": field(wire), "decl": info["decl"], "kind": info["kind"],
-            "ref": info["ref"], "required": False if is_inherit else wire in required,
+            "ref": info["ref"], "required": False if is_inherit else (wire in required or absent_is_empty),
+            "init_default": "[]" if absent_is_empty else None,
             "schema": sub, "secret": wire in secrets, "explicit_null": explicit_null,
             "default": default,
             "description": sub.get("description") if isinstance(sub, dict) else None,
@@ -1574,6 +1586,8 @@ def emit_models() -> str:
         args = []
         for f in fields:
             suffix = "" if f["required"] else " = nil"
+            if f.get("init_default"):
+                suffix = f" = {f['init_default']}"
             args.append(f"{f['name']}: {declared(f)}{suffix}")
         if args:
             out.append("    public init(")
@@ -1774,6 +1788,11 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
         out.append(f"            carriesPassword: {carries_password})")
     else:
         out.append(f"            {implicit_arg})")
+
+    if canonical in ENDS_TOKENS_OF:
+        out.extend(comment("The held token of the rotated account is no longer accepted "
+                           "(ENDS_TOKENS_OF).", "        "))
+        out.append(f"        await client.dropDeviceToken(of: {field(ENDS_TOKENS_OF[canonical])})")
 
     kind = op["response"]["kind"]
     schema = op["response"]["schema"]

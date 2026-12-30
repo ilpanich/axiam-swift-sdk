@@ -2127,6 +2127,8 @@ public struct ServiceAccountsApi: Sendable {
             body: payload,
             scope: scope,
             implicitTenant: false)
+        // The held token of the rotated account is no longer accepted (ENDS_TOKENS_OF).
+        await client.dropDeviceToken(of: saID)
         return try ManagementCodec.decode(RotateSecretResponse.self, from: data)
     }
 

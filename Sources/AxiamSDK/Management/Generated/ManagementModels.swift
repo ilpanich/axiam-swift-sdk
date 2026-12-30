@@ -2576,7 +2576,7 @@ public struct AccountLockReport: Codable, Sendable {
     /// The address changes of the seven days before the report, oldest first (#1102), at most
     /// 50. For the reviewer to read; the unlock takes no address from it. Empty for a report
     /// filed before schema v148.
-    public let addressHistory: [AddressChange]?
+    public let addressHistory: [AddressChange]
 
     /// The email change the report is about.
     public let changeID: String
@@ -2637,7 +2637,7 @@ public struct AccountLockReport: Codable, Sendable {
     public let userID: String
 
     public init(
-        addressHistory: [AddressChange]? = nil,
+        addressHistory: [AddressChange] = [],
         changeID: String,
         changedAt: String,
         currentEmail: String? = nil,
@@ -2699,7 +2699,7 @@ public struct AccountLockReport: Codable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.addressHistory = try container.decodeIfPresent([AddressChange].self, forKey: .addressHistory)
+        self.addressHistory = try container.decodeIfPresent([AddressChange].self, forKey: .addressHistory) ?? []
         self.changeID = try container.decode(String.self, forKey: .changeID)
         self.changedAt = try container.decode(String.self, forKey: .changedAt)
         self.currentEmail = try container.decodeIfPresent(String.self, forKey: .currentEmail)
@@ -2721,7 +2721,7 @@ public struct AccountLockReport: Codable, Sendable {
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encodeIfPresent(addressHistory, forKey: .addressHistory)
+        try container.encode(addressHistory, forKey: .addressHistory)
         try container.encode(changeID, forKey: .changeID)
         try container.encode(changedAt, forKey: .changedAt)
         try container.encodeIfPresent(currentEmail, forKey: .currentEmail)

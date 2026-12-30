@@ -186,6 +186,20 @@ final class WebauthnTests: XCTestCase {
         }
     }
 
+    func testTheRegisteredCredentialCarriesTheAlgorithmTheServerNames() async throws {
+        for named in [String?.none, "ES256"] {
+            var body: [String: Any] = [
+                "id": "i", "credential_id": "c", "name": "k", "credential_type": "passkey",
+                "created_at": "2026-08-22T10:00:00Z",
+            ]
+            body["algorithm"] = named
+            let reply = try JSONSerialization.data(withJSONObject: body)
+            let text = String(decoding: reply, as: UTF8.self)
+            let wire = try JSONDecoder().decode(WebauthnCredentialResponse.self, from: Data(text.utf8))
+            XCTAssertEqual(wire.algorithm, named)
+        }
+    }
+
     // MARK: - §24.1 register requires a session
 
     func testRegisterWithoutASessionMakesZeroWireCalls() async throws {
