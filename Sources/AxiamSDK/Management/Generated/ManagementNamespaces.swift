@@ -269,7 +269,8 @@ public struct TenantsApi: Sendable {
     /// `POST /api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export`
     ///
     /// Returns the trail exactly as the server sent it; it holds personal data. The whole trail
-    /// is held in memory: for a very large one, send the request yourself and stream it.
+    /// is held in memory: for a very large one, send the request yourself and stream it. The
+    /// request timeout covers the transfer, so a large one can need a longer `requestTimeout`.
     ///
     /// For organization-level principals only: a tenant-level caller is `403` whatever its
     /// roles grant (§34.11 (b)). So is one whose reach does not cover the tenant.
@@ -5884,7 +5885,8 @@ public struct PrivacyApi: Sendable {
     ///
     /// Returns the export exactly as the server sent it. It is personal data. The link works
     /// once, so the call is sent once and never retried (§16): store the bytes, and request a
-    /// new export if the answer was lost.
+    /// new export if the answer was lost. The request timeout covers the transfer, so a large
+    /// export can need a longer `requestTimeout`.
     ///
     /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
     /// A relying party sends its user to the AXIAM console.

@@ -93,7 +93,7 @@ final class AsyncHTTPClientTransport: HTTPTransport {
         // only, so a server that stalls the body would otherwise hold the caller, and whatever
         // waits on it, for ever. The loser of the race is cancelled, which aborts the request.
         let limit = SaneInterval.timeout(timeout)
-        let path = spec.url.path
+        let path = Self.loggable(spec.url.path)
         return try await withThrowingTaskGroup(of: HTTPResponseData.self) { group in
             group.addTask { [self] in
                 try await self.exchange(spec, timeout: limit, maxBodyBytes: maxBodyBytes)
@@ -128,7 +128,7 @@ final class AsyncHTTPClientTransport: HTTPTransport {
             response = try await client.execute(request, timeout: .nanoseconds(Int64(SaneInterval.nanoseconds(timeout))))
         } catch {
             // Connection refused / timeout / TLS / DNS all surface here → NetworkError (§2).
-            throw AxiamError.network(NetworkError("Transport failure calling \(spec.url.path)", cause: error))
+            throw AxiamError.network(NetworkError("Transport failure calling \(Self.loggable(spec.url.path))", cause: error))
         }
 
         var buffer: ByteBuffer
@@ -150,6 +150,13 @@ final class AsyncHTTPClientTransport: HTTPTransport {
             headers: headerPairs,
             body: Data(bytes)
         )
+    }
+
+    /// A path as an error may quote it: the download token of an export is a secret while the link
+    /// is unspent (§27.8, "Raw bodies").
+    static func loggable(_ path: String) -> String {
+        path.replacingOccurrences(
+            of: "/account/export/.*", with: "/account/export/{token}", options: .regularExpression)
     }
 
     func shutdown() async throws {

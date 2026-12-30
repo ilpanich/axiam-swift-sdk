@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   **Upgrade note:** the return type changed from `Void`; a caller that ignores the result now gets an
   unused-result warning.
 - The download is sent once: no §16 retry.
+- A failed download quotes neither the token nor the request URL: transport errors used to name the path.
+- The request timeout covers the transfer: a large export can need a longer `requestTimeout`.
 
 ### Added: contract 1.76 (CONTRACT.md §34.20)
 

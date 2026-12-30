@@ -99,6 +99,31 @@ final class ExportBytesTests: XCTestCase {
         }
     }
 
+    /// The unspent token is a secret: no failure of the download quotes it or the request URL.
+    func testNoFailureOfTheDownloadQuotesTheToken() async throws {
+        let failures: [(String, RawServer.Answer)] = [
+            ("refused", .init(status: 200, body: export)),
+            ("closed", .init(status: 200, body: Data(), silent: true)),
+            ("truncated", .init(status: 200, body: export, missing: 50)),
+            ("timeout", .init(status: 200, body: Data(), stall: true)),
+        ]
+        for (how, answer) in failures {
+            try await withServer(answer) { client, server in
+                if how == "refused" { server.stopListening() }
+                let token = UUID().uuidString
+                do {
+                    _ = try await client.privacy.downloadExport(token: token)
+                    XCTFail("\(how): not a value")
+                } catch {
+                    var shown = "\(error) \(String(reflecting: error)) \(error.localizedDescription)"
+                    dump(error, to: &shown)
+                    XCTAssertFalse(shown.contains(token), how)
+                    XCTAssertFalse(shown.contains("/account/export/" + token), how)
+                }
+            }
+        }
+    }
+
     /// The export is not cut at the cap other responses have.
     func testALargeTrailIsReturnedWhole() async throws {
         let large = Data(repeating: UInt8(ascii: "a"), count: 33 * 1024 * 1024)
@@ -118,6 +143,8 @@ private final class RawServer: @unchecked Sendable {
         var missing = 0
         /// Close without answering.
         var silent = false
+        /// Never answer.
+        var stall = false
     }
 
     private let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
@@ -125,6 +152,7 @@ private final class RawServer: @unchecked Sendable {
     private let answer: Answer
     private let lock = NSLock()
     private var seen = 0
+    private var children: [Channel] = []
 
     init(_ answer: Answer) { self.answer = answer }
 
@@ -134,11 +162,18 @@ private final class RawServer: @unchecked Sendable {
         let bootstrap = ServerBootstrap(group: group)
             .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             .childChannelInitializer { channel in
-                channel.pipeline.addHandler(Handler(server: self))
+                self.lock.withLock { self.children.append(channel) }
+                return channel.pipeline.addHandler(Handler(server: self))
             }
         let bound = try bootstrap.bind(host: "127.0.0.1", port: 0).wait()
         channel = bound
         return bound.localAddress?.port ?? 0
+    }
+
+    /// Refuse new connections and drop the ones there are.
+    func stopListening() {
+        try? channel?.close().wait()
+        lock.withLock { children }.forEach { try? $0.close().wait() }
     }
 
     func stop() {
@@ -158,6 +193,7 @@ private final class RawServer: @unchecked Sendable {
             return ([UInt8]("HTTP/1.1 404 X\r\nContent-Length: 0\r\n\r\n".utf8), false)
         }
         if answer.silent { return ([], true) }
+        if answer.stall { return ([], false) }
         let headers = "HTTP/1.1 \(answer.status) X\r\nContent-Length: \(answer.body.count + answer.missing)\r\n"
             + "Connection: close\r\n\r\n"
         return ([UInt8](headers.utf8) + [UInt8](answer.body), true)

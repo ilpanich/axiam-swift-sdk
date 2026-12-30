@@ -1732,7 +1732,7 @@ extension AxiamClient {
         rawBody: Bool = false
     ) async throws -> HTTPResponseData {
         guard var components = URLComponents(url: config.baseURL, resolvingAgainstBaseURL: false) else {
-            throw AxiamError.network(NetworkError("could not build a request URL for \(path)"))
+            throw AxiamError.network(NetworkError("could not build a request URL for \(AsyncHTTPClientTransport.loggable(path))"))
         }
         // `path` arrives with its segments already escaped; `appendingPathComponent` would
         // escape every `%` a second time.
@@ -1743,7 +1743,7 @@ extension AxiamClient {
             components.appendQueryItems(query.map { URLQueryItem(name: $0.0, value: $0.1) })
         }
         guard let url = components.url else {
-            throw AxiamError.network(NetworkError("could not build a request URL for \(path)"))
+            throw AxiamError.network(NetworkError("could not build a request URL for \(AsyncHTTPClientTransport.loggable(path))"))
         }
 
         return try await executeRequest(method: method, url: url, body: body, rawBody: rawBody)
