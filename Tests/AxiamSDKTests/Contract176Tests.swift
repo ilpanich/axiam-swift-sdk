@@ -47,6 +47,25 @@ final class Contract176Tests: XCTestCase {
             paths[2].split(separator: "/").last?.removingPercentEncoding, token)
     }
 
+    /// §27.4 rule 3: a missing organization or tenant id is a network error, with no wire call.
+    func testAMissingOrganizationOrTenantIDIsANetworkError() async throws {
+        let (client, transport) = try await ManagementFixture.unscoped()
+        func expect(_ missing: String, _ call: () async throws -> Void) async {
+            do {
+                try await call()
+                XCTFail("a call without \(missing) was sent")
+            } catch AxiamError.network(let error) {
+                XCTAssertTrue(error.isValidation, missing)
+                XCTAssertTrue("\(error)".contains(missing), missing)
+            } catch {
+                XCTFail("\(missing): \(error)")
+            }
+        }
+        await expect("orgID") { _ = try await client.caCertificates.list() }
+        await expect("tenantID") { _ = try await client.emailTemplates.getTenant(kind: "activation") }
+        XCTAssertEqual(transport.count, 0)
+    }
+
     func testATemplateKindStaysOnePathSegment() async throws {
         let (client, transport) = try await ManagementFixture.signedIn([(404, "{}")])
         _ = try? await client.emailTemplates.getTenant(kind: "a/../b?c#d")

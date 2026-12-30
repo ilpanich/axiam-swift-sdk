@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   address.
 - A test that a JWKS with two keys verifies both and refuses an unlisted one.
 
+### Changed: a missing organization or tenant id is a network error (§27.4 rule 3)
+
+- A management call whose client has no `orgID` or `tenantID` for the route throws `AxiamError.network`
+  (`isValidation`), with the same text as before, instead of `AxiamError.auth`.
+- **Upgrade note:** code that caught `AxiamError.auth` for this case has to catch `AxiamError.network`.
+
 ### Changed: contract 1.76
 
 - `serviceAccounts.rotateSecret` drops the device token the client holds for the rotated account.

@@ -167,20 +167,22 @@ extension AxiamClient {
 
         if path.contains("{org_id}") {
             guard let org = scope.orgID ?? config.orgID, !org.isEmpty else {
-                throw AxiamError.auth(AuthError(
+                throw AxiamError.network(NetworkError(
                     "\(operation) substitutes {org_id}, and this client has no organization "
                     + "UUID. Configure `orgID`, or scope the call with `.inOrg(...)`. "
-                    + "An org SLUG is not a path segment (§5); no request was sent."))
+                    + "An org SLUG is not a path segment (§5); no request was sent.",
+                    statusCode: 400, isValidation: true))
             }
             path = path.replacingOccurrences(of: "{org_id}", with: encodeSegment(org))
         }
 
         if implicitTenant, path.contains("{tenant_id}") {
             guard let tenant = scope.tenantID ?? config.tenantID, !tenant.isEmpty else {
-                throw AxiamError.auth(AuthError(
+                throw AxiamError.network(NetworkError(
                     "\(operation) substitutes {tenant_id}, and this client has no tenant "
                     + "UUID. Configure `tenantID`, or scope the call with `.forTenant(...)`. "
-                    + "A tenant SLUG is not a path segment (§5); no request was sent."))
+                    + "A tenant SLUG is not a path segment (§5); no request was sent.",
+                    statusCode: 400, isValidation: true))
             }
             path = path.replacingOccurrences(of: "{tenant_id}", with: encodeSegment(tenant))
         }
