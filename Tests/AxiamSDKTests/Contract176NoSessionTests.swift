@@ -11,13 +11,22 @@ final class Contract176NoSessionTests: XCTestCase {
         private var seen: [HTTPRequestSpec] = []
         let status: Int
 
+        var headers: [(String, String)] = []
+        var statusFor: @Sendable (String) -> Int? = { _ in nil }
+
         init(status: Int) { self.status = status }
 
         var requests: [HTTPRequestSpec] { lock.locked { seen } }
 
         func execute(_ spec: HTTPRequestSpec, timeout: TimeInterval) async throws -> HTTPResponseData {
             lock.locked { seen.append(spec) }
-            return HTTPResponseData(status: status, headers: [], body: Data("{}".utf8))
+            let path = spec.url.path
+            let cookie = path.hasSuffix("/auth/login") ? [TestKit.sessionCookie] : []
+            return HTTPResponseData(
+                status: statusFor(path) ?? status, headers: headers + cookie,
+                body: path.hasSuffix("/auth/login")
+                    ? (try? JSONSerialization.data(withJSONObject: TestKit.loginSuccessBody())) ?? Data()
+                    : Data("{}".utf8))
         }
 
         func shutdown() async throws {}
@@ -73,6 +82,47 @@ final class Contract176NoSessionTests: XCTestCase {
         } catch AxiamError.auth {}
 
         XCTAssertTrue(transport.requests.isEmpty)
+    }
+
+    func testTheAnswerToAnAnonymousCallIsNotAdopted() async throws {
+        let transport = Recording(status: 200)
+        transport.headers = [
+            ("Set-Cookie", "axiam_access=planted; Path=/"),
+            ("Set-Cookie", "axiam_refresh=planted; Path=/api/v1/auth/refresh"),
+            ("X-CSRF-Token", "planted"),
+        ]
+        let client = try client(transport)
+
+        _ = try? await client.platform.health()
+        _ = try? await client.platform.health()
+
+        let cookies = await client._cookieCount()
+        let csrf = await client._csrfToken()
+        XCTAssertEqual(cookies, 0)
+        XCTAssertNil(csrf)
+        let names = transport.requests.flatMap { $0.headers.map { $0.0.lowercased() } }
+        XCTAssertFalse(names.contains("cookie"))
+        XCTAssertFalse(names.contains("x-csrf-token"))
+    }
+
+    /// The session ends during the §16 backoff: the next attempt is refused, not sent bare.
+    func testARetryAfterTheSessionEndedIsNotSentWithoutACredential() async throws {
+        let transport = Recording(status: 200)
+        transport.statusFor = { path in
+            if path.hasSuffix("/account/consents") { return 503 }
+            return path.hasSuffix("/auth/refresh") ? 401 : nil
+        }
+        let client = try client(transport)
+        _ = try await client.login(email: "a@b.c", password: testPassword)
+        await client._setRetryTestSeams(
+            jitter: { 0 }, sleep: { _ in _ = try? await client.refresh() })
+
+        do {
+            _ = try await client.privacy.listConsents()
+            XCTFail("expected a refusal")
+        } catch AxiamError.auth {}
+
+        XCTAssertEqual(transport.requests.filter { $0.url.path.hasSuffix("/account/consents") }.count, 1)
     }
 
     func testAClosedClientStillRefuses() async throws {

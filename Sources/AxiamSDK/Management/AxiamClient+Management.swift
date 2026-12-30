@@ -85,14 +85,14 @@ extension AxiamClient {
             do {
                 response = try await managementRawSend(
                     method: method, path: path, query: query, body: body, under: mark,
-                    rawBody: rawBody)
+                    rawBody: rawBody, authenticated: authenticated)
                 status = response?.status
-            } catch is CancellationError {
+            } catch let error where Self.isFinal(error) {
                 telemetry.emit(.requestEnd(
                     operation: operation, method: method.rawValue, pathTemplate: template,
                     attempt: attempt, status: nil,
                     duration: Date().timeIntervalSince(started), outcome: .failure))
-                throw CancellationError()
+                throw error
             } catch {
                 thrown = error
             }
@@ -124,7 +124,7 @@ extension AxiamClient {
                 do {
                     retried = try await managementRawSend(
                         method: method, path: path, query: query, body: body, under: mark,
-                        rawBody: rawBody)
+                        rawBody: rawBody, authenticated: authenticated)
                 } catch {
                     telemetry.emit(.requestEnd(
                         operation: operation, method: method.rawValue, pathTemplate: template,
@@ -153,6 +153,12 @@ extension AxiamClient {
         // Swift cannot see that, and a `fatalError` would turn an exhausted budget into a
         // crash inside somebody's admin tool.
         throw AxiamError.network(NetworkError("retry budget exhausted without a result"))
+    }
+
+    /// A cancellation, or the refusal to send without a session: neither is a failed attempt.
+    private static func isFinal(_ error: Error) -> Bool {
+        if case AxiamError.auth = error { return true }
+        return error is CancellationError
     }
 
     /// §27.4 rule 3: substitute the route's placeholders, defaulting the implicit two.

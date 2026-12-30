@@ -11,7 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `platform.health`, `platform.ready` and `privacy.cancelDelete` were refused with `AuthError` without a
   session, so the owner of an account marked for deletion could not cancel it. They are sent now, without
-  a session credential, and a `401` to them starts no refresh.
+  a session credential, a `401` to them starts no refresh, and nothing in their answer is stored.
+- A §16 retry of any other operation is refused with `AuthError` when the session ended during the backoff;
+  it is no longer sent without a credential.
 
 ### Fixed: the cancel link is sent once (contract 1.76)
 

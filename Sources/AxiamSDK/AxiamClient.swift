@@ -1729,7 +1729,8 @@ extension AxiamClient {
         query: [(String, String)],
         body: Data?,
         under mark: SessionMark,
-        rawBody: Bool = false
+        rawBody: Bool = false,
+        authenticated: Bool = true
     ) async throws -> HTTPResponseData {
         guard var components = URLComponents(url: config.baseURL, resolvingAgainstBaseURL: false) else {
             throw AxiamError.network(NetworkError("could not build a request URL for \(AsyncHTTPClientTransport.loggable(path))"))
@@ -1746,16 +1747,22 @@ extension AxiamClient {
             throw AxiamError.network(NetworkError("could not build a request URL for \(AsyncHTTPClientTransport.loggable(path))"))
         }
 
-        // §27.4 rule 1: only an operation that needs no session gets here without one, and it
-        // carries nothing left over from an earlier one.
         guard session.active else {
+            // §27.4 rule 1: the session can end between two attempts of one call.
+            guard !authenticated else {
+                throw AxiamError.auth(AuthError("The session ended; the request was not sent again."))
+            }
+            // An anonymous call carries nothing left over from an earlier session, and its answer
+            // is detached: nothing of it is stored.
             var bare = SessionState()
             bare.cookies = session.cookies
             bare.cookies.removeSessionCookies()
-            return try await transmit(
-                requestSpec(
-                    method: method, url: url, body: body, from: bare, actingHeader: actingTenantHeader),
-                rawBody: rawBody)
+            let spec = requestSpec(
+                method: method, url: url, body: body, from: bare, actingHeader: actingTenantHeader)
+            return rawBody
+                ? try await transport.execute(
+                    spec, timeout: config.requestTimeout, maxBodyBytes: AsyncHTTPClientTransport.rawBodyCap)
+                : try await transport.execute(spec, timeout: config.requestTimeout)
         }
 
         return try await executeRequest(method: method, url: url, body: body, rawBody: rawBody)
