@@ -2071,6 +2071,113 @@ public enum SsfSubjectFormat: String, Codable, Sendable, CaseIterable {
     }
 }
 
+/// Which email template this is.
+///
+/// An **open** enum. A value this SDK's copy of the spec does not list decodes to `.unknown`
+/// rather than failing the response it arrived in (CONTRACT.md §27.11 rule 1). Throwing there
+/// fails the WHOLE response, so one field of one record would take down the page it was on,
+/// including the records the caller did ask for.
+///
+/// It is never read as one of the KNOWN cases: reading a new value as whichever case happens to
+/// be first turns a new server state into a wrong one, and on this surface these values gate
+/// access. `.unknown`'s own raw value is the empty string, which no server value is, so
+/// `.unknown` is never written: `encode(to:)` refuses it locally, before any request, as a
+/// validation failure (CONTRACT.md §34.2 P12.2, contract 1.60 A4) — never as `""`, never left
+/// to the server to refuse. A `switch` over these cases needs an `.unknown` arm.
+public enum TemplateKind: String, Codable, Sendable, CaseIterable {
+    case activation = "activation"
+    case passwordReset = "password_reset"
+    case mfaSetupReminder = "mfa_setup_reminder"
+    case adminNotification = "admin_notification"
+    case deletionScheduled = "deletion_scheduled"
+    case exportReady = "export_ready"
+    case cibaApproval = "ciba_approval"
+    case emailChangeNotice = "email_change_notice"
+    case federationLinked = "federation_linked"
+    case federationLinkInvitation = "federation_link_invitation"
+    case federationUnlinked = "federation_unlinked"
+    case passwordChanged = "password_changed"
+    /// A value this SDK's copy of the spec does not list; see the type's summary.
+    case unknown = ""
+
+    /// Decodes an unrecognised value to `.unknown` instead of throwing.
+    ///
+    /// The synthesised `RawRepresentable` initializer stays strict — `init(rawValue:)` is still
+    /// `nil` for a value that is not a case — so code that deliberately parses a raw string
+    /// keeps its check. Only DECODING, where the alternative is failing a whole response, is
+    /// lenient.
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = TemplateKind(rawValue: raw) ?? .unknown
+    }
+
+    /// Refuses `.unknown`: a value this SDK could not name is never sent.
+    ///
+    /// Decoding is lenient so one unrecognised value does not fail a whole response; writing is
+    /// not, because the only spelling `.unknown` has is the empty string. A read-modify-write
+    /// of a record that carries one raises before any request (CONTRACT.md §34.2 P12.2,
+    /// contract 1.60 A4).
+    public func encode(to encoder: any Encoder) throws {
+        guard self != .unknown else {
+            throw AxiamError.network(NetworkError(
+                "TemplateKind: a value this SDK does not know is never sent "
+                    + "(CONTRACT.md §34.2 P12.2)",
+                statusCode: 400, isValidation: true))
+        }
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// Where the effective texts of a kind come from.
+///
+/// An **open** enum. A value this SDK's copy of the spec does not list decodes to `.unknown`
+/// rather than failing the response it arrived in (CONTRACT.md §27.11 rule 1). Throwing there
+/// fails the WHOLE response, so one field of one record would take down the page it was on,
+/// including the records the caller did ask for.
+///
+/// It is never read as one of the KNOWN cases: reading a new value as whichever case happens to
+/// be first turns a new server state into a wrong one, and on this surface these values gate
+/// access. `.unknown`'s own raw value is the empty string, which no server value is, so
+/// `.unknown` is never written: `encode(to:)` refuses it locally, before any request, as a
+/// validation failure (CONTRACT.md §34.2 P12.2, contract 1.60 A4) — never as `""`, never left
+/// to the server to refuse. A `switch` over these cases needs an `.unknown` arm.
+public enum TemplateSource: String, Codable, Sendable, CaseIterable {
+    case tenant = "tenant"
+    case organization = "organization"
+    case builtin = "builtin"
+    /// A value this SDK's copy of the spec does not list; see the type's summary.
+    case unknown = ""
+
+    /// Decodes an unrecognised value to `.unknown` instead of throwing.
+    ///
+    /// The synthesised `RawRepresentable` initializer stays strict — `init(rawValue:)` is still
+    /// `nil` for a value that is not a case — so code that deliberately parses a raw string
+    /// keeps its check. Only DECODING, where the alternative is failing a whole response, is
+    /// lenient.
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = TemplateSource(rawValue: raw) ?? .unknown
+    }
+
+    /// Refuses `.unknown`: a value this SDK could not name is never sent.
+    ///
+    /// Decoding is lenient so one unrecognised value does not fail a whole response; writing is
+    /// not, because the only spelling `.unknown` has is the empty string. A read-modify-write
+    /// of a record that carries one raises before any request (CONTRACT.md §34.2 P12.2,
+    /// contract 1.60 A4).
+    public func encode(to encoder: any Encoder) throws {
+        guard self != .unknown else {
+            throw AxiamError.network(NetworkError(
+                "TemplateSource: a value this SDK does not know is never sent "
+                    + "(CONTRACT.md §34.2 P12.2)",
+                statusCode: 400, isValidation: true))
+        }
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 /// What a tenant *is*, as distinct from what state it is in. Reserved rather than inferred: an
 /// organization has exactly one tenant of kind [`Self::Organization`], enforced by a unique
 /// index rather than by convention. Deriving it from a magic slug or from "the oldest tenant"
@@ -2466,6 +2573,11 @@ public enum SubjectAltName: Codable, Sendable, Equatable {
 /// A report filed by the owner of an old address through an email-change notice: "this change
 /// was not me, lock the account".
 public struct AccountLockReport: Codable, Sendable {
+    /// The address changes of the seven days before the report, oldest first (#1102), at most
+    /// 50. For the reviewer to read; the unlock takes no address from it. Empty for a report
+    /// filed before schema v148.
+    public let addressHistory: [AddressChange]?
+
     /// The email change the report is about.
     public let changeID: String
 
@@ -2525,6 +2637,7 @@ public struct AccountLockReport: Codable, Sendable {
     public let userID: String
 
     public init(
+        addressHistory: [AddressChange]? = nil,
         changeID: String,
         changedAt: String,
         currentEmail: String? = nil,
@@ -2543,6 +2656,7 @@ public struct AccountLockReport: Codable, Sendable {
         tenantID: String,
         userID: String
     ) {
+        self.addressHistory = addressHistory
         self.changeID = changeID
         self.changedAt = changedAt
         self.currentEmail = currentEmail
@@ -2563,6 +2677,7 @@ public struct AccountLockReport: Codable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case addressHistory = "address_history"
         case changeID = "change_id"
         case changedAt = "changed_at"
         case currentEmail = "current_email"
@@ -2584,6 +2699,7 @@ public struct AccountLockReport: Codable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.addressHistory = try container.decodeIfPresent([AddressChange].self, forKey: .addressHistory)
         self.changeID = try container.decode(String.self, forKey: .changeID)
         self.changedAt = try container.decode(String.self, forKey: .changedAt)
         self.currentEmail = try container.decodeIfPresent(String.self, forKey: .currentEmail)
@@ -2605,6 +2721,7 @@ public struct AccountLockReport: Codable, Sendable {
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(addressHistory, forKey: .addressHistory)
         try container.encode(changeID, forKey: .changeID)
         try container.encode(changedAt, forKey: .changedAt)
         try container.encodeIfPresent(currentEmail, forKey: .currentEmail)
@@ -2728,6 +2845,51 @@ public struct AddServiceAccountMemberRequest: Codable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(serviceAccountID, forKey: .serviceAccountID)
+    }
+}
+
+/// One address change, as copied onto a report when it was filed (#1102). Taken from the
+/// email-change notices, which are recorded only for a change away from a **verified** address:
+/// every `old_email` here was verified, and a change away from an unverified address is not
+/// listed.
+public struct AddressChange: Codable, Sendable {
+    /// When the change was made.
+    public let changedAt: String
+
+    /// The address the change wrote.
+    public let newEmail: String
+
+    /// The verified address the account had before the change.
+    public let oldEmail: String
+
+    public init(
+        changedAt: String,
+        newEmail: String,
+        oldEmail: String
+    ) {
+        self.changedAt = changedAt
+        self.newEmail = newEmail
+        self.oldEmail = oldEmail
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case changedAt = "changed_at"
+        case newEmail = "new_email"
+        case oldEmail = "old_email"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.changedAt = try container.decode(String.self, forKey: .changedAt)
+        self.newEmail = try container.decode(String.self, forKey: .newEmail)
+        self.oldEmail = try container.decode(String.self, forKey: .oldEmail)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(changedAt, forKey: .changedAt)
+        try container.encode(newEmail, forKey: .newEmail)
+        try container.encode(oldEmail, forKey: .oldEmail)
     }
 }
 
@@ -3666,6 +3828,9 @@ public struct ComplianceReportEntry: Codable, Sendable {
     /// The server's `aaguid` field.
     public let aaguid: String?
 
+    /// The signature algorithm, by name; an open set, absent while unrecorded.
+    public let algorithm: String?
+
     /// The server's `authenticator_name` field.
     public let authenticatorName: String?
 
@@ -3690,6 +3855,7 @@ public struct ComplianceReportEntry: Codable, Sendable {
 
     public init(
         aaguid: String? = nil,
+        algorithm: String? = nil,
         authenticatorName: String? = nil,
         compliant: Bool,
         credentialID: String,
@@ -3698,6 +3864,7 @@ public struct ComplianceReportEntry: Codable, Sendable {
         userID: String
     ) {
         self.aaguid = aaguid
+        self.algorithm = algorithm
         self.authenticatorName = authenticatorName
         self.compliant = compliant
         self.credentialID = credentialID
@@ -3708,6 +3875,7 @@ public struct ComplianceReportEntry: Codable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case aaguid = "aaguid"
+        case algorithm = "algorithm"
         case authenticatorName = "authenticator_name"
         case compliant = "compliant"
         case credentialID = "credential_id"
@@ -3719,6 +3887,7 @@ public struct ComplianceReportEntry: Codable, Sendable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.aaguid = try container.decodeIfPresent(String.self, forKey: .aaguid)
+        self.algorithm = try container.decodeIfPresent(String.self, forKey: .algorithm)
         self.authenticatorName = try container.decodeIfPresent(String.self, forKey: .authenticatorName)
         self.compliant = try container.decode(Bool.self, forKey: .compliant)
         self.credentialID = try container.decode(String.self, forKey: .credentialID)
@@ -3730,12 +3899,65 @@ public struct ComplianceReportEntry: Codable, Sendable {
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(aaguid, forKey: .aaguid)
+        try container.encodeIfPresent(algorithm, forKey: .algorithm)
         try container.encodeIfPresent(authenticatorName, forKey: .authenticatorName)
         try container.encode(compliant, forKey: .compliant)
         try container.encode(credentialID, forKey: .credentialID)
         try container.encode(name, forKey: .name)
         try container.encodeIfPresent(reason, forKey: .reason)
         try container.encode(userID, forKey: .userID)
+    }
+}
+
+/// What a consent screen may show about a client.
+public struct ConsentClientInfo: Codable, Sendable {
+    /// The server's `client_id` field.
+    public let clientID: String
+
+    /// The registered name, without control or direction characters and at most 100 characters.
+    /// A self-registered client chose it itself.
+    public let name: String
+
+    /// The origin of the registered redirect URI matching `redirect_uri`, or every registered
+    /// origin when none matches or none was given.
+    public let redirectOrigins: [String]
+
+    /// `true` only for a client an administrator registered.
+    public let verified: Bool
+
+    public init(
+        clientID: String,
+        name: String,
+        redirectOrigins: [String],
+        verified: Bool
+    ) {
+        self.clientID = clientID
+        self.name = name
+        self.redirectOrigins = redirectOrigins
+        self.verified = verified
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case clientID = "client_id"
+        case name = "name"
+        case redirectOrigins = "redirect_origins"
+        case verified = "verified"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.clientID = try container.decode(String.self, forKey: .clientID)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.redirectOrigins = try container.decode([String].self, forKey: .redirectOrigins)
+        self.verified = try container.decode(Bool.self, forKey: .verified)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(clientID, forKey: .clientID)
+        try container.encode(name, forKey: .name)
+        try container.encode(redirectOrigins, forKey: .redirectOrigins)
+        try container.encode(verified, forKey: .verified)
     }
 }
 
@@ -5538,6 +5760,10 @@ public struct DirectoryConfig: Codable, Sendable {
     /// The kind of directory, which selects defaults.
     public let kind: DirectoryKind
 
+    /// Days the sign-in links of an account are kept after the sync first found its entry gone.
+    /// `0`: the next full run deletes them. The account is deactivated at once either way.
+    public let linkDeletionGraceDays: Int?
+
     /// Upgrade an `ldap://` connection with StartTLS before any bind.
     public let startTLS: Bool
 
@@ -5580,6 +5806,7 @@ public struct DirectoryConfig: Codable, Sendable {
         id: String,
         jitProvisioning: Bool,
         kind: DirectoryKind,
+        linkDeletionGraceDays: Int? = nil,
         startTLS: Bool,
         syncIntervalSecs: Int,
         tenantID: String,
@@ -5601,6 +5828,7 @@ public struct DirectoryConfig: Codable, Sendable {
         self.id = id
         self.jitProvisioning = jitProvisioning
         self.kind = kind
+        self.linkDeletionGraceDays = linkDeletionGraceDays
         self.startTLS = startTLS
         self.syncIntervalSecs = syncIntervalSecs
         self.tenantID = tenantID
@@ -5624,6 +5852,7 @@ public struct DirectoryConfig: Codable, Sendable {
         case id = "id"
         case jitProvisioning = "jit_provisioning"
         case kind = "kind"
+        case linkDeletionGraceDays = "link_deletion_grace_days"
         case startTLS = "start_tls"
         case syncIntervalSecs = "sync_interval_secs"
         case tenantID = "tenant_id"
@@ -5648,6 +5877,7 @@ public struct DirectoryConfig: Codable, Sendable {
         self.id = try container.decode(String.self, forKey: .id)
         self.jitProvisioning = try container.decode(Bool.self, forKey: .jitProvisioning)
         self.kind = try container.decode(DirectoryKind.self, forKey: .kind)
+        self.linkDeletionGraceDays = try container.decodeIfPresent(Int.self, forKey: .linkDeletionGraceDays)
         self.startTLS = try container.decode(Bool.self, forKey: .startTLS)
         self.syncIntervalSecs = try container.decode(Int.self, forKey: .syncIntervalSecs)
         self.tenantID = try container.decode(String.self, forKey: .tenantID)
@@ -5672,6 +5902,7 @@ public struct DirectoryConfig: Codable, Sendable {
         try container.encode(id, forKey: .id)
         try container.encode(jitProvisioning, forKey: .jitProvisioning)
         try container.encode(kind, forKey: .kind)
+        try container.encodeIfPresent(linkDeletionGraceDays, forKey: .linkDeletionGraceDays)
         try container.encode(startTLS, forKey: .startTLS)
         try container.encode(syncIntervalSecs, forKey: .syncIntervalSecs)
         try container.encode(tenantID, forKey: .tenantID)
@@ -5958,6 +6189,88 @@ public struct EmailConfigOverride: Codable, Sendable {
     }
 }
 
+/// The effective mail template of one kind, at one level.
+public struct EmailTemplateView: Codable, Sendable {
+    /// The server's `html_body` field.
+    public let htmlBody: String
+
+    /// The server's `kind` field.
+    public let kind: TemplateKind
+
+    /// The `{{name}}` placeholders this mail is given.
+    public let placeholders: [String]
+
+    /// The placeholders a replacement must keep in both bodies.
+    public let requiredPlaceholders: [String]
+
+    /// The server's `source` field.
+    public let source: TemplateSource
+
+    /// The server's `subject` field.
+    public let subject: String
+
+    /// The server's `text_body` field.
+    public let textBody: String
+
+    /// When the stored texts were last saved; absent for the built-in.
+    public let updatedAt: String?
+
+    public init(
+        htmlBody: String,
+        kind: TemplateKind,
+        placeholders: [String],
+        requiredPlaceholders: [String],
+        source: TemplateSource,
+        subject: String,
+        textBody: String,
+        updatedAt: String? = nil
+    ) {
+        self.htmlBody = htmlBody
+        self.kind = kind
+        self.placeholders = placeholders
+        self.requiredPlaceholders = requiredPlaceholders
+        self.source = source
+        self.subject = subject
+        self.textBody = textBody
+        self.updatedAt = updatedAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case htmlBody = "html_body"
+        case kind = "kind"
+        case placeholders = "placeholders"
+        case requiredPlaceholders = "required_placeholders"
+        case source = "source"
+        case subject = "subject"
+        case textBody = "text_body"
+        case updatedAt = "updated_at"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.htmlBody = try container.decode(String.self, forKey: .htmlBody)
+        self.kind = try container.decode(TemplateKind.self, forKey: .kind)
+        self.placeholders = try container.decode([String].self, forKey: .placeholders)
+        self.requiredPlaceholders = try container.decode([String].self, forKey: .requiredPlaceholders)
+        self.source = try container.decode(TemplateSource.self, forKey: .source)
+        self.subject = try container.decode(String.self, forKey: .subject)
+        self.textBody = try container.decode(String.self, forKey: .textBody)
+        self.updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(htmlBody, forKey: .htmlBody)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(placeholders, forKey: .placeholders)
+        try container.encode(requiredPlaceholders, forKey: .requiredPlaceholders)
+        try container.encode(source, forKey: .source)
+        try container.encode(subject, forKey: .subject)
+        try container.encode(textBody, forKey: .textBody)
+        try container.encodeIfPresent(updatedAt, forKey: .updatedAt)
+    }
+}
+
 /// What a test send did.
 public struct EmailTestResult: Codable, Sendable {
     /// The provider's message id, when it returns one.
@@ -6002,10 +6315,13 @@ public struct EmailTestResult: Codable, Sendable {
 
 /// Email verification requirements.
 public struct EmailVerificationPolicy: Codable, Sendable {
-    /// The server's `email_verification_grace_period_hours` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
     public let emailVerificationGracePeriodHours: Int
 
-    /// The server's `email_verification_required` field.
+    /// Stored and returned by the settings API, but not read by the server: password sign-in
+    /// refuses an unverified account after the deployment's
+    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
     public let emailVerificationRequired: Bool
 
     public init(
@@ -7525,6 +7841,10 @@ public struct MdsStatusResponse: Codable, Sendable {
 
 /// The `MfaMethodResponse` schema.
 public struct MfaMethodResponse: Codable, Sendable {
+    /// The signature algorithm of a passkey or security key (`ES256`, `EdDSA`, `RS256`, …; an
+    /// open set). Absent for TOTP and while unrecorded.
+    public let algorithm: String?
+
     /// The server's `created_at` field.
     public let createdAt: String
 
@@ -7541,12 +7861,14 @@ public struct MfaMethodResponse: Codable, Sendable {
     public let name: String
 
     public init(
+        algorithm: String? = nil,
         createdAt: String,
         lastUsedAt: String? = nil,
         methodID: String,
         methodType: MfaMethodType,
         name: String
     ) {
+        self.algorithm = algorithm
         self.createdAt = createdAt
         self.lastUsedAt = lastUsedAt
         self.methodID = methodID
@@ -7555,6 +7877,7 @@ public struct MfaMethodResponse: Codable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case algorithm = "algorithm"
         case createdAt = "created_at"
         case lastUsedAt = "last_used_at"
         case methodID = "method_id"
@@ -7564,6 +7887,7 @@ public struct MfaMethodResponse: Codable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.algorithm = try container.decodeIfPresent(String.self, forKey: .algorithm)
         self.createdAt = try container.decode(String.self, forKey: .createdAt)
         self.lastUsedAt = try container.decodeIfPresent(String.self, forKey: .lastUsedAt)
         self.methodID = try container.decode(String.self, forKey: .methodID)
@@ -7573,6 +7897,7 @@ public struct MfaMethodResponse: Codable, Sendable {
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(algorithm, forKey: .algorithm)
         try container.encode(createdAt, forKey: .createdAt)
         try container.encodeIfPresent(lastUsedAt, forKey: .lastUsedAt)
         try container.encode(methodID, forKey: .methodID)
@@ -7583,7 +7908,8 @@ public struct MfaMethodResponse: Codable, Sendable {
 
 /// Multi-factor authentication policy.
 public struct MfaPolicy: Codable, Sendable {
-    /// The server's `mfa_challenge_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
     public let mfaChallengeLifetimeSecs: Int
 
     /// The server's `mfa_enforced` field.
@@ -8226,7 +8552,8 @@ public struct NetworkSegmentResponse: Codable, Sendable {
 
 /// Admin notification preferences.
 public struct NotificationPolicy: Codable, Sendable {
-    /// The server's `admin_notifications_enabled` field.
+    /// Stored and returned by the settings API, but not read by the server: the tenant's
+    /// notification rules decide what is mailed.
     public let adminNotificationsEnabled: Bool
 
     public init(
@@ -12329,6 +12656,10 @@ public struct ServiceAccountResponse: Codable, Sendable {
     /// The server's `tenant_id` field.
     public let tenantID: String
 
+    /// Set by a rotation of the secret: a token of this account issued in this second or before
+    /// is refused. Absent while the secret was never rotated.
+    public let tokensValidAfter: String?
+
     /// The server's `updated_at` field.
     public let updatedAt: String
 
@@ -12340,6 +12671,7 @@ public struct ServiceAccountResponse: Codable, Sendable {
         name: String,
         status: UserStatus,
         tenantID: String,
+        tokensValidAfter: String? = nil,
         updatedAt: String
     ) {
         self.clientID = clientID
@@ -12349,6 +12681,7 @@ public struct ServiceAccountResponse: Codable, Sendable {
         self.name = name
         self.status = status
         self.tenantID = tenantID
+        self.tokensValidAfter = tokensValidAfter
         self.updatedAt = updatedAt
     }
 
@@ -12360,6 +12693,7 @@ public struct ServiceAccountResponse: Codable, Sendable {
         case name = "name"
         case status = "status"
         case tenantID = "tenant_id"
+        case tokensValidAfter = "tokens_valid_after"
         case updatedAt = "updated_at"
     }
 
@@ -12372,6 +12706,7 @@ public struct ServiceAccountResponse: Codable, Sendable {
         self.name = try container.decode(String.self, forKey: .name)
         self.status = try container.decode(UserStatus.self, forKey: .status)
         self.tenantID = try container.decode(String.self, forKey: .tenantID)
+        self.tokensValidAfter = try container.decodeIfPresent(String.self, forKey: .tokensValidAfter)
         self.updatedAt = try container.decode(String.self, forKey: .updatedAt)
     }
 
@@ -12384,6 +12719,7 @@ public struct ServiceAccountResponse: Codable, Sendable {
         try container.encode(name, forKey: .name)
         try container.encode(status, forKey: .status)
         try container.encode(tenantID, forKey: .tenantID)
+        try container.encodeIfPresent(tokensValidAfter, forKey: .tokensValidAfter)
         try container.encode(updatedAt, forKey: .updatedAt)
     }
 }
@@ -12540,6 +12876,10 @@ public struct SetDirectoryConfig: Codable, Sendable {
     /// Chooses defaults only.
     public var kind: DirectoryKind
 
+    /// Days the sign-in links of an account whose entry vanished are kept; `0` deletes them at
+    /// the next full sync run. Defaults to 7.
+    public var linkDeletionGraceDays: Int?
+
     /// Upgrade an `ldap://` connection with StartTLS before any bind.
     public var startTLS: Bool
 
@@ -12570,6 +12910,7 @@ public struct SetDirectoryConfig: Codable, Sendable {
         groupNestingDepth: Int? = nil,
         jitProvisioning: Bool? = nil,
         kind: DirectoryKind,
+        linkDeletionGraceDays: Int? = nil,
         startTLS: Bool,
         syncIntervalSecs: Int? = nil,
         trustAnchorsPEM: [String]? = nil,
@@ -12588,6 +12929,7 @@ public struct SetDirectoryConfig: Codable, Sendable {
         self.groupNestingDepth = groupNestingDepth
         self.jitProvisioning = jitProvisioning
         self.kind = kind
+        self.linkDeletionGraceDays = linkDeletionGraceDays
         self.startTLS = startTLS
         self.syncIntervalSecs = syncIntervalSecs
         self.trustAnchorsPEM = trustAnchorsPEM
@@ -12608,6 +12950,7 @@ public struct SetDirectoryConfig: Codable, Sendable {
         case groupNestingDepth = "group_nesting_depth"
         case jitProvisioning = "jit_provisioning"
         case kind = "kind"
+        case linkDeletionGraceDays = "link_deletion_grace_days"
         case startTLS = "start_tls"
         case syncIntervalSecs = "sync_interval_secs"
         case trustAnchorsPEM = "trust_anchors_pem"
@@ -12633,6 +12976,7 @@ public struct SetDirectoryConfig: Codable, Sendable {
         self.groupNestingDepth = try container.decodeIfPresent(Int.self, forKey: .groupNestingDepth)
         self.jitProvisioning = try container.decodeIfPresent(Bool.self, forKey: .jitProvisioning)
         self.kind = try container.decode(DirectoryKind.self, forKey: .kind)
+        self.linkDeletionGraceDays = try container.decodeIfPresent(Int.self, forKey: .linkDeletionGraceDays)
         self.startTLS = try container.decode(Bool.self, forKey: .startTLS)
         self.syncIntervalSecs = try container.decodeIfPresent(Int.self, forKey: .syncIntervalSecs)
         self.trustAnchorsPEM = try container.decodeIfPresent([String].self, forKey: .trustAnchorsPEM)
@@ -12654,12 +12998,55 @@ public struct SetDirectoryConfig: Codable, Sendable {
         try container.encodeIfPresent(groupNestingDepth, forKey: .groupNestingDepth)
         try container.encodeIfPresent(jitProvisioning, forKey: .jitProvisioning)
         try container.encode(kind, forKey: .kind)
+        try container.encodeIfPresent(linkDeletionGraceDays, forKey: .linkDeletionGraceDays)
         try container.encode(startTLS, forKey: .startTLS)
         try container.encodeIfPresent(syncIntervalSecs, forKey: .syncIntervalSecs)
         try container.encodeIfPresent(trustAnchorsPEM, forKey: .trustAnchorsPEM)
         try container.encode(url, forKey: .url)
         try container.encodeIfPresent(userAttributeMap, forKey: .userAttributeMap)
         try container.encode(userFilter, forKey: .userFilter)
+    }
+}
+
+/// The texts of a replacement template.
+public struct SetEmailTemplateRequest: Codable, Sendable {
+    /// The server's `html_body` field.
+    public let htmlBody: String
+
+    /// The server's `subject` field.
+    public let subject: String
+
+    /// The server's `text_body` field.
+    public let textBody: String
+
+    public init(
+        htmlBody: String,
+        subject: String,
+        textBody: String
+    ) {
+        self.htmlBody = htmlBody
+        self.subject = subject
+        self.textBody = textBody
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case htmlBody = "html_body"
+        case subject = "subject"
+        case textBody = "text_body"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.htmlBody = try container.decode(String.self, forKey: .htmlBody)
+        self.subject = try container.decode(String.self, forKey: .subject)
+        self.textBody = try container.decode(String.self, forKey: .textBody)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(htmlBody, forKey: .htmlBody)
+        try container.encode(subject, forKey: .subject)
+        try container.encode(textBody, forKey: .textBody)
     }
 }
 
@@ -12749,10 +13136,12 @@ public struct SetOrgEmailConfig: Codable, Sendable {
 
 /// Input for setting organization-level security settings.
 public struct SetOrgSettings: Codable, Sendable {
-    /// The server's `access_token_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
     public let accessTokenLifetimeSecs: Int
 
-    /// The server's `admin_notifications_enabled` field.
+    /// Stored and returned by the settings API, but not read by the server: the tenant's
+    /// notification rules decide what is mailed.
     public let adminNotificationsEnabled: Bool
 
     /// T21.5 — defaulted, so an API client written before this task lands on `enabled: false`,
@@ -12783,10 +13172,13 @@ public struct SetOrgSettings: Codable, Sendable {
     /// The server's `dynamic_registration` field.
     public let dynamicRegistration: String?
 
-    /// The server's `email_verification_grace_period_hours` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
     public let emailVerificationGracePeriodHours: Int
 
-    /// The server's `email_verification_required` field.
+    /// Stored and returned by the settings API, but not read by the server: password sign-in
+    /// refuses an unverified account after the deployment's
+    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
     public let emailVerificationRequired: Bool
 
     /// The server's `external_client_allowed_resources` field.
@@ -12810,7 +13202,8 @@ public struct SetOrgSettings: Codable, Sendable {
     /// The server's `max_lockout_duration_secs` field.
     public let maxLockoutDurationSecs: Int
 
-    /// The server's `mfa_challenge_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
     public let mfaChallengeLifetimeSecs: Int
 
     /// The server's `mfa_enforced` field.
@@ -12837,7 +13230,8 @@ public struct SetOrgSettings: Codable, Sendable {
     /// organization on `refuse` back to `revoke_session` — the stricter direction (F4-W1-06).
     public let refreshReuseResponse: RefreshReuseResponse?
 
-    /// The server's `refresh_token_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
     public let refreshTokenLifetimeSecs: Int
 
     /// The server's `require_digits` field.
@@ -13767,10 +14161,12 @@ public struct Tenant: Codable, Sendable {
 
 /// Partial tenant overrides. `None` = inherit from org baseline.
 public struct TenantSettingsOverride: Codable, Sendable {
-    /// The server's `access_token_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
     public let accessTokenLifetimeSecs: Int?
 
-    /// The server's `admin_notifications_enabled` field.
+    /// Stored and returned by the settings API, but not read by the server: the tenant's
+    /// notification rules decide what is mailed.
     public let adminNotificationsEnabled: Bool?
 
     /// The server's `cimd` field.
@@ -13801,10 +14197,13 @@ public struct TenantSettingsOverride: Codable, Sendable {
     /// The server's `dynamic_registration` field.
     public let dynamicRegistration: String?
 
-    /// The server's `email_verification_grace_period_hours` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
     public let emailVerificationGracePeriodHours: Int?
 
-    /// The server's `email_verification_required` field.
+    /// Stored and returned by the settings API, but not read by the server: password sign-in
+    /// refuses an unverified account after the deployment's
+    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
     public let emailVerificationRequired: Bool?
 
     /// The server's `external_client_allowed_resources` field.
@@ -13828,7 +14227,8 @@ public struct TenantSettingsOverride: Codable, Sendable {
     /// The server's `max_lockout_duration_secs` field.
     public let maxLockoutDurationSecs: Int?
 
-    /// The server's `mfa_challenge_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
     public let mfaChallengeLifetimeSecs: Int?
 
     /// The server's `mfa_enforced` field.
@@ -13852,7 +14252,8 @@ public struct TenantSettingsOverride: Codable, Sendable {
     /// The server's `refresh_reuse_response` field.
     public let refreshReuseResponse: RefreshReuseResponse?
 
-    /// The server's `refresh_token_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
     public let refreshTokenLifetimeSecs: Int?
 
     /// The server's `require_digits` field.
@@ -14269,10 +14670,12 @@ public struct TokenExchangeTrustResponse: Codable, Sendable {
 
 /// Token lifetime configuration.
 public struct TokenPolicy: Codable, Sendable {
-    /// The server's `access_token_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
     public let accessTokenLifetimeSecs: Int
 
-    /// The server's `refresh_token_lifetime_secs` field.
+    /// Stored and returned by the settings API, but not read by the server: the deployment's
+    /// `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
     public let refreshTokenLifetimeSecs: Int
 
     public init(
@@ -14424,6 +14827,9 @@ public struct UpdateDirectoryConfig: Codable, Sendable {
     /// The server's `kind` field.
     public let kind: DirectoryKind?
 
+    /// See [`SetDirectoryConfig::link_deletion_grace_days`].
+    public let linkDeletionGraceDays: Int?
+
     /// See [`SetDirectoryConfig::start_tls`].
     public let startTLS: Bool?
 
@@ -14454,6 +14860,7 @@ public struct UpdateDirectoryConfig: Codable, Sendable {
         groupNestingDepth: Int? = nil,
         jitProvisioning: Bool? = nil,
         kind: DirectoryKind? = nil,
+        linkDeletionGraceDays: Int? = nil,
         startTLS: Bool? = nil,
         syncIntervalSecs: Int? = nil,
         trustAnchorsPEM: [String]? = nil,
@@ -14472,6 +14879,7 @@ public struct UpdateDirectoryConfig: Codable, Sendable {
         self.groupNestingDepth = groupNestingDepth
         self.jitProvisioning = jitProvisioning
         self.kind = kind
+        self.linkDeletionGraceDays = linkDeletionGraceDays
         self.startTLS = startTLS
         self.syncIntervalSecs = syncIntervalSecs
         self.trustAnchorsPEM = trustAnchorsPEM
@@ -14492,6 +14900,7 @@ public struct UpdateDirectoryConfig: Codable, Sendable {
         case groupNestingDepth = "group_nesting_depth"
         case jitProvisioning = "jit_provisioning"
         case kind = "kind"
+        case linkDeletionGraceDays = "link_deletion_grace_days"
         case startTLS = "start_tls"
         case syncIntervalSecs = "sync_interval_secs"
         case trustAnchorsPEM = "trust_anchors_pem"
@@ -14533,6 +14942,7 @@ public struct UpdateDirectoryConfig: Codable, Sendable {
         self.groupNestingDepth = try container.decodeIfPresent(Int.self, forKey: .groupNestingDepth)
         self.jitProvisioning = try container.decodeIfPresent(Bool.self, forKey: .jitProvisioning)
         self.kind = try container.decodeIfPresent(DirectoryKind.self, forKey: .kind)
+        self.linkDeletionGraceDays = try container.decodeIfPresent(Int.self, forKey: .linkDeletionGraceDays)
         self.startTLS = try container.decodeIfPresent(Bool.self, forKey: .startTLS)
         self.syncIntervalSecs = try container.decodeIfPresent(Int.self, forKey: .syncIntervalSecs)
         self.trustAnchorsPEM = try container.decodeIfPresent([String].self, forKey: .trustAnchorsPEM)
@@ -14566,6 +14976,7 @@ public struct UpdateDirectoryConfig: Codable, Sendable {
         try container.encodeIfPresent(groupNestingDepth, forKey: .groupNestingDepth)
         try container.encodeIfPresent(jitProvisioning, forKey: .jitProvisioning)
         try container.encodeIfPresent(kind, forKey: .kind)
+        try container.encodeIfPresent(linkDeletionGraceDays, forKey: .linkDeletionGraceDays)
         try container.encodeIfPresent(startTLS, forKey: .startTLS)
         try container.encodeIfPresent(syncIntervalSecs, forKey: .syncIntervalSecs)
         try container.encodeIfPresent(trustAnchorsPEM, forKey: .trustAnchorsPEM)

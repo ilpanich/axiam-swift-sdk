@@ -61,7 +61,7 @@ SCHEMAS: dict[str, Any] = SPEC["components"]["schemas"]
 # many words ("defaulted from the client's configured tenant per §27.4 rule 3").
 # `scim_targets` (§31) has no tenant path parameter at all.
 IMPLICIT_TENANT_NAMESPACES = {
-    "directory", "email_config", "saml", "settings", "ssf", "webauthn_policy",
+    "directory", "email_config", "email_templates", "saml", "settings", "ssf", "webauthn_policy",
 }
 
 # Internally-tagged unions whose tag is an OPEN set. CONTRACT.md §31.2: "an SDK MUST
