@@ -47,7 +47,8 @@ public enum AmqpsEndpointError: Error, Sendable, Equatable, CustomStringConverti
     /// Every scheme but `amqps://`, `amqp://` included. There is **no loopback
     /// exception** (§8b rule 8).
     case schemeRefused(String)
-    /// A URL this could not read is not a URL it can vouch for.
+    /// A URL this could not read is not a URL it can vouch for. The value is empty: the URL can
+    /// hold a password.
     case unparseable(String)
     /// Half a client identity (§8b rule 3).
     case incompleteClientIdentity
@@ -59,8 +60,8 @@ public enum AmqpsEndpointError: Error, Sendable, Equatable, CustomStringConverti
                 scheme '\(scheme)' is refused; the broker URL must be amqps:// and there is no \
                 plaintext fallback and no loopback exception (CONTRACT.md §8b rules 1, 5 and 8)
                 """
-        case .unparseable(let url):
-            return "'\(url)' is not a usable broker URL (CONTRACT.md §8b)"
+        case .unparseable:
+            return "not a usable broker URL (CONTRACT.md §8b)"
         case .incompleteClientIdentity:
             return """
                 a client certificate and its key must be supplied together — half a client \
@@ -115,10 +116,14 @@ public func amqpsEndpoint(
         // Rule 5's posture applied to parsing: a URL this cannot read is not a
         // URL it can vouch for, so it fails closed rather than being passed on
         // for a socket to interpret.
-        throw AmqpsEndpointError.unparseable(redactingUserinfo(url))
+        throw AmqpsEndpointError.unparseable("")
     }
     let scheme = String(url[url.startIndex..<separator.lowerBound]).lowercased()
-    guard scheme == "amqps" else { throw AmqpsEndpointError.schemeRefused(scheme) }
+    // Only a known scheme is named: in a mistyped URL the "scheme" can be the credentials.
+    guard scheme == "amqps" else {
+        let known = ["amqp", "http", "https", "tcp", "amqpss"].contains(scheme)
+        throw AmqpsEndpointError.schemeRefused(known ? scheme : "another")
+    }
 
     var rest = String(url[separator.upperBound...])
     // Strip any userinfo — credentials belong to the connection, not to this
@@ -134,32 +139,32 @@ public func amqpsEndpoint(
         let path = String(rest[rest.index(after: slash)...])
         if !path.isEmpty { virtualHost = path }
     }
-    guard !authority.isEmpty else { throw AmqpsEndpointError.unparseable(redactingUserinfo(url)) }
+    guard !authority.isEmpty else { throw AmqpsEndpointError.unparseable("") }
 
     var host = authority
     var port = 5671  // the broker TLS port
     if authority.hasPrefix("[") {
         // An IPv6 literal is bracketed; its colons are not a port separator.
         guard let close = authority.firstIndex(of: "]") else {
-            throw AmqpsEndpointError.unparseable(redactingUserinfo(url))
+            throw AmqpsEndpointError.unparseable("")
         }
         host = String(authority[authority.index(after: authority.startIndex)..<close])
         let after = authority.index(after: close)
         if after < authority.endIndex, authority[after] == ":" {
             guard let parsed = Int(authority[authority.index(after: after)...]) else {
-                throw AmqpsEndpointError.unparseable(redactingUserinfo(url))
+                throw AmqpsEndpointError.unparseable("")
             }
             port = parsed
         }
     } else if let colon = authority.range(of: ":", options: .backwards) {
         host = String(authority[authority.startIndex..<colon.lowerBound])
         guard let parsed = Int(authority[colon.upperBound...]) else {
-            throw AmqpsEndpointError.unparseable(redactingUserinfo(url))
+            throw AmqpsEndpointError.unparseable("")
         }
         port = parsed
     }
     guard !host.isEmpty, port > 0, port <= 65535 else {
-        throw AmqpsEndpointError.unparseable(redactingUserinfo(url))
+        throw AmqpsEndpointError.unparseable("")
     }
 
     // Rule 2 carries the CA through; rule 4 needs no code at all, because there

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security: `amqpsEndpoint` errors repeat nothing of the broker URL
+
+- `AmqpsEndpointError.unparseable` carries an empty string and its text names no URL; an unknown scheme
+  is not quoted either. The URL can hold a password.
+
+### Changed: a redirected JWKS fetch is a network error (contract 1.76, §12.1 rule 3)
+
+- The SDK follows no redirect (now under test, discovery and JWKS included). A `3xx` from the JWKS
+  endpoint threw `AuthError`; it throws `AxiamError.network`. **Upgrade note:** catch that case there.
+
 ### Fixed: the two exports return their content (contract 1.76, §27.8)
 
 - `privacy.downloadExport` and `tenants.exportAudit` return `Data`, the body exactly as the server
