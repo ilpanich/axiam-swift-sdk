@@ -28,6 +28,8 @@ extension AxiamClient {
     ///     password, which a refresh does not cure and which counts against the tenant's
     ///     lockout policy, so the §9 refresh-then-retry is skipped for it and the `401` is
     ///     surfaced after exactly one request.
+    ///   - authenticated: `false` for an operation the registry marks as needing no session
+    ///     (§27.4 rule 1). Without one it is sent bare, and its `401` starts no refresh.
     func managementSend(
         operation: String,
         method: HTTPRequestMethod,
@@ -39,15 +41,16 @@ extension AxiamClient {
         implicitTenant: Bool,
         carriesPassword: Bool = false,
         sentOnce: Bool = false,
-        rawBody: Bool = false
+        rawBody: Bool = false,
+        authenticated: Bool = true
     ) async throws -> Data {
         try ensureOpen()
 
-        // §27.4 rule 1: no session, no wire call. An unauthenticated management call is a
+        // §27.4 rule 1: no session, no wire call, for every operation that needs one. An unauthenticated management call is a
         // programming error rather than a 401 to handle, and sending it would make the
         // server's audit log carry a rejected administrative request that never had a
         // chance of succeeding.
-        guard managementHasSession() else {
+        guard !authenticated || managementHasSession() else {
             throw AxiamError.auth(AuthError(
                 "\(operation) requires an authenticated session (§27.4 rule 1). "
                 + "Call login() first; no request was sent."))

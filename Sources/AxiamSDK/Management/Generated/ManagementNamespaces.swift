@@ -5937,6 +5937,8 @@ public struct PrivacyApi: Sendable {
     ///
     /// `GET /api/v1/auth/account/delete/cancel`
     ///
+    /// Needs no session: it is sent without one (§27.4 rule 1).
+    ///
     /// - Parameter token: The required `token` query parameter.
     public func cancelDelete(token: String) async throws {
         let pathParameters: [String: String] = [:]
@@ -5952,7 +5954,8 @@ public struct PrivacyApi: Sendable {
             body: payload,
             scope: scope,
             implicitTenant: false,
-            sentOnce: true)
+            sentOnce: true,
+            authenticated: false)
         // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
         // server that started sending one does not silently change what this returns.
         _ = data
@@ -6090,6 +6093,8 @@ public struct PlatformApi: Sendable {
     /// `GET /health` — liveness probe. Always returns 200.
     ///
     /// `GET /health`
+    ///
+    /// Needs no session: it is sent without one (§27.4 rule 1).
     public func health() async throws -> HealthResponse {
         let pathParameters: [String: String] = [:]
         let query: [(String, String)] = []
@@ -6102,13 +6107,16 @@ public struct PlatformApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
+            implicitTenant: false,
+            authenticated: false)
         return try ManagementCodec.decode(HealthResponse.self, from: data)
     }
 
     /// `GET /ready` — readiness probe. Checks DB connectivity.
     ///
     /// `GET /ready`
+    ///
+    /// Needs no session: it is sent without one (§27.4 rule 1).
     public func ready() async throws -> ReadyResponse {
         let pathParameters: [String: String] = [:]
         let query: [(String, String)] = []
@@ -6121,7 +6129,8 @@ public struct PlatformApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
+            implicitTenant: false,
+            authenticated: false)
         return try ManagementCodec.decode(ReadyResponse.self, from: data)
     }
 

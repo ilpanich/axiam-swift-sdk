@@ -1746,6 +1746,18 @@ extension AxiamClient {
             throw AxiamError.network(NetworkError("could not build a request URL for \(AsyncHTTPClientTransport.loggable(path))"))
         }
 
+        // §27.4 rule 1: only an operation that needs no session gets here without one, and it
+        // carries nothing left over from an earlier one.
+        guard session.active else {
+            var bare = SessionState()
+            bare.cookies = session.cookies
+            bare.cookies.removeSessionCookies()
+            return try await transmit(
+                requestSpec(
+                    method: method, url: url, body: body, from: bare, actingHeader: actingTenantHeader),
+                rawBody: rawBody)
+        }
+
         return try await executeRequest(method: method, url: url, body: body, rawBody: rawBody)
     }
 

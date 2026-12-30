@@ -1704,6 +1704,9 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
     if canonical in CALL_SITE_NOTES:
         out.extend(doc("", "    "))
         out.extend(doc(CALL_SITE_NOTES[canonical], "    "))
+    if op.get("authenticated") is False:
+        out.extend(doc("", "    "))
+        out.extend(doc("Needs no session: it is sent without one (§27.4 rule 1).", "    "))
     if op["sensitive_response_fields"]:
         out.extend(doc("", "    "))
         fields = ", ".join(f"`{f}`" for f in op["sensitive_response_fields"])
@@ -1801,6 +1804,8 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
         extra.append("sentOnce: true")
     if kind == "bytes":
         extra.append("rawBody: true")
+    if op.get("authenticated") is False:
+        extra.append("authenticated: false")
     arguments = [implicit_arg, *extra]
     for i, argument in enumerate(arguments):
         out.append(f"            {argument}" + ("," if i < len(arguments) - 1 else ")"))

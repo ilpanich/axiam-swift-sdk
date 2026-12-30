@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: health, readiness and the cancel link need no session (contract 1.76, §27.4)
+
+- `platform.health`, `platform.ready` and `privacy.cancelDelete` were refused with `AuthError` without a
+  session, so the owner of an account marked for deletion could not cancel it. They are sent now, without
+  a session credential, and a `401` to them starts no refresh.
+
 ### Fixed: the cancel link is sent once (contract 1.76)
 
 - `privacy.cancelDelete` spends a single-use token and is no longer retried by §16.

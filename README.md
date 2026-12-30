@@ -2464,6 +2464,10 @@ let trail = try await client.tenants.exportAudit(tenantID: tenantID)
 try trail.write(to: URL(fileURLWithPath: "audit.ndjson"))
 ```
 
+**`privacy.cancelDelete`, `platform.health` and `platform.ready` need no session** (§27.4 rule 1): the
+owner of an account marked for deletion, who cannot sign in, cancels with a new client and the token of
+the mail.
+
 - **`client.emailTemplates`** (AXIAM 1.9.0): list, read, replace and delete the mail templates of
   an organization or a tenant. `kind` is a string such as `"password_reset"`, sent as one path
   segment. `setOrg`/`setTenant` replace all three texts.
