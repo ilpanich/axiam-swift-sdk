@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when the cancellation hit the unassign.
 - A cancellation no longer aborts an unassign that was sent: the restore overtook it on the server,
   was answered `409`, and the subject lost the role. The answer is waited for first.
+- README: cancel an `apply` rather than abandoning it and never run two at once; after a rebind
+  whose assign and restore both failed, look at `plan` first. `CONTRACT.md` re-vendored.
 - `""`, `"."` and `".."` are refused as path values before the request (management routes, UMA
   resource sets, SSF poll).
 

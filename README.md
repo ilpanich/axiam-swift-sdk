@@ -2750,7 +2750,10 @@ let report = try await client.manifest.apply(manifest)
   the previous binding is restored by a task the cancellation does not reach, each request
   bounded by `requestTimeout`. Nothing is restored after a definite refusal of the unassign.
   Closing the client, signing out or signing in as somebody else ends the pair too, and what is
-  left of it is refused locally: wait for `apply` before you close or sign out.
+  left of it is refused locally: wait for `apply` before you close or sign out. `plan` and `apply`
+  of one client do **not** wait for each other: cancel an `apply` instead of abandoning it (and wait
+  for it to return), and never run two at once. After a rebind whose assign and restore both failed,
+  run `plan` and look before applying again.
 - **The listed scopes of a role are complete.** For a subject and a role the manifest names
   together, every other assignment of that role is removed (`BindingAction.remove`), assignments
   made by hand included. New assignments are made before old ones are removed, so a move never
