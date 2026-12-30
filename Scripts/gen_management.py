@@ -1101,6 +1101,10 @@ def response_swift(op: dict[str, Any]) -> str:
     """The operation's return type."""
     kind = op["response"]["kind"]
     schema = op["response"]["schema"]
+    if kind == "bytes":
+        return "Data"
+    if kind not in ("none", "object", "page", "array"):
+        raise SystemExit(f"unknown response kind {kind!r} on {op['method']} {op['path']}")
     if kind == "none" or not schema:
         return "Void"
     model = model_type(schema.lstrip("[]"))
@@ -1190,6 +1194,8 @@ def example_response(op: dict[str, Any]) -> Any:
     """
     kind = op["response"]["kind"]
     schema = op["response"]["schema"]
+    if kind == "bytes":
+        return {"name": "Zoë"}
     if kind == "none" or not schema:
         return None
     body = example_for(schema.lstrip("[]"))
@@ -1692,6 +1698,9 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
             f"not `items.count`. To walk every page, use `{method(opname + '_all')}(page:)` — "
             "§27.4 rule 4's auto-paging form.", "    "))
     canonical = f"{namespace}.{opname}"
+    if canonical in RAW_BODY_NOTES:
+        out.extend(doc("", "    "))
+        out.extend(doc(RAW_BODY_NOTES[canonical], "    "))
     if canonical in CALL_SITE_NOTES:
         out.extend(doc("", "    "))
         out.extend(doc(CALL_SITE_NOTES[canonical], "    "))
@@ -1774,7 +1783,9 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
     elif body_param and "current_password" in op["sensitive_request_fields"]:
         carries_password = f"{body_param['name']}.currentPassword != nil"
 
-    out.append("        let data = try await client.managementSend(")
+    kind = op["response"]["kind"]
+    head = "return try" if kind == "bytes" else "let data = try"
+    out.append(f"        {head} await client.managementSend(")
     out.append(f'            operation: "{namespace}.{opname}",')
     out.append(f"            method: .{HTTP_METHOD[op['method']]},")
     out.append(f'            template: "{op["path"]}",')
@@ -1783,11 +1794,16 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
     out.append("            body: payload,")
     out.append("            scope: scope,")
     implicit_arg = f"implicitTenant: {'true' if 'tenant_id' in implicit else 'false'}"
+    extra = []
     if carries_password:
-        out.append(f"            {implicit_arg},")
-        out.append(f"            carriesPassword: {carries_password})")
-    else:
-        out.append(f"            {implicit_arg})")
+        extra.append(f"carriesPassword: {carries_password}")
+    if canonical in SENT_ONCE:
+        extra.append("sentOnce: true")
+    if kind == "bytes":
+        extra.append("rawBody: true")
+    arguments = [implicit_arg, *extra]
+    for i, argument in enumerate(arguments):
+        out.append(f"            {argument}" + ("," if i < len(arguments) - 1 else ")"))
 
     if canonical in ENDS_TOKENS_OF:
         out.extend(comment("The held token of the rotated account is no longer accepted "
@@ -1796,7 +1812,9 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
 
     kind = op["response"]["kind"]
     schema = op["response"]["schema"]
-    if kind == "none" or not schema:
+    if kind == "bytes":
+        pass
+    elif kind == "none" or not schema:
         out.extend(comment(
             "A 204 carries no body. The bytes are read and dropped rather than ignored, so "
             "a server that started sending one does not silently change what this returns.",
@@ -1862,6 +1880,19 @@ def emit_auto_pager(
     out.append("")
     return out
 
+
+# Contract 1.76, §27.8 "Raw bodies": operations §16 never retries, although they are a GET.
+SENT_ONCE = frozenset({"privacy.download_export"})
+
+RAW_BODY_NOTES = {
+    "privacy.download_export": (
+        "Returns the export exactly as the server sent it. It is personal data. The link works "
+        "once, so the call is sent once and never retried (§16): store the bytes, and request a "
+        "new export if the answer was lost."),
+    "tenants.export_audit": (
+        "Returns the trail exactly as the server sent it; it holds personal data. The whole trail "
+        "is held in memory: for a very large one, send the request yourself and stream it."),
+}
 
 HTTP_METHOD = {"GET": "get", "POST": "post", "PUT": "put", "PATCH": "patch",
                "DELETE": "delete"}

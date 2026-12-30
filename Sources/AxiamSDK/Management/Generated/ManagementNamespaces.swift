@@ -268,15 +268,18 @@ public struct TenantsApi: Sendable {
 
     /// `POST /api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export`
     ///
+    /// Returns the trail exactly as the server sent it; it holds personal data. The whole trail
+    /// is held in memory: for a very large one, send the request yourself and stream it.
+    ///
     /// For organization-level principals only: a tenant-level caller is `403` whatever its
     /// roles grant (§34.11 (b)). So is one whose reach does not cover the tenant.
     ///
     /// - Parameter tenantID: The `{tenant_id}` path parameter.
-    public func exportAudit(tenantID: String) async throws {
+    public func exportAudit(tenantID: String) async throws -> Data {
         let pathParameters = ["tenant_id": tenantID]
         let query: [(String, String)] = []
         let payload: Data? = nil
-        let data = try await client.managementSend(
+        return try await client.managementSend(
             operation: "tenants.export_audit",
             method: .post,
             template: "/api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export",
@@ -284,10 +287,8 @@ public struct TenantsApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
-        // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
-        // server that started sending one does not silently change what this returns.
-        _ = data
+            implicitTenant: false,
+            rawBody: true)
     }
 
 }
@@ -5881,15 +5882,19 @@ public struct PrivacyApi: Sendable {
 
     /// `GET /api/v1/account/export/{token}`
     ///
+    /// Returns the export exactly as the server sent it. It is personal data. The link works
+    /// once, so the call is sent once and never retried (§16): store the bytes, and request a
+    /// new export if the answer was lost.
+    ///
     /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
     /// A relying party sends its user to the AXIAM console.
     ///
     /// - Parameter token: The `{token}` path parameter.
-    public func downloadExport(token: String) async throws {
+    public func downloadExport(token: String) async throws -> Data {
         let pathParameters = ["token": token]
         let query: [(String, String)] = []
         let payload: Data? = nil
-        let data = try await client.managementSend(
+        return try await client.managementSend(
             operation: "privacy.download_export",
             method: .get,
             template: "/api/v1/account/export/{token}",
@@ -5897,10 +5902,9 @@ public struct PrivacyApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
-        // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
-        // server that started sending one does not silently change what this returns.
-        _ = data
+            implicitTenant: false,
+            sentOnce: true,
+            rawBody: true)
     }
 
     /// `POST /api/v1/account/delete`

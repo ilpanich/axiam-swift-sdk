@@ -2450,6 +2450,18 @@ including a transport skeleton: [`Examples/Reactor`](Examples/Reactor/main.swift
 
 ### What contract 1.76 changes
 
+**The two exports return their content** (§27.8), as `Data`, byte for byte. Before, it was dropped.
+
+```swift
+// Personal data. The link works once: store the bytes, and request a new export if the answer was lost.
+let personal = try await client.privacy.downloadExport(token: token)
+try personal.write(to: URL(fileURLWithPath: "export.json"))
+
+// The audit trail as NDJSON, held in memory; tenants.delete asks for an export made in the last 6 hours.
+let trail = try await client.tenants.exportAudit(tenantID: tenantID)
+try trail.write(to: URL(fileURLWithPath: "audit.ndjson"))
+```
+
 - **`client.emailTemplates`** (AXIAM 1.9.0): list, read, replace and delete the mail templates of
   an organization or a tenant. `kind` is a string such as `"password_reset"`, sent as one path
   segment. `setOrg`/`setTenant` replace all three texts.

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: the two exports return their content (contract 1.76, §27.8)
+
+- `privacy.downloadExport` and `tenants.exportAudit` return `Data`, the body exactly as the server
+  sent it, with no size cap. Before, it was thrown away, and the personal export's link works only once.
+  **Upgrade note:** the return type changed from `Void`; a caller that ignores the result now gets an
+  unused-result warning.
+- The download is sent once: no §16 retry.
+
 ### Added: contract 1.76 (CONTRACT.md §34.20)
 
 - `CONTRACT.md` (1.76), `openapi.json`, `management-registry.json` and `proto/` are re-vendored;

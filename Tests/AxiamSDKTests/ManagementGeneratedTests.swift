@@ -470,7 +470,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testTenantsExportAuditReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 204, body: "")])
+            [(status: 200, body: "{\"name\": \"Zo\\u00eb\"}")])
         _ = try await client.tenants.exportAudit(tenantID: "11111111-1111-4111-8111-111111111111")
 
         XCTAssertEqual(transport.count, 1)
@@ -2440,7 +2440,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testPrivacyDownloadExportReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 204, body: "")])
+            [(status: 200, body: "{\"name\": \"Zo\\u00eb\"}")])
         _ = try await client.privacy.downloadExport(token: "11111111-1111-4111-8111-111111111111")
 
         XCTAssertEqual(transport.count, 1)

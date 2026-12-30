@@ -1379,15 +1379,18 @@ public actor AxiamClient {
     /// ``rawSend(method:path:body:)`` and the §27 management path (which builds its own URL,
     /// query string included) both end here.
     func executeRequest(
-        method: HTTPRequestMethod, url: URL, body: Data?
+        method: HTTPRequestMethod, url: URL, body: Data?, rawBody: Bool = false
     ) async throws -> HTTPResponseData {
-        try await transmit(requestSpec(method: method, url: url, body: body))
+        try await transmit(requestSpec(method: method, url: url, body: body), rawBody: rawBody)
     }
 
     /// Send `spec` and commit its response to the session it was sent under.
-    private func transmit(_ spec: HTTPRequestSpec) async throws -> HTTPResponseData {
+    private func transmit(_ spec: HTTPRequestSpec, rawBody: Bool = false) async throws -> HTTPResponseData {
         let sent = generation
-        let response = try await transport.execute(spec, timeout: config.requestTimeout)
+        // A raw body (§27.8) is the caller's data: the transport's size cap must not refuse it.
+        let response = rawBody
+            ? try await transport.execute(spec, timeout: config.requestTimeout, maxBodyBytes: .max)
+            : try await transport.execute(spec, timeout: config.requestTimeout)
         commit(response, from: spec.url, sentUnder: sent)
         return response
     }
@@ -1725,7 +1728,8 @@ extension AxiamClient {
         path: String,
         query: [(String, String)],
         body: Data?,
-        under mark: SessionMark
+        under mark: SessionMark,
+        rawBody: Bool = false
     ) async throws -> HTTPResponseData {
         guard var components = URLComponents(url: config.baseURL, resolvingAgainstBaseURL: false) else {
             throw AxiamError.network(NetworkError("could not build a request URL for \(path)"))
@@ -1742,7 +1746,7 @@ extension AxiamClient {
             throw AxiamError.network(NetworkError("could not build a request URL for \(path)"))
         }
 
-        return try await executeRequest(method: method, url: url, body: body)
+        return try await executeRequest(method: method, url: url, body: body, rawBody: rawBody)
     }
 
     /// Whether this client holds a session — §27.4 rule 1's precondition, and the guard on

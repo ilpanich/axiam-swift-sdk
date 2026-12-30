@@ -37,7 +37,9 @@ extension AxiamClient {
         body: Data? = nil,
         scope: CallScope,
         implicitTenant: Bool,
-        carriesPassword: Bool = false
+        carriesPassword: Bool = false,
+        sentOnce: Bool = false,
+        rawBody: Bool = false
     ) async throws -> Data {
         try ensureOpen()
 
@@ -61,7 +63,7 @@ extension AxiamClient {
         // §27.4 rule 8: only GET is retried. Every other method on this surface changes
         // server state, and §16.2's eligibility rule is "changes no server state" — a
         // retried POST that the server did receive creates the object twice.
-        let retryable = method == .get && config.retryEnabled
+        let retryable = method == .get && !sentOnce && config.retryEnabled
         let budget = retryable ? Retry.maxAttempts : 1
 
         let now = sessionMark()
@@ -79,7 +81,8 @@ extension AxiamClient {
             let carried = refreshCount
             do {
                 response = try await managementRawSend(
-                    method: method, path: path, query: query, body: body, under: mark)
+                    method: method, path: path, query: query, body: body, under: mark,
+                    rawBody: rawBody)
                 status = response?.status
             } catch is CancellationError {
                 telemetry.emit(.requestEnd(
@@ -115,7 +118,8 @@ extension AxiamClient {
                     pathTemplate: template, attempt: attempt + 1))
                 let refreshStarted = Date()
                 let retried = try await managementRawSend(
-                    method: method, path: path, query: query, body: body, under: mark)
+                    method: method, path: path, query: query, body: body, under: mark,
+                    rawBody: rawBody)
                 telemetry.emit(.requestEnd(
                     operation: operation, method: method.rawValue, pathTemplate: template,
                     attempt: attempt + 1, status: retried.status,
