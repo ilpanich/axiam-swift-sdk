@@ -1882,7 +1882,7 @@ def emit_auto_pager(
 
 
 # Contract 1.76, §27.8 "Raw bodies": operations §16 never retries, although they are a GET.
-SENT_ONCE = frozenset({"privacy.download_export"})
+SENT_ONCE = frozenset({"privacy.download_export", "privacy.cancel_delete"})
 
 RAW_BODY_NOTES = {
     "privacy.download_export": (

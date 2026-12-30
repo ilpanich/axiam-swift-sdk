@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: the cancel link is sent once (contract 1.76)
+
+- `privacy.cancelDelete` spends a single-use token and is no longer retried by §16.
+
 ### Security: `amqpsEndpoint` errors repeat nothing of the broker URL
 
 - `AmqpsEndpointError.unparseable` carries an empty string and its text names no URL; an unknown scheme

@@ -5951,7 +5951,8 @@ public struct PrivacyApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
+            implicitTenant: false,
+            sentOnce: true)
         // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
         // server that started sending one does not silently change what this returns.
         _ = data

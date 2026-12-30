@@ -99,27 +99,47 @@ final class ExportBytesTests: XCTestCase {
         }
     }
 
-    /// The unspent token is a secret: no failure of the download quotes it or the request URL.
-    func testNoFailureOfTheDownloadQuotesTheToken() async throws {
+    /// An unspent token is a secret: no failure of a call that puts it in the URL quotes it.
+    func testNoFailureQuotesTheTokenInTheURL() async throws {
         let failures: [(String, RawServer.Answer)] = [
             ("refused", .init(status: 200, body: export)),
             ("closed", .init(status: 200, body: Data(), silent: true)),
             ("truncated", .init(status: 200, body: export, missing: 50)),
             ("timeout", .init(status: 200, body: Data(), stall: true)),
         ]
-        for (how, answer) in failures {
+        for ((how, answer), call) in failures.flatMap({ f in ["reset-context", "cancel-delete", "download"].map { (f, $0) } }) {
             try await withServer(answer) { client, server in
                 if how == "refused" { server.stopListening() }
                 let token = UUID().uuidString
                 do {
-                    _ = try await client.privacy.downloadExport(token: token)
-                    XCTFail("\(how): not a value")
+                    switch call {
+                    case "reset-context": _ = try await client.passwordResetContext(token: Sensitive(token))
+                    case "cancel-delete": try await client.privacy.cancelDelete(token: token)
+                    default: _ = try await client.privacy.downloadExport(token: token)
+                    }
+                    XCTFail("\(call) \(how): not a value")
                 } catch {
                     var shown = "\(error) \(String(reflecting: error)) \(error.localizedDescription)"
                     dump(error, to: &shown)
-                    XCTAssertFalse(shown.contains(token), how)
-                    XCTAssertFalse(shown.contains("/account/export/" + token), how)
+                    XCTAssertFalse(shown.contains(token), "\(call) \(how)")
+                    XCTAssertFalse(shown.contains("token="), "\(call) \(how)")
                 }
+            }
+        }
+    }
+
+    /// The cancel link is spent by the request too: one send.
+    func testCancelDeleteIsSentOnce() async throws {
+        let answers: [RawServer.Answer] = [.init(status: 503, body: Data()), .init(status: 200, body: Data(), silent: true)]
+        for answer in answers {
+            try await withServer(answer) { client, server in
+                _ = try? await client.roles.get(roleID: UUID().uuidString)  // leaves a used connection
+                let before = server.count
+                do {
+                    try await client.privacy.cancelDelete(token: UUID().uuidString)
+                    XCTFail("not done")
+                } catch AxiamError.network {}
+                XCTAssertEqual(server.count - before, 1, "status \(answer.status)")
             }
         }
     }
