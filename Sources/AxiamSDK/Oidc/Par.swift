@@ -180,7 +180,9 @@ extension AxiamClient {
         if let tenant = tenantID ?? config.tenantID {
             items.append(URLQueryItem(name: "tenant_id", value: tenant))
         }
-        components.queryItems = items
+        // The advertised URL's own query is not carried over, only what is listed above.
+        components.query = nil
+        components.appendQueryItems(items)
         guard let url = components.url?.absoluteString else {
             throw AxiamError.network(
                 NetworkError("could not build the pushed authorization redirect URL")

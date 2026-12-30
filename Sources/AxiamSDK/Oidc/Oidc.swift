@@ -94,12 +94,10 @@ extension AxiamClient {
         guard var components = URLComponents(string: configuration.authorizationEndpoint) else {
             throw AxiamError.network(NetworkError("invalid authorization_endpoint in the discovery document"))
         }
-        var query = components.queryItems ?? []
         // §12.1 `idp_hint` rule 3: the input is the single source of `axiam_idp_hint`. A copy
         // already on the endpoint is dropped, so the parameter is emitted once — the server
         // refuses a repeated one before reading either.
-        if idpHint != nil { query.removeAll { $0.name == Self.idpHintParameter } }
-        query.append(contentsOf: [
+        var query: [URLQueryItem] = [
             URLQueryItem(name: "response_type", value: "code"),
             URLQueryItem(name: "client_id", value: clientID),
             URLQueryItem(name: "redirect_uri", value: redirectURI),
@@ -108,9 +106,9 @@ extension AxiamClient {
             URLQueryItem(name: "nonce", value: nonce),
             URLQueryItem(name: "code_challenge", value: OidcPkce.challenge(for: verifier)),
             URLQueryItem(name: "code_challenge_method", value: OidcPkce.method),
-        ])
+        ]
         if let idpHint { query.append(URLQueryItem(name: Self.idpHintParameter, value: idpHint)) }
-        components.queryItems = query
+        components.appendQueryItems(query, replacing: idpHint == nil ? [] : [Self.idpHintParameter])
         guard let url = components.url else {
             throw AxiamError.network(NetworkError("could not build the authorization URL"))
         }

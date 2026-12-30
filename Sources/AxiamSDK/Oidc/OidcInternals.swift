@@ -255,10 +255,8 @@ extension AxiamClient {
         guard var components = URLComponents(string: endpoint) else {
             throw AxiamError.network(NetworkError("invalid endpoint in the discovery document"))
         }
-        var query = components.queryItems ?? []
-        query.removeAll { $0.name == "tenant_id" }
-        query.append(URLQueryItem(name: "tenant_id", value: candidate))
-        components.queryItems = query
+        components.appendQueryItems(
+            [URLQueryItem(name: "tenant_id", value: candidate)], replacing: ["tenant_id"])
         guard let url = components.url else {
             throw AxiamError.network(NetworkError("invalid endpoint in the discovery document"))
         }

@@ -485,6 +485,26 @@ final class TokenExchangeAndLogoutTests: XCTestCase {
         }
     }
 
+    /// Foundation leaves a `+` in a query as it is, and a server reads it as a space.
+    func testAPlusInTheLogoutAndAuthorizationUrlsIsSentAsAPlus() async throws {
+        try await withServiceClient(router: makeRouter()) { client, _ in
+            let logout = try await client.logoutURL(
+                idToken: Sensitive("the-id-token"),
+                postLogoutRedirectURI: "https://app.test/bye?q=1+2",
+                state: "a+b c")
+            let configuration = try await client.oidcDiscover()
+            let authorize = try await client.oidcBegin(
+                redirectURI: "https://app.test/cb?q=1+2", configuration: configuration)
+
+            for url in [logout, authorize.url] {
+                let sent = try XCTUnwrap(URLComponents(string: url)?.percentEncodedQuery)
+                XCTAssertFalse(sent.contains("+"))
+                XCTAssertTrue(sent.contains("q%3D1%2B2"))
+            }
+            XCTAssertTrue(logout.contains("state=a%2Bb%20c"))
+        }
+    }
+
     func testLogoutUrlInventsNoStateWhenTheCallerSuppliedNone() async throws {
         try await withServiceClient(router: makeRouter()) { client, _ in
             let url = try await client.logoutURL(idToken: Sensitive("the-id-token"))

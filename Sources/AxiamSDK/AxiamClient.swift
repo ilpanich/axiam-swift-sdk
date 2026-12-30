@@ -1673,7 +1673,7 @@ extension AxiamClient {
         guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
             throw AxiamError.network(NetworkError("\(context): could not build a request URL"))
         }
-        components.queryItems = query
+        components.appendQueryItems(query)
         guard let url = components.url else {
             throw AxiamError.network(NetworkError("\(context): could not build a request URL"))
         }
@@ -1736,10 +1736,7 @@ extension AxiamClient {
         while basePath.hasSuffix("/") { basePath.removeLast() }
         components.percentEncodedPath = basePath + "/" + path
         if !query.isEmpty {
-            components.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
-            // A literal `+` is left as it is above, and a server reads it as a space.
-            components.percentEncodedQuery = components.percentEncodedQuery?
-                .replacingOccurrences(of: "+", with: "%2B")
+            components.appendQueryItems(query.map { URLQueryItem(name: $0.0, value: $0.1) })
         }
         guard let url = components.url else {
             throw AxiamError.network(NetworkError("could not build a request URL for \(path)"))

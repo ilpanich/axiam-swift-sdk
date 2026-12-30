@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed: path and query values
 
+- `logoutURL`, `oidcBegin`, the PAR authorization URL and every other query the SDK writes send a `+`
+  as `%2B`; a `state` or redirect URI containing one no longer arrives with a space. Form bodies did
+  already.
 - A management path value with a reserved character was escaped twice (`/` arrived as `%252F`).
 - A `+` in a management query value was sent as it is, which a server reads as a space.
 
