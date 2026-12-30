@@ -2458,6 +2458,7 @@ let personal = try await client.privacy.downloadExport(token: token)
 try personal.write(to: URL(fileURLWithPath: "export.json"))
 
 // A large export can need a longer requestTimeout: it covers the transfer.
+// A body above 1 GiB is refused with a NetworkError.
 // The audit trail as NDJSON, held in memory; tenants.delete asks for an export made in the last 6 hours.
 let trail = try await client.tenants.exportAudit(tenantID: tenantID)
 try trail.write(to: URL(fileURLWithPath: "audit.ndjson"))

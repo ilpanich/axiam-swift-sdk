@@ -117,9 +117,18 @@ extension AxiamClient {
                     operation: operation, method: method.rawValue,
                     pathTemplate: template, attempt: attempt + 1))
                 let refreshStarted = Date()
-                let retried = try await managementRawSend(
-                    method: method, path: path, query: query, body: body, under: mark,
-                    rawBody: rawBody)
+                let retried: HTTPResponseData
+                do {
+                    retried = try await managementRawSend(
+                        method: method, path: path, query: query, body: body, under: mark,
+                        rawBody: rawBody)
+                } catch {
+                    telemetry.emit(.requestEnd(
+                        operation: operation, method: method.rawValue, pathTemplate: template,
+                        attempt: attempt + 1, status: nil,
+                        duration: Date().timeIntervalSince(refreshStarted), outcome: .failure))
+                    throw error
+                }
                 telemetry.emit(.requestEnd(
                     operation: operation, method: method.rawValue, pathTemplate: template,
                     attempt: attempt + 1, status: retried.status,

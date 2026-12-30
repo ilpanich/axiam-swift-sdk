@@ -124,6 +124,18 @@ final class ExportBytesTests: XCTestCase {
         }
     }
 
+    /// Above 1 GiB the call fails with a clear error instead of trapping in the byte buffer.
+    func testAnExportAboveTheCapIsRefused() async throws {
+        try await withServer(.init(status: 200, body: export, missing: 5 << 30)) { client, _ in
+            do {
+                _ = try await call(client, personal: false)
+                XCTFail("not a value")
+            } catch AxiamError.network(let error) {
+                XCTAssertTrue(String(describing: error).contains("1 GiB"), String(describing: error))
+            }
+        }
+    }
+
     /// The export is not cut at the cap other responses have.
     func testALargeTrailIsReturnedWhole() async throws {
         let large = Data(repeating: UInt8(ascii: "a"), count: 33 * 1024 * 1024)

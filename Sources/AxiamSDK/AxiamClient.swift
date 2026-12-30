@@ -1387,9 +1387,9 @@ public actor AxiamClient {
     /// Send `spec` and commit its response to the session it was sent under.
     private func transmit(_ spec: HTTPRequestSpec, rawBody: Bool = false) async throws -> HTTPResponseData {
         let sent = generation
-        // A raw body (§27.8) is the caller's data: the transport's size cap must not refuse it.
+        // A raw body (§27.8) is the caller's data: it gets a larger cap than an answer the SDK parses.
         let response = rawBody
-            ? try await transport.execute(spec, timeout: config.requestTimeout, maxBodyBytes: .max)
+            ? try await transport.execute(spec, timeout: config.requestTimeout, maxBodyBytes: AsyncHTTPClientTransport.rawBodyCap)
             : try await transport.execute(spec, timeout: config.requestTimeout)
         commit(response, from: spec.url, sentUnder: sent)
         return response

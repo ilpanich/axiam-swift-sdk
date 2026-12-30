@@ -1889,11 +1889,13 @@ RAW_BODY_NOTES = {
         "Returns the export exactly as the server sent it. It is personal data. The link works "
         "once, so the call is sent once and never retried (§16): store the bytes, and request a "
         "new export if the answer was lost. The request timeout covers the transfer, so a large "
-        "export can need a longer `requestTimeout`."),
+        "export can need a longer `requestTimeout`. A body above 1 GiB is refused with a "
+        "`NetworkError`."),
     "tenants.export_audit": (
         "Returns the trail exactly as the server sent it; it holds personal data. The whole trail "
         "is held in memory: for a very large one, send the request yourself and stream it. The "
-        "request timeout covers the transfer, so a large one can need a longer `requestTimeout`."),
+        "request timeout covers the transfer, so a large one can need a longer `requestTimeout`. A "
+        "trail above 1 GiB is refused with a `NetworkError`."),
 }
 
 HTTP_METHOD = {"GET": "get", "POST": "post", "PUT": "put", "PATCH": "patch",

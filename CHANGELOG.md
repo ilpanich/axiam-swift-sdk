@@ -10,10 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed: the two exports return their content (contract 1.76, §27.8)
 
 - `privacy.downloadExport` and `tenants.exportAudit` return `Data`, the body exactly as the server
-  sent it, with no size cap. Before, it was thrown away, and the personal export's link works only once.
+  sent it, up to 1 GiB (above that, a `NetworkError`). Before, it was thrown away, and the personal export's link works only once.
   **Upgrade note:** the return type changed from `Void`; a caller that ignores the result now gets an
   unused-result warning.
 - The download is sent once: no §16 retry.
+- A management call replayed after a `401` that then fails emits its `requestEnd`.
 - A failed download quotes neither the token nor the request URL: transport errors used to name the path.
 - The request timeout covers the transfer: a large export can need a longer `requestTimeout`.
 

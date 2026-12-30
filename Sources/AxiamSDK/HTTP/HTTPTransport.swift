@@ -134,6 +134,9 @@ final class AsyncHTTPClientTransport: HTTPTransport {
         var buffer: ByteBuffer
         do {
             buffer = try await response.body.collect(upTo: maxBodyBytes)
+        } catch let error as NIOTooManyBytesError {
+            let limit = maxBodyBytes == Self.rawBodyCap ? "1 GiB" : "\(maxBodyBytes) bytes"
+            throw AxiamError.network(NetworkError("The response body exceeds the \(limit) limit", cause: error))
         } catch {
             throw AxiamError.network(NetworkError("Failed to read response body", cause: error))
         }
@@ -151,6 +154,10 @@ final class AsyncHTTPClientTransport: HTTPTransport {
             body: Data(bytes)
         )
     }
+
+    /// The cap on a raw body (§27.8): an export is held in memory, and NIO's `ByteBuffer` traps
+    /// above 4 GiB.
+    static let rawBodyCap = 1 << 30
 
     /// A path as an error may quote it: the download token of an export is a secret while the link
     /// is unspent (§27.8, "Raw bodies").
