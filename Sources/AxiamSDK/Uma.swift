@@ -230,7 +230,7 @@ extension AxiamClient {
     public func umaReadResource(pat: Sensitive<String>, id: String) async throws -> UmaResourceSet {
         let configuration = try await umaDiscover()
         let response = try await umaProtectionRequest(
-            method: .get, absoluteURL: umaResourceURL(configuration, id), pat: pat, body: nil)
+            method: .get, absoluteURL: try umaResourceURL(configuration, id), pat: pat, body: nil)
         return try umaResourceSet(from: response)
     }
 
@@ -250,7 +250,7 @@ extension AxiamClient {
         let configuration = try await umaDiscover()
         let body = try encodeUma(resourceSetWire(name: name, type: type, resourceScopes: resourceScopes))
         let response = try await umaProtectionRequest(
-            method: .put, absoluteURL: umaResourceURL(configuration, id), pat: pat, body: body)
+            method: .put, absoluteURL: try umaResourceURL(configuration, id), pat: pat, body: body)
         return try umaResourceSet(from: response)
     }
 
@@ -258,7 +258,7 @@ extension AxiamClient {
     public func umaDeleteResource(pat: Sensitive<String>, id: String) async throws {
         let configuration = try await umaDiscover()
         _ = try await umaProtectionRequest(
-            method: .delete, absoluteURL: umaResourceURL(configuration, id), pat: pat, body: nil)
+            method: .delete, absoluteURL: try umaResourceURL(configuration, id), pat: pat, body: nil)
     }
 
     /// `GET /uma2/rreg/resource_set` (§20.1) — the ids **this client** registered.
@@ -508,7 +508,11 @@ extension AxiamClient {
             resourceScopes: wire.resource_scopes ?? [])
     }
 
-    private func umaResourceURL(_ configuration: Uma2Configuration, _ id: String) -> String {
+    private func umaResourceURL(_ configuration: Uma2Configuration, _ id: String) throws -> String {
+        // An empty id names the collection, and "." or "..", escaped or not, another route.
+        guard !id.isEmpty, id != ".", id != ".." else {
+            throw ManagementChecks.refusal("uma.resource_set", "id must not be empty, \".\" or \"..\"")
+        }
         let escaped = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id
         return configuration.resourceRegistrationEndpoint + "/" + escaped
     }

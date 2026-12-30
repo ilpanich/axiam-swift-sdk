@@ -158,6 +158,38 @@ final class SsfReceiverTests: XCTestCase {
         XCTAssertEqual(second.aud, .array([.string("other"), .string(Self.audience)]))
     }
 
+    /// A stream id that would name another route is refused (contract 1.76).
+    func testAPollOfADotStreamIDSendsNothing() async throws {
+        let transport = RoutedTransport()
+        let receiver = try await makeReceiver(transport)
+        for id in ["", ".", ".."] {
+            do {
+                _ = try await receiver.poll(streamID: id)
+                XCTFail("\"\(id)\" was sent")
+            } catch AxiamError.network(let error) {
+                XCTAssertTrue(error.isValidation, "\"\(id)\"")
+            } catch {
+                XCTFail("\"\(id)\": \(error)")
+            }
+        }
+        XCTAssertEqual(transport.requests.count, 0)
+    }
+
+    /// §12.4 rule 2 (contract 1.76): with two keys listed, either signs a SET and no third does.
+    func testEitherOfTwoListedKeysVerifiesASet() async throws {
+        let first = SetKey.generate(), second = SetKey.generate()
+        let transport = RoutedTransport()
+        transport.route("GET", "/oauth2/jwks", [Self.jwksReply([first, second])])
+        let receiver = try await makeReceiver(transport)
+
+        _ = try await receiver.verifySet(second.signSet(Self.claims()))
+        _ = try await receiver.verifySet(first.signSet(Self.claims()))
+        XCTAssertEqual(transport.requests.count, 1)
+        let refused = await reason(receiver, SetKey.generate().signSet(Self.claims()))
+        XCTAssertNotNil(refused)
+        XCTAssertLessThanOrEqual(transport.requests.count, 2)
+    }
+
     // MARK: - 2. typ, then alg
 
     func testAWrongTypOrAlgIsRefusedInThatOrder() async throws {

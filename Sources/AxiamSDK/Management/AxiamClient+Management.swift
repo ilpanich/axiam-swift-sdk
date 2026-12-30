@@ -154,6 +154,14 @@ extension AxiamClient {
     ) throws -> String {
         var path = template
         for (name, value) in pathParameters {
+            // Encoding leaves dots alone, and a URL parser would then resolve "." and ".."
+            // into another route; an empty segment names another route too.
+            guard !value.isEmpty, value != ".", value != ".." else {
+                throw AxiamError.network(NetworkError(
+                    "\(operation): the {\(name)} path parameter must not be empty, \".\" or "
+                        + "\"..\"; no request was sent.",
+                    statusCode: 400, isValidation: true))
+            }
             path = path.replacingOccurrences(of: "{\(name)}", with: encodeSegment(value))
         }
 

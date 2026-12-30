@@ -153,6 +153,23 @@ final class UmaTests: XCTestCase {
         XCTAssertEqual(transport.count(pathSuffix: "/uma2/rreg/resource_set/\(Self.resourceID)"), 0)
     }
 
+    /// A resource id that would name another route is refused (contract 1.76).
+    func testAResourceIDThatWouldNameAnotherRouteSendsNothing() async throws {
+        let transport = UmaTransport()
+        let client = try makeClient(transport)
+        for id in ["", ".", ".."] {
+            do {
+                try await client.umaDeleteResource(pat: Sensitive(SecretKit.random()), id: id)
+                XCTFail("\"\(id)\" was sent")
+            } catch AxiamError.network(let error) {
+                XCTAssertTrue(error.isValidation, "\"\(id)\"")
+            } catch {
+                XCTFail("\"\(id)\": \(error)")
+            }
+        }
+        XCTAssertEqual(transport.count(pathSuffix: "resource_set"), 0)
+    }
+
     func testReadAndDeleteUseTheirOwnMethods() async throws {
         let transport = UmaTransport()
         transport.rregResponse = .json(200, [
