@@ -247,7 +247,11 @@ final class ReviewFindingsTests: XCTestCase {
             .init(kind: .group, key: "writers", name: "writers",
                   roleBindings: [RoleBindingSpec(role: "editor", inherit: false)]),
         ])
-        let report = try await Task { try await client.manifest.apply(manifest) }.value
+        let apply = Task { try await client.manifest.apply(manifest) }
+        await transport.arrived.wait()
+        apply.cancel()
+        transport.answer.signal()
+        let report = try await apply.value
         XCTAssertNotNil(report.failedBinding, "the cancelled step is still reported as failed")
         XCTAssertEqual(transport.assigns, [true], "the previous binding, inheritable, was assigned again")
     }
@@ -304,13 +308,16 @@ final class ReviewFindingsTests: XCTestCase {
 }
 
 /// A group holds `editor` inheritably; the rebind is cancelled during its first assign, or
-/// during its unassign after the server has carried it out.
+/// during its unassign, whose answer is then lost after the server has carried it out.
 private final class CancellingRebindTransport: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private let stamp: String
     private var recorded: [Bool] = []
     private var attempts = 0
     private let duringUnassign: Bool
+    /// The unassign is here; it is answered (with a lost connection) once `answer` is signalled.
+    let arrived = ProbeLatch()
+    let answer = ProbeLatch()
 
     init(stamp: String, duringUnassign: Bool = false) {
         self.stamp = stamp
@@ -341,8 +348,9 @@ private final class CancellingRebindTransport: HTTPTransport, @unchecked Sendabl
         }
         if spec.method == .delete {
             guard duringUnassign else { return ok("", 204) }
-            withUnsafeCurrentTask { $0?.cancel() }
-            throw AxiamError.network(NetworkError("cancelled"))
+            arrived.signal()
+            await answer.wait()
+            throw AxiamError.network(NetworkError("connection lost"))
         }
         // As the production transport does once the task is cancelled.
         let attempt = lock.locked { () -> Int in attempts += 1; return attempts }

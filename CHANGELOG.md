@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A cancelled `manifest.apply` restores a role binding only when the unassign may have taken
   effect, sends nothing of a rebind cancelled before it began, and reports a failed restore also
   when the cancellation hit the unassign.
+- A cancellation no longer aborts an unassign that was sent: the restore overtook it on the server,
+  was answered `409`, and the subject lost the role. The answer is waited for first.
 - `""`, `"."` and `".."` are refused as path values before the request (management routes, UMA
   resource sets, SSF poll).
 

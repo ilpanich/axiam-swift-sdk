@@ -2746,7 +2746,8 @@ let report = try await client.manifest.apply(manifest)
   calls, the subject holds neither until the next `apply`, and losing a role that carries a deny
   widens its access**: run `apply` again, and do not treat an interrupted one as harmless.
   **Cancelling `apply` during the pair** (contract 1.76) does not leave the subject without the
-  role: the previous binding is restored by a task the cancellation does not reach, each request
+  role: an unassign that was sent is not aborted but waited for, and then
+  the previous binding is restored by a task the cancellation does not reach, each request
   bounded by `requestTimeout`. Nothing is restored after a definite refusal of the unassign.
   Closing the client, signing out or signing in as somebody else ends the pair too, and what is
   left of it is refused locally: wait for `apply` before you close or sign out.

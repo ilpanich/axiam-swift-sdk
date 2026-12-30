@@ -1399,22 +1399,27 @@ public struct ManifestApi: Sendable {
             }
             // Nothing of the pair is sent for a caller that has already given up.
             try Task.checkCancellation()
-            let removed: Bool
-            do {
-                removed = try await unassignForPlan(
+            // In a task of its own too: an aborted request is not undone, and a restore sent while
+            // the server still works on the unassign is overtaken by it. The answer is waited for,
+            // up to the request timeout.
+            let sent = await Task {
+                try await unassignForPlan(
                     subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
                     resourceID: change.serverResourceID)
-            } catch {
-                // A cancelled caller never heard the answer, so the server may have carried the
-                // unassign out. A definite refusal removed nothing and is not restored.
+            }.result
+            let removed: Bool
+            switch sent {
+            case .success(let answer):
+                removed = answer
+            case .failure(let error):
+                // Without the answer the server may have carried the unassign out. A definite
+                // refusal removed nothing and is not restored.
                 guard Task.isCancelled, Self.mayHaveBeenRemoved(error) else { throw error }
                 switch await restore() {
                 case .success:
                     throw BindingApplyFailure(restored: true, underlying: error)
-                case .failure(let restoreError) where Self.isAlreadyBound(restoreError):
-                    // The binding was never removed.
-                    throw BindingApplyFailure(restored: true, underlying: error)
                 case .failure(let restoreError):
+                    // A `409` too: the removal may still follow it.
                     throw BindingApplyFailure(
                         restored: false, underlying: error, restoreError: restoreError)
                 }

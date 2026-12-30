@@ -225,8 +225,40 @@ final class Contract176Tests: XCTestCase {
         if cancelWhenHeld {
             await transport.arrived.wait()
             apply.cancel()
+            transport.release()
         }
         return try await apply.value
+    }
+
+    /// §27.6.1: an aborted request is not undone, so the unassign's answer is waited for.
+    func testNothingIsSentUntilAHeldUnassignIsAnswered() async throws {
+        let transport = HoldingTransport(kind: "groups", hold: .delete)
+        let config = try AxiamConfig(
+            baseURL: URL(string: "https://iam.example.com")!, tenantID: ManagementFixture.tenantID,
+            orgID: ManagementFixture.orgID, retryEnabled: false)
+        let client = AxiamClient(config: config, transport: transport)
+        _ = try await client.login(email: "a@b.c", password: testPassword)
+        let manifest = Self.held
+        let apply = Task { try await client.manifest.apply(manifest) }
+        await transport.arrived.wait()
+        let sent = transport.requests
+
+        apply.cancel()
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        XCTAssertEqual(transport.requests, sent)
+        transport.release()
+        let report = try await apply.value
+        XCTAssertEqual(report.failedBinding?.restored, true)
+        XCTAssertEqual(transport.assigns.map(\.inherit), [true])
+    }
+
+    /// The restore's `409` after an unanswered unassign says the binding was there then only.
+    func testARestoreRefusedAsAlreadyBoundAfterAnUnknownOutcomeIsNotASuccess() async throws {
+        let transport = HoldingTransport(kind: "groups", unassignStatus: 503, assignStatus: 409)
+        let report = try await rebind(transport)
+        XCTAssertEqual(report.failedBinding?.restored, false)
+        XCTAssertNotNil(report.restoreError)
     }
 
     func testCancellingWhileEitherCallIsHeldRestoresForEverySubjectKind() async throws {
@@ -244,7 +276,7 @@ final class Contract176Tests: XCTestCase {
     func testADefiniteRefusalOfTheUnassignIsNotRestoredForACancelledCaller() async throws {
         for status in [400, 403, 409, 429] {
             let transport = HoldingTransport(kind: "groups", unassignStatus: status)
-            let report = try await rebind(transport, cancelWhenHeld: false)
+            let report = try await rebind(transport)
             XCTAssertNotNil(report.failedBinding, "\(status)")
             XCTAssertEqual(transport.assigns.count, 0, "\(status)")
         }
@@ -253,7 +285,7 @@ final class Contract176Tests: XCTestCase {
     func testAnUnknownOutcomeOfTheUnassignIsRestoredForACancelledCaller() async throws {
         for status in [408, 503] {
             let transport = HoldingTransport(kind: "groups", unassignStatus: status)
-            let report = try await rebind(transport, cancelWhenHeld: false)
+            let report = try await rebind(transport)
             XCTAssertEqual(report.failedBinding?.restored, true, "\(status)")
             XCTAssertEqual(transport.assigns.count, 1, "\(status)")
         }
@@ -272,6 +304,7 @@ final class Contract176Tests: XCTestCase {
         await transport.arrived.wait()
         try? await client.close()
         apply.cancel()
+        transport.release()
 
         let report = try await apply.value
 
@@ -303,8 +336,8 @@ final class Contract176Tests: XCTestCase {
 }
 
 /// `writers` (a group) or `robot` (a service account) holds `editor` inheritably and the manifest
-/// states it non-inheritably, so the apply rebinds it. One call can be held until the caller is
-/// cancelled, as the production transport holds a request the server never answers.
+/// states it non-inheritably, so the apply rebinds it. One call can be held, as the production
+/// transport holds a request: an unassign until ``release()``, any other until it is aborted.
 private final class HoldingTransport: HTTPTransport, @unchecked Sendable {
     let arrived = ProbeLatch()
 
@@ -315,25 +348,31 @@ private final class HoldingTransport: HTTPTransport, @unchecked Sendable {
     private let assignStatus: Int
     private let cancelOnRoleRead: Bool
     private var removed = 0
+    private var released = false
+    private var seen = 0
     private var recorded: [(inherit: Bool, timeout: TimeInterval)] = []
 
-    /// `unassignStatus` cancels the caller and answers the unassign with that status.
+    /// `unassignStatus` answers the unassign with that status once ``release()`` is called.
     init(
         kind: String, hold: HTTPRequestMethod? = nil, unassignStatus: Int? = nil,
         assignStatus: Int = 204, cancelOnRoleRead: Bool = false
     ) {
         self.kind = kind
-        self.hold = hold
+        // The status is answered after the caller was cancelled.
+        self.hold = unassignStatus == nil ? hold : .delete
         self.unassignStatus = unassignStatus
         self.assignStatus = assignStatus
         self.cancelOnRoleRead = cancelOnRoleRead
     }
 
     var unassigns: Int { lock.locked { removed } }
+    var requests: Int { lock.locked { seen } }
+    func release() { lock.locked { released = true } }
     /// Every assign that was answered.
     var assigns: [(inherit: Bool, timeout: TimeInterval)] { lock.locked { recorded } }
 
     func execute(_ spec: HTTPRequestSpec, timeout: TimeInterval) async throws -> HTTPResponseData {
+        lock.locked { seen += 1 }
         let path = spec.url.path
         func answer(_ text: String, _ status: Int = 200) -> HTTPResponseData {
             HTTPResponseData(status: status, headers: [], body: Data(text.utf8))
@@ -373,12 +412,13 @@ private final class HoldingTransport: HTTPTransport, @unchecked Sendable {
         }
         if held {
             arrived.signal()
-            try await Task.sleep(nanoseconds: 3_600_000_000_000)
+            while spec.method != .delete || !lock.locked({ released }) {
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
         }
         if spec.method == .delete {
             lock.locked { removed += 1 }
             if let unassignStatus {
-                withUnsafeCurrentTask { $0?.cancel() }
                 return answer("{}", unassignStatus)
             }
             return answer("", 204)
