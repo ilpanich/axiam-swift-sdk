@@ -128,6 +128,7 @@ extension SetDirectoryConfig {
             groupNestingDepth: config.groupNestingDepth,
             jitProvisioning: config.jitProvisioning,
             kind: config.kind,
+            linkDeletionGraceDays: config.linkDeletionGraceDays,
             startTLS: config.startTLS,
             syncIntervalSecs: config.syncIntervalSecs,
             trustAnchorsPEM: config.trustAnchorsPEM,
