@@ -6,6 +6,10 @@ import Foundation
 /// - ``AuthzError`` → 403 `authorization_denied`.
 /// - ``NetworkError`` → **fail closed** with 503 `authz_unavailable` (§11.2 rule 5); never allow
 ///   on transport failure.
+///
+/// Answer the caller with a fixed body. An error's message says which check failed, and may quote
+/// the transport when the signing keys could not be fetched: it is for your log, never for the
+/// response.
 public typealias AxiamGuardHandler = @Sendable (AxiamRequestContext) async throws -> AxiamUser
 
 /// Declarative authorization helper factories (§11 of CONTRACT.md).

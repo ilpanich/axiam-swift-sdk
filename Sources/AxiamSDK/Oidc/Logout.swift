@@ -44,15 +44,14 @@ extension AxiamClient {
         guard var components = URLComponents(string: endpoint) else {
             throw AxiamError.network(NetworkError("invalid end_session_endpoint in the discovery document"))
         }
-        var query = components.queryItems ?? []
-        query.append(URLQueryItem(name: "id_token_hint", value: idToken.wrapped))
+        var query = [URLQueryItem(name: "id_token_hint", value: idToken.wrapped)]
         if let postLogoutRedirectURI {
             query.append(URLQueryItem(name: "post_logout_redirect_uri", value: postLogoutRedirectURI))
         }
         if let state {
             query.append(URLQueryItem(name: "state", value: state))
         }
-        components.queryItems = query
+        components.appendQueryItems(query)
         guard let url = components.url else {
             throw AxiamError.network(NetworkError("could not build the logout URL"))
         }

@@ -856,6 +856,16 @@ public actor AxiamClient {
         sessionReplaced()
     }
 
+    /// Drops the device token when it belongs to this service account, whose secret this client
+    /// has just rotated: the server no longer accepts it (§27.18 (b)).
+    func dropDeviceToken(of serviceAccountID: String) {
+        guard let held = session.deviceAccessToken,
+              let subject = SessionState.claims(of: held.wrapped)["sub"] as? String,
+              subject.caseInsensitiveCompare(serviceAccountID) == .orderedSame
+        else { return }
+        endSession()
+    }
+
     /// Ends the session: nothing of it is kept.
     private func endSession() {
         session = SessionState()
@@ -1369,15 +1379,18 @@ public actor AxiamClient {
     /// ``rawSend(method:path:body:)`` and the §27 management path (which builds its own URL,
     /// query string included) both end here.
     func executeRequest(
-        method: HTTPRequestMethod, url: URL, body: Data?
+        method: HTTPRequestMethod, url: URL, body: Data?, rawBody: Bool = false
     ) async throws -> HTTPResponseData {
-        try await transmit(requestSpec(method: method, url: url, body: body))
+        try await transmit(requestSpec(method: method, url: url, body: body), rawBody: rawBody)
     }
 
     /// Send `spec` and commit its response to the session it was sent under.
-    private func transmit(_ spec: HTTPRequestSpec) async throws -> HTTPResponseData {
+    private func transmit(_ spec: HTTPRequestSpec, rawBody: Bool = false) async throws -> HTTPResponseData {
         let sent = generation
-        let response = try await transport.execute(spec, timeout: config.requestTimeout)
+        // A raw body (§27.8) is the caller's data: it gets a larger cap than an answer the SDK parses.
+        let response = rawBody
+            ? try await transport.execute(spec, timeout: config.requestTimeout, maxBodyBytes: AsyncHTTPClientTransport.rawBodyCap)
+            : try await transport.execute(spec, timeout: config.requestTimeout)
         commit(response, from: spec.url, sentUnder: sent)
         return response
     }
@@ -1663,7 +1676,7 @@ extension AxiamClient {
         guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
             throw AxiamError.network(NetworkError("\(context): could not build a request URL"))
         }
-        components.queryItems = query
+        components.appendQueryItems(query)
         guard let url = components.url else {
             throw AxiamError.network(NetworkError("\(context): could not build a request URL"))
         }
@@ -1715,20 +1728,44 @@ extension AxiamClient {
         path: String,
         query: [(String, String)],
         body: Data?,
-        under mark: SessionMark
+        under mark: SessionMark,
+        rawBody: Bool = false,
+        authenticated: Bool = true
     ) async throws -> HTTPResponseData {
-        let base = config.baseURL.appendingPathComponent(path)
-        guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
-            throw AxiamError.network(NetworkError("could not build a request URL for \(path)"))
+        guard var components = URLComponents(url: config.baseURL, resolvingAgainstBaseURL: false) else {
+            throw AxiamError.network(NetworkError("could not build a request URL for \(AsyncHTTPClientTransport.loggable(path))"))
         }
+        // `path` arrives with its segments already escaped; `appendingPathComponent` would
+        // escape every `%` a second time.
+        var basePath = components.percentEncodedPath
+        while basePath.hasSuffix("/") { basePath.removeLast() }
+        components.percentEncodedPath = basePath + "/" + path
         if !query.isEmpty {
-            components.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
+            components.appendQueryItems(query.map { URLQueryItem(name: $0.0, value: $0.1) })
         }
         guard let url = components.url else {
-            throw AxiamError.network(NetworkError("could not build a request URL for \(path)"))
+            throw AxiamError.network(NetworkError("could not build a request URL for \(AsyncHTTPClientTransport.loggable(path))"))
         }
 
-        return try await executeRequest(method: method, url: url, body: body)
+        guard session.active else {
+            // §27.4 rule 1: the session can end between two attempts of one call.
+            guard !authenticated else {
+                throw AxiamError.auth(AuthError("The session ended; the request was not sent again."))
+            }
+            // An anonymous call carries nothing left over from an earlier session, and its answer
+            // is detached: nothing of it is stored.
+            var bare = SessionState()
+            bare.cookies = session.cookies
+            bare.cookies.removeSessionCookies()
+            let spec = requestSpec(
+                method: method, url: url, body: body, from: bare, actingHeader: actingTenantHeader)
+            return rawBody
+                ? try await transport.execute(
+                    spec, timeout: config.requestTimeout, maxBodyBytes: AsyncHTTPClientTransport.rawBodyCap)
+                : try await transport.execute(spec, timeout: config.requestTimeout)
+        }
+
+        return try await executeRequest(method: method, url: url, body: body, rawBody: rawBody)
     }
 
     /// Whether this client holds a session — §27.4 rule 1's precondition, and the guard on

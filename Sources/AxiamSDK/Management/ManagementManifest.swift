@@ -385,6 +385,10 @@ public struct ApplyReport: Sendable {
     public let failedBinding: BindingOutcome?
     /// Why the binding failed.
     public let bindingFailure: String
+    /// The restore's own error (§27.6.1), when a failed `rebind` could not put the previous
+    /// binding back either (``BindingOutcome/restored`` is `false`). `nil` otherwise. The
+    /// failed assign's error is ``bindingFailure``, not this one.
+    public let restoreError: (any Error)?
     /// Binding changes never attempted, because of `failedBinding`.
     public let remainingBindings: [BindingChange]
     /// §27.6.2 `network` actions that succeeded, in order — run only once every entity change and
@@ -427,7 +431,8 @@ public struct ApplyReport: Sendable {
         failedNetwork: NetworkChange? = nil,
         networkFailure: String = "",
         networkFailureError: AxiamError? = nil,
-        remainingNetwork: [NetworkChange] = []
+        remainingNetwork: [NetworkChange] = [],
+        restoreError: (any Error)? = nil
     ) {
         self.applied = applied
         self.failed = failed
@@ -442,6 +447,7 @@ public struct ApplyReport: Sendable {
         self.networkFailure = networkFailure
         self.networkFailureError = networkFailureError
         self.remainingNetwork = remainingNetwork
+        self.restoreError = restoreError
     }
 
     /// True when every planned change landed — entities, bindings AND `network` actions.
@@ -902,6 +908,10 @@ public struct ManifestApi: Sendable {
     /// groups, service accounts, in that order) runs to completion FIRST; role bindings
     /// run only afterward, because a binding names a role and a subject that this same
     /// apply may just have created.
+    ///
+    /// A cancelled call restores a role binding it was in the middle of replacing (§27.6.1).
+    /// Closing the client, signing out or signing in as somebody else ends that too, and what is
+    /// left of it is refused locally: wait for this call before you close or sign out.
     public func apply(_ manifest: Manifest) async throws -> ApplyReport {
         try await SessionPin.$current.withValue(SessionPin.current ?? SessionPin()) {
             try await computeAndApply(manifest)
@@ -951,7 +961,8 @@ public struct ManifestApi: Sendable {
                         ? "; the previous assignment was already gone; the subject holds no such binding"
                         : ""),
                     remainingBindings: Array(pendingBindings[(index + 1)...]),
-                    remainingNetwork: computed.pendingNetwork)
+                    remainingNetwork: computed.pendingNetwork,
+                    restoreError: error.restoreError)
             } catch {
                 var failure = String(describing: error)
                 // A server older than AXIAM 1.8.0 keys an assignment on (subject, role) alone.
@@ -997,6 +1008,7 @@ public struct ManifestApi: Sendable {
     private struct BindingApplyFailure: Error {
         let restored: Bool?
         let underlying: Error
+        var restoreError: (any Error)?
     }
 
     /// Validate a manifest without contacting the server.
@@ -1374,9 +1386,44 @@ public struct ManifestApi: Sendable {
             // unassign, then assign, and the subject holds no such role between the two
             // calls. If the assign fails, the SDK MUST attempt to assign the previous
             // binding again... and report both outcomes."
-            let removed = try await unassignForPlan(
-                subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
-                resourceID: change.serverResourceID)
+            // Restores the previous binding exactly as it was, in a task of its own: a caller
+            // cancelled during this rebind must not leave the subject without the role. The
+            // task keeps the session pin, and each request is bounded by the request timeout.
+            let restore: @Sendable () async -> Result<Void, any Error> = {
+                await Task {
+                    try await assign(
+                        subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
+                        resourceID: change.serverResourceID,
+                        inherit: change.serverInherit, tenantScope: change.serverTenantScope)
+                }.result
+            }
+            // Nothing of the pair is sent for a caller that has already given up.
+            try Task.checkCancellation()
+            // In a task of its own too: an aborted request is not undone, and a restore sent while
+            // the server still works on the unassign is overtaken by it. The answer is waited for,
+            // up to the request timeout.
+            let sent = await Task {
+                try await unassignForPlan(
+                    subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
+                    resourceID: change.serverResourceID)
+            }.result
+            let removed: Bool
+            switch sent {
+            case .success(let answer):
+                removed = answer
+            case .failure(let error):
+                // Without the answer the server may have carried the unassign out. A definite
+                // refusal removed nothing and is not restored.
+                guard Task.isCancelled, Self.mayHaveBeenRemoved(error) else { throw error }
+                switch await restore() {
+                case .success:
+                    throw BindingApplyFailure(restored: true, underlying: error)
+                case .failure(let restoreError):
+                    // A `409` too: the removal may still follow it.
+                    throw BindingApplyFailure(
+                        restored: false, underlying: error, restoreError: restoreError)
+                }
+            }
             do {
                 let resourceID = try change.binding.resource.map { try resolvedOrThrow($0, entityIDs: entityIDs) }
                 try await assign(
@@ -1391,27 +1438,36 @@ public struct ManifestApi: Sendable {
             } catch {
                 // Nothing was removed by this run, so there is nothing to restore.
                 guard removed else { throw BindingApplyFailure(restored: nil, underlying: error) }
-                // Restore the previous binding exactly as it was. A failure restoring
-                // it too is reported (`restored: false`) rather than thrown again: the
-                // ORIGINAL assign failure is the one the caller needs to see and fix.
-                // In a task of its own: a caller cancelled between the two calls above must
-                // not leave the subject without the role. The task keeps the session pin.
-                let restore = Task {
-                    try await assign(
-                        subjectKind: change.subjectKind, subjectID: subjectID, roleID: roleID,
-                        resourceID: change.serverResourceID,
-                        inherit: change.serverInherit, tenantScope: change.serverTenantScope)
-                }
-                do {
-                    try await restore.value
+                // A failure restoring it is reported (`restored: false`, with its error) rather
+                // than thrown: the ORIGINAL assign failure is the one the caller needs to see
+                // and fix.
+                switch await restore() {
+                case .success:
                     throw BindingApplyFailure(restored: true, underlying: error)
-                } catch let failure as BindingApplyFailure {
-                    throw failure
-                } catch {
-                    throw BindingApplyFailure(restored: false, underlying: error)
+                case .failure(let restoreError)
+                    where Task.isCancelled && Self.isAlreadyBound(restoreError):
+                    throw BindingApplyFailure(restored: true, underlying: error)
+                case .failure(let restoreError):
+                    throw BindingApplyFailure(
+                        restored: false, underlying: error, restoreError: restoreError)
                 }
             }
         }
+    }
+
+    /// Whether a failed unassign leaves it unknown that nothing was removed: no answer, a `408`
+    /// or a `5xx`. Every other answer, and a refusal by this client, is definite.
+    private static func mayHaveBeenRemoved(_ error: any Error) -> Bool {
+        if error is CancellationError { return true }
+        guard case .network(let failed)? = error as? AxiamError, !failed.isValidation else { return false }
+        guard let status = failed.statusCode else { return true }
+        return status == 408 || status >= 500
+    }
+
+    /// The `409` of an assign that already exists.
+    private static func isAlreadyBound(_ error: any Error) -> Bool {
+        if case .authz(let denied)? = error as? AxiamError { return denied.managementFailure == .conflict }
+        return false
     }
 
     /// `entityIDs[key]`, or a `ManifestError` naming the missing resource — used only for

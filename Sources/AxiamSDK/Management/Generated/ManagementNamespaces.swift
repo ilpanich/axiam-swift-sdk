@@ -4,7 +4,7 @@
 
 import Foundation
 
-// CONTRACT.md §27 namespace handles — 207 operations across 29 of them.
+// CONTRACT.md §27 namespace handles — 216 operations across 30 of them.
 //
 // §27.2 rule 1: a handle is cheap and stateless. It holds the client and a scope of two
 // optional strings, acquiring one performs no I/O, and every accessor below builds a fresh one
@@ -268,15 +268,20 @@ public struct TenantsApi: Sendable {
 
     /// `POST /api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export`
     ///
+    /// Returns the trail exactly as the server sent it; it holds personal data. The whole trail
+    /// is held in memory: for a very large one, send the request yourself and stream it. The
+    /// request timeout covers the transfer, so a large one can need a longer `requestTimeout`.
+    /// A trail above 1 GiB is refused with a `NetworkError`.
+    ///
     /// For organization-level principals only: a tenant-level caller is `403` whatever its
     /// roles grant (§34.11 (b)). So is one whose reach does not cover the tenant.
     ///
     /// - Parameter tenantID: The `{tenant_id}` path parameter.
-    public func exportAudit(tenantID: String) async throws {
+    public func exportAudit(tenantID: String) async throws -> Data {
         let pathParameters = ["tenant_id": tenantID]
         let query: [(String, String)] = []
         let payload: Data? = nil
-        let data = try await client.managementSend(
+        return try await client.managementSend(
             operation: "tenants.export_audit",
             method: .post,
             template: "/api/v1/organizations/{org_id}/tenants/{tenant_id}/audit-export",
@@ -284,10 +289,8 @@ public struct TenantsApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
-        // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
-        // server that started sending one does not silently change what this returns.
-        _ = data
+            implicitTenant: false,
+            rawBody: true)
     }
 
 }
@@ -2127,6 +2130,8 @@ public struct ServiceAccountsApi: Sendable {
             body: payload,
             scope: scope,
             implicitTenant: false)
+        // The held token of the rotated account is no longer accepted (ENDS_TOKENS_OF).
+        await client.dropDeviceToken(of: saID)
         return try ManagementCodec.decode(RotateSecretResponse.self, from: data)
     }
 
@@ -3742,6 +3747,195 @@ public struct EmailConfigApi: Sendable {
             scope: scope,
             implicitTenant: true)
         return try ManagementCodec.decode(EmailTestResult.self, from: data)
+    }
+
+}
+
+/// The texts of AXIAM's mails (contract 1.76, §27.18 (f)): the effective template of each kind,
+/// and its replacement at organization level or per tenant.
+public struct EmailTemplatesApi: Sendable {
+    private let client: AxiamClient
+    private let scope: CallScope
+
+    init(client: AxiamClient, scope: CallScope) {
+        self.client = client
+        self.scope = scope
+    }
+
+    /// This namespace scoped to a different organization (§27.4 rule 3).
+    ///
+    /// Returns a NEW handle. A handle that repointed itself would mean an unrelated code path
+    /// re-scoping a shared object could send this one's next WRITE to somebody else's
+    /// organization.
+    public func inOrg(_ orgID: String) -> EmailTemplatesApi {
+        EmailTemplatesApi(client: client, scope: scope.withOrg(orgID))
+    }
+
+    /// This namespace scoped to a different tenant (§27.4 rule 3).
+    ///
+    /// Returns a NEW handle, for the same reason `inOrg(_:)` does.
+    public func forTenant(_ tenantID: String) -> EmailTemplatesApi {
+        EmailTemplatesApi(client: client, scope: scope.withTenant(tenantID))
+    }
+
+    /// `GET /api/v1/organizations/{org_id}/email-templates`
+    public func listOrg() async throws -> [EmailTemplateView] {
+        let pathParameters: [String: String] = [:]
+        let query: [(String, String)] = []
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "email_templates.list_org",
+            method: .get,
+            template: "/api/v1/organizations/{org_id}/email-templates",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        return try ManagementCodec.decode([EmailTemplateView].self, from: data)
+    }
+
+    /// `GET /api/v1/organizations/{org_id}/email-templates/{kind}`
+    ///
+    /// - Parameter kind: The `{kind}` path parameter.
+    public func getOrg(kind: String) async throws -> EmailTemplateView {
+        let pathParameters = ["kind": kind]
+        let query: [(String, String)] = []
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "email_templates.get_org",
+            method: .get,
+            template: "/api/v1/organizations/{org_id}/email-templates/{kind}",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        return try ManagementCodec.decode(EmailTemplateView.self, from: data)
+    }
+
+    /// `PUT /api/v1/organizations/{org_id}/email-templates/{kind}`
+    ///
+    /// - Parameter kind: The `{kind}` path parameter.
+    /// - Parameter body: The request body.
+    public func setOrg(
+        kind: String,
+        body: SetEmailTemplateRequest
+    ) async throws -> EmailTemplateView {
+        let pathParameters = ["kind": kind]
+        let query: [(String, String)] = []
+        let payload = try ManagementCodec.encode(body)
+        let data = try await client.managementSend(
+            operation: "email_templates.set_org",
+            method: .put,
+            template: "/api/v1/organizations/{org_id}/email-templates/{kind}",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        return try ManagementCodec.decode(EmailTemplateView.self, from: data)
+    }
+
+    /// `DELETE /api/v1/organizations/{org_id}/email-templates/{kind}`
+    ///
+    /// - Parameter kind: The `{kind}` path parameter.
+    public func deleteOrg(kind: String) async throws {
+        let pathParameters = ["kind": kind]
+        let query: [(String, String)] = []
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "email_templates.delete_org",
+            method: .delete,
+            template: "/api/v1/organizations/{org_id}/email-templates/{kind}",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
+        // server that started sending one does not silently change what this returns.
+        _ = data
+    }
+
+    /// `GET /api/v1/tenants/{tenant_id}/email-templates`
+    public func listTenant() async throws -> [EmailTemplateView] {
+        let pathParameters: [String: String] = [:]
+        let query: [(String, String)] = []
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "email_templates.list_tenant",
+            method: .get,
+            template: "/api/v1/tenants/{tenant_id}/email-templates",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: true)
+        return try ManagementCodec.decode([EmailTemplateView].self, from: data)
+    }
+
+    /// `GET /api/v1/tenants/{tenant_id}/email-templates/{kind}`
+    ///
+    /// - Parameter kind: The `{kind}` path parameter.
+    public func getTenant(kind: String) async throws -> EmailTemplateView {
+        let pathParameters = ["kind": kind]
+        let query: [(String, String)] = []
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "email_templates.get_tenant",
+            method: .get,
+            template: "/api/v1/tenants/{tenant_id}/email-templates/{kind}",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: true)
+        return try ManagementCodec.decode(EmailTemplateView.self, from: data)
+    }
+
+    /// `PUT /api/v1/tenants/{tenant_id}/email-templates/{kind}`
+    ///
+    /// - Parameter kind: The `{kind}` path parameter.
+    /// - Parameter body: The request body.
+    public func setTenant(
+        kind: String,
+        body: SetEmailTemplateRequest
+    ) async throws -> EmailTemplateView {
+        let pathParameters = ["kind": kind]
+        let query: [(String, String)] = []
+        let payload = try ManagementCodec.encode(body)
+        let data = try await client.managementSend(
+            operation: "email_templates.set_tenant",
+            method: .put,
+            template: "/api/v1/tenants/{tenant_id}/email-templates/{kind}",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: true)
+        return try ManagementCodec.decode(EmailTemplateView.self, from: data)
+    }
+
+    /// `DELETE /api/v1/tenants/{tenant_id}/email-templates/{kind}`
+    ///
+    /// - Parameter kind: The `{kind}` path parameter.
+    public func deleteTenant(kind: String) async throws {
+        let pathParameters = ["kind": kind]
+        let query: [(String, String)] = []
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "email_templates.delete_tenant",
+            method: .delete,
+            template: "/api/v1/tenants/{tenant_id}/email-templates/{kind}",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: true)
+        // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
+        // server that started sending one does not silently change what this returns.
+        _ = data
     }
 
 }
@@ -5690,15 +5884,21 @@ public struct PrivacyApi: Sendable {
 
     /// `GET /api/v1/account/export/{token}`
     ///
+    /// Returns the export exactly as the server sent it. It is personal data. The link works
+    /// once, so the call is sent once and never retried (§16): store the bytes, and request a
+    /// new export if the answer was lost. The request timeout covers the transfer, so a large
+    /// export can need a longer `requestTimeout`. A body above 1 GiB is refused with a
+    /// `NetworkError`.
+    ///
     /// Takes a console sign-in only: a token minted for an OAuth2 client is `403` (§34.11 (a)).
     /// A relying party sends its user to the AXIAM console.
     ///
     /// - Parameter token: The `{token}` path parameter.
-    public func downloadExport(token: String) async throws {
+    public func downloadExport(token: String) async throws -> Data {
         let pathParameters = ["token": token]
         let query: [(String, String)] = []
         let payload: Data? = nil
-        let data = try await client.managementSend(
+        return try await client.managementSend(
             operation: "privacy.download_export",
             method: .get,
             template: "/api/v1/account/export/{token}",
@@ -5706,10 +5906,9 @@ public struct PrivacyApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
-        // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
-        // server that started sending one does not silently change what this returns.
-        _ = data
+            implicitTenant: false,
+            sentOnce: true,
+            rawBody: true)
     }
 
     /// `POST /api/v1/account/delete`
@@ -5738,6 +5937,8 @@ public struct PrivacyApi: Sendable {
     ///
     /// `GET /api/v1/auth/account/delete/cancel`
     ///
+    /// Needs no session: it is sent without one (§27.4 rule 1).
+    ///
     /// - Parameter token: The required `token` query parameter.
     public func cancelDelete(token: String) async throws {
         let pathParameters: [String: String] = [:]
@@ -5752,7 +5953,9 @@ public struct PrivacyApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
+            implicitTenant: false,
+            sentOnce: true,
+            authenticated: false)
         // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
         // server that started sending one does not silently change what this returns.
         _ = data
@@ -5775,6 +5978,35 @@ public struct PrivacyApi: Sendable {
             scope: scope,
             implicitTenant: false)
         return try ManagementCodec.decode([ConsentView].self, from: data)
+    }
+
+    /// `GET /api/v1/account/consents/oidc-client` — what the consent screen shows.
+    ///
+    /// `GET /api/v1/account/consents/oidc-client`
+    ///
+    /// - Parameter clientID: The required `client_id` query parameter.
+    /// - Parameter redirectURI: The optional `redirect_uri` query parameter.
+    public func getOIDCConsentClient(
+        clientID: String,
+        redirectURI: String? = nil
+    ) async throws -> ConsentClientInfo {
+        let pathParameters: [String: String] = [:]
+        var query: [(String, String)] = []
+        query.append(("client_id", clientID))
+        if let redirectURI = redirectURI {
+            query.append(("redirect_uri", redirectURI))
+        }
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "privacy.get_oidc_consent_client",
+            method: .get,
+            template: "/api/v1/account/consents/oidc-client",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        return try ManagementCodec.decode(ConsentClientInfo.self, from: data)
     }
 
     /// `POST /api/v1/account/consents/oidc-scopes` — record a scope-release consent.
@@ -5861,6 +6093,8 @@ public struct PlatformApi: Sendable {
     /// `GET /health` — liveness probe. Always returns 200.
     ///
     /// `GET /health`
+    ///
+    /// Needs no session: it is sent without one (§27.4 rule 1).
     public func health() async throws -> HealthResponse {
         let pathParameters: [String: String] = [:]
         let query: [(String, String)] = []
@@ -5873,13 +6107,16 @@ public struct PlatformApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
+            implicitTenant: false,
+            authenticated: false)
         return try ManagementCodec.decode(HealthResponse.self, from: data)
     }
 
     /// `GET /ready` — readiness probe. Checks DB connectivity.
     ///
     /// `GET /ready`
+    ///
+    /// Needs no session: it is sent without one (§27.4 rule 1).
     public func ready() async throws -> ReadyResponse {
         let pathParameters: [String: String] = [:]
         let query: [(String, String)] = []
@@ -5892,7 +6129,8 @@ public struct PlatformApi: Sendable {
             query: query,
             body: payload,
             scope: scope,
-            implicitTenant: false)
+            implicitTenant: false,
+            authenticated: false)
         return try ManagementCodec.decode(ReadyResponse.self, from: data)
     }
 
@@ -6037,6 +6275,12 @@ public struct ManagementApi: Sendable {
     /// tenant.
     public var emailConfig: EmailConfigApi {
         EmailConfigApi(client: client, scope: scope)
+    }
+
+    /// The texts of AXIAM's mails (contract 1.76, §27.18 (f)): the effective template of each
+    /// kind, and its replacement at organization level or per tenant.
+    public var emailTemplates: EmailTemplatesApi {
+        EmailTemplatesApi(client: client, scope: scope)
     }
 
     /// A tenant's LDAP / Active Directory identity source (CONTRACT §30): the one
@@ -6229,6 +6473,12 @@ extension AxiamClient {
     /// tenant.
     public nonisolated var emailConfig: EmailConfigApi {
         EmailConfigApi(client: self, scope: CallScope())
+    }
+
+    /// The texts of AXIAM's mails (contract 1.76, §27.18 (f)): the effective template of each
+    /// kind, and its replacement at organization level or per tenant.
+    public nonisolated var emailTemplates: EmailTemplatesApi {
+        EmailTemplatesApi(client: self, scope: CallScope())
     }
 
     /// A tenant's LDAP / Active Directory identity source (CONTRACT §30): the one

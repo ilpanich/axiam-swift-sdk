@@ -828,9 +828,9 @@ extension AxiamClient {
         var unreserved = CharacterSet.alphanumerics
         unreserved.insert(charactersIn: "-._~")
         guard let escaped = streamID.addingPercentEncoding(withAllowedCharacters: unreserved),
-              !escaped.isEmpty
+              !escaped.isEmpty, streamID != ".", streamID != ".."
         else {
-            throw ManagementChecks.refusal("ssf.poll", "stream_id is empty")
+            throw ManagementChecks.refusal("ssf.poll", "stream_id is empty, \".\" or \"..\"")
         }
         var root = config.baseURL.absoluteString
         while root.hasSuffix("/") { root.removeLast() }

@@ -28,6 +28,8 @@ extension AxiamClient {
     ///     password, which a refresh does not cure and which counts against the tenant's
     ///     lockout policy, so the §9 refresh-then-retry is skipped for it and the `401` is
     ///     surfaced after exactly one request.
+    ///   - authenticated: `false` for an operation the registry marks as needing no session
+    ///     (§27.4 rule 1). Without one it is sent bare, and its `401` starts no refresh.
     func managementSend(
         operation: String,
         method: HTTPRequestMethod,
@@ -37,15 +39,18 @@ extension AxiamClient {
         body: Data? = nil,
         scope: CallScope,
         implicitTenant: Bool,
-        carriesPassword: Bool = false
+        carriesPassword: Bool = false,
+        sentOnce: Bool = false,
+        rawBody: Bool = false,
+        authenticated: Bool = true
     ) async throws -> Data {
         try ensureOpen()
 
-        // §27.4 rule 1: no session, no wire call. An unauthenticated management call is a
+        // §27.4 rule 1: no session, no wire call, for every operation that needs one. An unauthenticated management call is a
         // programming error rather than a 401 to handle, and sending it would make the
         // server's audit log carry a rejected administrative request that never had a
         // chance of succeeding.
-        guard managementHasSession() else {
+        guard !authenticated || managementHasSession() else {
             throw AxiamError.auth(AuthError(
                 "\(operation) requires an authenticated session (§27.4 rule 1). "
                 + "Call login() first; no request was sent."))
@@ -61,7 +66,7 @@ extension AxiamClient {
         // §27.4 rule 8: only GET is retried. Every other method on this surface changes
         // server state, and §16.2's eligibility rule is "changes no server state" — a
         // retried POST that the server did receive creates the object twice.
-        let retryable = method == .get && config.retryEnabled
+        let retryable = method == .get && !sentOnce && config.retryEnabled
         let budget = retryable ? Retry.maxAttempts : 1
 
         let now = sessionMark()
@@ -79,14 +84,15 @@ extension AxiamClient {
             let carried = refreshCount
             do {
                 response = try await managementRawSend(
-                    method: method, path: path, query: query, body: body, under: mark)
+                    method: method, path: path, query: query, body: body, under: mark,
+                    rawBody: rawBody, authenticated: authenticated)
                 status = response?.status
-            } catch is CancellationError {
+            } catch let error where Self.isFinal(error) {
                 telemetry.emit(.requestEnd(
                     operation: operation, method: method.rawValue, pathTemplate: template,
                     attempt: attempt, status: nil,
                     duration: Date().timeIntervalSince(started), outcome: .failure))
-                throw CancellationError()
+                throw error
             } catch {
                 thrown = error
             }
@@ -114,8 +120,18 @@ extension AxiamClient {
                     operation: operation, method: method.rawValue,
                     pathTemplate: template, attempt: attempt + 1))
                 let refreshStarted = Date()
-                let retried = try await managementRawSend(
-                    method: method, path: path, query: query, body: body, under: mark)
+                let retried: HTTPResponseData
+                do {
+                    retried = try await managementRawSend(
+                        method: method, path: path, query: query, body: body, under: mark,
+                        rawBody: rawBody, authenticated: authenticated)
+                } catch {
+                    telemetry.emit(.requestEnd(
+                        operation: operation, method: method.rawValue, pathTemplate: template,
+                        attempt: attempt + 1, status: nil,
+                        duration: Date().timeIntervalSince(refreshStarted), outcome: .failure))
+                    throw error
+                }
                 telemetry.emit(.requestEnd(
                     operation: operation, method: method.rawValue, pathTemplate: template,
                     attempt: attempt + 1, status: retried.status,
@@ -139,6 +155,12 @@ extension AxiamClient {
         throw AxiamError.network(NetworkError("retry budget exhausted without a result"))
     }
 
+    /// A cancellation, or the refusal to send without a session: neither is a failed attempt.
+    private static func isFinal(_ error: Error) -> Bool {
+        if case AxiamError.auth = error { return true }
+        return error is CancellationError
+    }
+
     /// §27.4 rule 3: substitute the route's placeholders, defaulting the implicit two.
     ///
     /// `{org_id}` always defaults from the client. `{tenant_id}` defaults from the client
@@ -154,25 +176,35 @@ extension AxiamClient {
     ) throws -> String {
         var path = template
         for (name, value) in pathParameters {
+            // Encoding leaves dots alone, and a URL parser would then resolve "." and ".."
+            // into another route; an empty segment names another route too.
+            guard !value.isEmpty, value != ".", value != ".." else {
+                throw AxiamError.network(NetworkError(
+                    "\(operation): the {\(name)} path parameter must not be empty, \".\" or "
+                        + "\"..\"; no request was sent.",
+                    statusCode: 400, isValidation: true))
+            }
             path = path.replacingOccurrences(of: "{\(name)}", with: encodeSegment(value))
         }
 
         if path.contains("{org_id}") {
             guard let org = scope.orgID ?? config.orgID, !org.isEmpty else {
-                throw AxiamError.auth(AuthError(
+                throw AxiamError.network(NetworkError(
                     "\(operation) substitutes {org_id}, and this client has no organization "
                     + "UUID. Configure `orgID`, or scope the call with `.inOrg(...)`. "
-                    + "An org SLUG is not a path segment (§5); no request was sent."))
+                    + "An org SLUG is not a path segment (§5); no request was sent.",
+                    statusCode: 400, isValidation: true))
             }
             path = path.replacingOccurrences(of: "{org_id}", with: encodeSegment(org))
         }
 
         if implicitTenant, path.contains("{tenant_id}") {
             guard let tenant = scope.tenantID ?? config.tenantID, !tenant.isEmpty else {
-                throw AxiamError.auth(AuthError(
+                throw AxiamError.network(NetworkError(
                     "\(operation) substitutes {tenant_id}, and this client has no tenant "
                     + "UUID. Configure `tenantID`, or scope the call with `.forTenant(...)`. "
-                    + "A tenant SLUG is not a path segment (§5); no request was sent."))
+                    + "A tenant SLUG is not a path segment (§5); no request was sent.",
+                    statusCode: 400, isValidation: true))
             }
             path = path.replacingOccurrences(of: "{tenant_id}", with: encodeSegment(tenant))
         }

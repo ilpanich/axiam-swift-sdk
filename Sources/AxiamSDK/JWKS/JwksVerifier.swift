@@ -556,6 +556,11 @@ actor JwksVerifier {
         }
         // §12.4 rule 2: only a `200` is a successful fetch (a `304` needs a conditional request,
         // which this SDK never sends), so 203, 206 and the rest of 2xx are failed refreshes.
+        // §12.1 rule 3, "Reads" (contract 1.76): a redirect is a NetworkError, without the Location.
+        if (300..<400).contains(response.status) {
+            throw AxiamError.network(NetworkError(
+                "Failed to fetch JWKS: HTTP \(response.status), a redirect", statusCode: response.status))
+        }
         guard response.status == 200 else {
             throw AuthError("Failed to fetch JWKS: HTTP \(response.status).")
         }

@@ -90,7 +90,8 @@ extension AxiamClient {
             name: wire.name,
             credentialType: wire.credential_type,
             createdAt: wire.created_at,
-            lastUsedAt: wire.last_used_at
+            lastUsedAt: wire.last_used_at,
+            algorithm: wire.algorithm
         )
     }
 
@@ -457,6 +458,7 @@ struct WebauthnCredentialResponse: Decodable {
     let credential_type: String
     let created_at: String
     let last_used_at: String?
+    let algorithm: String?
 }
 
 struct WebauthnLoginResponse: Decodable {

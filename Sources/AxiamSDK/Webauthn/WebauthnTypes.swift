@@ -80,6 +80,9 @@ public struct WebauthnCredential: Sendable, Equatable {
     public let createdAt: String
     /// RFC 3339 timestamp, or `nil` for a credential never used.
     public let lastUsedAt: String?
+    /// The signature algorithm, by name (`ES256`, `EdDSA`, `RS256`, …; an open set), or `nil`
+    /// when the server does not say (contract 1.76).
+    public let algorithm: String?
 }
 
 /// A completed authentication ceremony (CONTRACT.md §24.3).

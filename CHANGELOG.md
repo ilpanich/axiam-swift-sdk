@@ -7,11 +7,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed: health, readiness and the cancel link need no session (contract 1.76, §27.4)
+
+- `platform.health`, `platform.ready` and `privacy.cancelDelete` were refused with `AuthError` without a
+  session, so the owner of an account marked for deletion could not cancel it. They are sent now, without
+  a session credential, a `401` to them starts no refresh, and nothing in their answer is stored.
+- A §16 retry of any other operation is refused with `AuthError` when the session ended during the backoff;
+  it is no longer sent without a credential.
+
+### Fixed: the cancel link is sent once (contract 1.76)
+
+- `privacy.cancelDelete` spends a single-use token and is no longer retried by §16.
+
+### Security: `amqpsEndpoint` errors repeat nothing of the broker URL
+
+- `AmqpsEndpointError.unparseable` carries an empty string and its text names no URL; an unknown scheme
+  is not quoted either. The URL can hold a password.
+
+### Changed: a redirected JWKS fetch is a network error (contract 1.76, §12.1 rule 3)
+
+- The SDK follows no redirect (now under test, discovery and JWKS included). A `3xx` from the JWKS
+  endpoint threw `AuthError`; it throws `AxiamError.network`. **Upgrade note:** catch that case there.
+
+### Fixed: the two exports return their content (contract 1.76, §27.8)
+
+- `privacy.downloadExport` and `tenants.exportAudit` return `Data`, the body exactly as the server
+  sent it, up to 1 GiB (above that, a `NetworkError`). Before, it was thrown away, and the personal export's link works only once.
+  **Upgrade note:** the return type changed from `Void`; a caller that ignores the result now gets an
+  unused-result warning.
+- The download is sent once: no §16 retry.
+- A management call replayed after a `401` that then fails emits its `requestEnd`.
+- A failed download quotes neither the token nor the request URL: transport errors used to name the path.
+- The request timeout covers the transfer: a large export can need a longer `requestTimeout`.
+
+### Added: contract 1.76 (CONTRACT.md §34.20)
+
+- `CONTRACT.md` (1.76), `openapi.json`, `management-registry.json` and `proto/` are re-vendored;
+  the §27 surface has 216 operations in 30 namespaces. New: `emailTemplates` (eight operations)
+  and `privacy.getOIDCConsentClient`. Both need **AXIAM 1.9.0** or later.
+- Optional members `tokensValidAfter`, `addressHistory`, `linkDeletionGraceDays` and `algorithm`
+  (also on `WebauthnCredential`). Printing an `AccountLockReport` or `AddressChange` shows no
+  address.
+- A test that a JWKS with two keys verifies both and refuses an unlisted one.
+
+### Changed: a missing organization or tenant id is a network error (§27.4 rule 3)
+
+- A management call whose client has no `orgID` or `tenantID` for the route throws `AxiamError.network`
+  (`isValidation`), with the same text as before, instead of `AxiamError.auth`.
+- **Upgrade note:** code that caught `AxiamError.auth` for this case has to catch `AxiamError.network`.
+
+### Changed: contract 1.76
+
+- `serviceAccounts.rotateSecret` drops the device token the client holds for the rotated account.
+- A cancelled `manifest.apply` restores a role binding only when the unassign may have taken
+  effect, sends nothing of a rebind cancelled before it began, and reports a failed restore also
+  when the cancellation hit the unassign.
+- A cancellation no longer aborts an unassign that was sent: the restore overtook it on the server,
+  was answered `409`, and the subject lost the role. The answer is waited for first.
+- README: cancel an `apply` rather than abandoning it and never run two at once; after a rebind
+  whose assign and restore both failed, look at `plan` first. `CONTRACT.md` re-vendored.
+- `""`, `"."` and `".."` are refused as path values before the request (management routes, UMA
+  resource sets, SSF poll).
+
+### Fixed: path and query values
+
+- `logoutURL`, `oidcBegin`, the PAR authorization URL and every other query the SDK writes send a `+`
+  as `%2B`; a `state` or redirect URI containing one no longer arrives with a space. Form bodies did
+  already.
+- A management path value with a reserved character was escaped twice (`/` arrived as `%252F`).
+- A `+` in a management query value was sent as it is, which a server reads as a space.
+
+### Fixed: a directory read-modify-write keeps the grace period
+
+- `SetDirectoryConfig(copying:)` did not copy `linkDeletionGraceDays`, so writing the result back
+  reset it to the server's default.
+
 ### Changed
 
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
-  The SDK's API and `CONTRACT.md` (1.75) are unchanged.
+  That re-vendoring changed neither the SDK's API nor `CONTRACT.md`; contract 1.76 is above.
+### Fixed
+
+- A manifest rebind cancelled while its unassign is in flight restores the previous assignment
+  (CONTRACT §27.6.1). The server may have removed it although the caller never heard the answer.
+
+### Fixed: a failed role restore reports its own error (CONTRACT §27.6.1)
+
+- `ApplyReport.restoreError` is new and optional: the error of the restore that failed after a
+  failed role rebind. It is `nil` when the restore succeeded or was not attempted. Before, that
+  error was thrown away. Existing initialiser calls compile unchanged.
 
 ## [1.8.0] - 2026-12-28
 

@@ -708,6 +708,10 @@ final class Contract165NativeSignInTests: XCTestCase {
         }
         let client = try makeClient(transport: transport)
         let burst = 8
+        let joined = ProbeCounter()
+        await client._setOidcRefreshTestHook { phase in
+            if phase == .waiterJoining { joined.increment() }
+        }
 
         let outcomes = try await withThrowingTaskGroup(of: String?.self) { group in
             for _ in 0..<burst {
@@ -723,8 +727,9 @@ final class Contract165NativeSignInTests: XCTestCase {
                 }
             }
             await started.wait()
-            // Give the rest of the burst time to reach the guard while the call is parked.
-            try await Task.sleep(nanoseconds: 200_000_000)
+            // The rest of the burst joins the parked call before it is answered.
+            let all = await joined.wait(atLeast: burst - 1)
+            XCTAssertTrue(all, "the whole burst joins the call in flight")
             release.signal()
             var results: [String?] = []
             for try await outcome in group { results.append(outcome) }

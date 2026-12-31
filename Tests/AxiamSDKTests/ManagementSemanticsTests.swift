@@ -134,7 +134,9 @@ final class ManagementSemanticsTests: XCTestCase {
 
         // A `/` inside an identifier would otherwise silently re-route the request onto a
         // different endpoint.
-        XCTAssertEqual(transport.last?.path, "/api/v1/roles/a%2F..%2Fb")
+        // Read as sent: `URL.path` decodes, and an escape of the escape would be a different id.
+        let sent = transport.last.flatMap { URLComponents(url: $0.url, resolvingAgainstBaseURL: false) }
+        XCTAssertEqual(sent?.percentEncodedPath, "/api/v1/roles/a%2F..%2Fb")
     }
 
     // MARK: - §27.4 rule 4: paging
