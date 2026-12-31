@@ -278,7 +278,7 @@ mutual TLS work on **Linux** as well as Apple platforms) and
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/ilpanich/axiam-swift-sdk.git", from: "1.8.0")
+    .package(url: "https://github.com/ilpanich/axiam-swift-sdk.git", from: "1.9.0")
 ],
 targets: [
     .target(name: "MyApp", dependencies: [
@@ -290,7 +290,7 @@ targets: [
 ### CocoaPods
 
 ```ruby
-pod 'AxiamSDK', '~> 1.8.0'
+pod 'AxiamSDK', '~> 1.9.0'
 ```
 
 ## Supported Swift versions
@@ -1607,7 +1607,7 @@ do {
         secret: Sensitive(webhookSecret),   // the webhook's plaintext secret
         headers: requestHeaders,            // X-Axiam-Signature/-Timestamp/-Event/-Delivery
         body: rawBody,                      // Data, exactly as received
-        requireV2: true                     // AXIAM 1.8.0 or later
+        requireV2: true                     // AXIAM 1.9.0 or later
     )
     // Deduplicate on (this webhook, deliveryID); `deliveryID` is nil unless v2 was verified.
     guard let key = event.deliveryID.map({ "orders-webhook:\($0)" }) else {

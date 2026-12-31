@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-31
+
 ### Fixed: health, readiness and the cancel link need no session (contract 1.76, §27.4)
 
 - `platform.health`, `platform.ready` and `privacy.cancelDelete` were refused with `AuthError` without a
@@ -82,15 +84,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SetDirectoryConfig(copying:)` did not copy `linkDeletionGraceDays`, so writing the result back
   reset it to the server's default.
 
+### Added
+
+- The hand-written parts of contract 1.76
+
 ### Changed
 
 - Re-vendored `openapi.json` and `management-registry.json`. The spec gains the browser-only
   `POST /oauth2/authorize/logout`, AXIAM's own sign-out confirmation, which no SDK operation calls.
   That re-vendoring changed neither the SDK's API nor `CONTRACT.md`; contract 1.76 is above.
+
+- Hold a shared refresh until every caller has joined it
+
+- One apply at a time, and what to do after a failed restore
+
+- re-vendor CONTRACT.md
+
+- Totp and a URL client id reach the wire as one segment
+
+- Contract 1.76 in the README and CHANGELOG; the sign-out question of AXIAM 1.9.0
+
+- re-vendor contract 1.76 and regenerate the management surface
+
+- re-vendor openapi.json and management-registry.json
+
 ### Fixed
 
 - A manifest rebind cancelled while its unassign is in flight restores the previous assignment
   (CONTRACT §27.6.1). The server may have removed it although the caller never heard the answer.
+
+- An anonymous answer is not adopted, no retry goes out bare
+
+- Health, ready and cancelDelete need no session
+
+- cancel_delete is sent once
+
+- A redirected JWKS fetch is a network error, no broker URL in an error
+
+- Cap raw bodies at 1 GiB and end a failed replay's attempt
+
+- No export token in a transport error
+
+- The two exports return their content
+
+- A missing organization or tenant id is a network error
+
+- Do not abort a sent unassign when the apply is cancelled
+
+- Send a plus sign in a query value as %2B
+
+- Carry link_deletion_grace_days in the read-modify-write copy
+
+- Restore a cancelled rebind only when the unassign may have taken effect
+
+- Encode a path value once, and refuse one that names another route
+
+- Restore a rebind cancelled during its unassign
+
+- Report the error of a failed role restore
 
 ### Fixed: a failed role restore reports its own error (CONTRACT §27.6.1)
 
