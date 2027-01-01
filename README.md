@@ -287,11 +287,8 @@ targets: [
 ]
 ```
 
-### CocoaPods
-
-```ruby
-pod 'AxiamSDK', '~> 1.9.0'
-```
+The package is distributed through Swift Package Manager only. There is no AXIAM pod on the
+CocoaPods trunk: do not install one found under that name.
 
 ## Supported Swift versions
 
