@@ -58,18 +58,6 @@ jobs:
         with:
           name: sonar-coverage
 
-      # coverage.yml runs in the swift:6.4-jammy container, so the lcov holds
-      # container paths (/__w/<repo>/<repo>/...). Strip that root to get
-      # repo-relative paths. Done here, on ubuntu-latest, which ships python3.
-      - name: Convert lcov to Sonar generic coverage
-        env:
-          REPO_NAME: ${{ github.event.repository.name }}
-        run: |
-          python3 Scripts/lcov-to-sonar-generic.py \
-            --root "/__w/${REPO_NAME}/${REPO_NAME}" \
-            --output sonar-coverage.xml \
-            coverage-gate.lcov
-
       - name: Authenticate to SonarQube Cloud (OIDC)
         if: steps.target.outputs.skip != 'true'
         id: auth

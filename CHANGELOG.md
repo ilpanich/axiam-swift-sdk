@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- `SECURITY.md` states how to report a vulnerability and which releases are supported.
+- CI: the SonarQube job, which holds an OIDC token, runs no script of the checkout.
+- CI: the release job no longer reads `COCOAPODS_TRUNK_TOKEN`; its step only printed the
+  command and pushed nothing.
+
 ## [1.9.0] - 2026-12-31
 
 ### Fixed: health, readiness and the cancel link need no session (contract 1.76, §27.4)
