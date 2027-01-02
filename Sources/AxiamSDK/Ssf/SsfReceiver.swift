@@ -455,8 +455,8 @@ public actor SsfReceiver {
         }
 
         // 3. Pinned before any key is looked up: `none` and every `HS*` stop here.
-        guard header["alg"]?.stringValue == "EdDSA" else {
-            throw Self.refuse(.invalidKey, "alg is not EdDSA")
+        guard let named = header["alg"]?.stringValue.flatMap(JwsAlgorithm.init(rawValue:)) else {
+            throw Self.refuse(.invalidKey, "alg is neither EdDSA nor ES384")
         }
 
         // 4. Only the configured JWKS: a `jwk` or `x5c` header member is never read.
@@ -465,7 +465,7 @@ public actor SsfReceiver {
         }
         let found: Jwk?
         do {
-            found = try await key(for: kid)
+            found = try await key(for: kid, algorithm: named)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -477,14 +477,11 @@ public actor SsfReceiver {
 
         // 5.
         // The key decides the algorithm, not the header (§12.4 rule 1).
-        guard jwk.verifiesEdDSA,
-              let x = jwk.x, let raw = Base64URL.decode(x),
-              let publicKey = try? Curve25519.Signing.PublicKey(rawRepresentation: raw)
-        else {
-            throw Self.refuse(.invalidKey, "the JWKS key is not a usable Ed25519 key")
+        guard jwk.algorithm == named else {
+            throw Self.refuse(.invalidKey, "alg is not the algorithm of the key")
         }
         let signingInput = Data((parts[0] + "." + parts[1]).utf8)
-        guard publicKey.isValidSignature(signature, for: signingInput) else {
+        guard jwk.verifies(signature, over: signingInput) else {
             throw Self.refuse(.invalidKey, "the signature does not verify")
         }
 
@@ -683,7 +680,7 @@ public actor SsfReceiver {
     /// or expired cache is not "the refetch" and is not counted when it succeeds; a failed fill
     /// is, so within the minute after one no fetch is made and the SET gets no verdict — a JWKS
     /// outage is not one fetch per SET.
-    private func key(for kid: String) async throws -> Jwk? {
+    private func key(for kid: String, algorithm: JwsAlgorithm) async throws -> Jwk? {
         let current = now()
         // A negative age (the clock was stepped back) is expired, and limits nothing.
         if let fetchedAt = keysFetchedAt,
@@ -700,8 +697,8 @@ public actor SsfReceiver {
             }
             _ = try await sharedFetch(counted: false)
         }
-        // Another kind of key may share the `kid`: only one that can verify EdDSA answers.
-        if let found = keys?.first(where: { $0.kid == kid && $0.verifiesEdDSA }) {
+        // Another kind of key may share the `kid`: only a usable one answers.
+        if let found = Self.select(keys ?? [], kid: kid, algorithm: algorithm) {
             return found
         }
         if keyFlight == nil, let last = lastCountedFetch,
@@ -709,7 +706,12 @@ public actor SsfReceiver {
             return nil
         }
         let refetched = try await sharedFetch(counted: true)
-        return refetched.first(where: { $0.kid == kid && $0.verifiesEdDSA })
+        return Self.select(refetched, kid: kid, algorithm: algorithm)
+    }
+
+    private static func select(_ keys: [Jwk], kid: String, algorithm: JwsAlgorithm) -> Jwk? {
+        let usable = keys.filter { $0.kid == kid && $0.algorithm != nil }
+        return usable.first { $0.algorithm == algorithm } ?? usable.first
     }
 
     /// One fetch for everyone who needs the keys at the same time (§32.7). It runs in a task

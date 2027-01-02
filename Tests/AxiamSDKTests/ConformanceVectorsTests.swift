@@ -115,4 +115,81 @@ final class ConformanceVectorsTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - §12.4 rule 1: every verifier this SDK ships
+
+    func testJws() async throws {
+        let group = ConformanceVectors.group("jws")
+        let now = Date(timeIntervalSince1970: (group["now"] as! NSNumber).doubleValue)
+        let issuer = group["issuer"] as! String
+        let audience = group["audience"] as! [String: String]
+        for item in ConformanceVectors.cases("jws") {
+            guard let refused = refuses(item, "refuse", "accept") else { continue }
+            let name = item["name"] as! String
+            let token = item["token"] as! String
+            let jwks = String(
+                decoding: TestResponse.jsonBody(item["jwks"] as! [String: Any]), as: UTF8.self)
+            let transport = GateTransport()
+            transport.answer("/oauth2/jwks", .body(200, jwks, []))
+            let config = try AxiamConfig(
+                baseURL: URL(string: issuer)!, tenantID: group["tenant_id"] as? String,
+                expectedIssuer: issuer, expectedAudience: audience["access_token"],
+                oidcClientID: audience["id_token"])
+            let client = AxiamClient(config: config, transport: transport)
+            var refusal: String?
+            do {
+                switch item["kind"] as! String {
+                case "access_token":
+                    var authenticator = try client.makeAuthenticator()
+                    authenticator.clock = { now }
+                    _ = try await authenticator.authenticate(
+                        AxiamRequestContext(
+                            headers: ["Authorization": "Bearer \(token)"], method: "GET"))
+                case "id_token", "logout_token":
+                    // The public ways in (`oidcExchange`, `verifyLogoutToken`) judge `exp` by
+                    // the real clock, which the vectors' tokens are past; the signature rule is
+                    // in the one verifier both use.
+                    _ = try await client.jwks.verifySignatureOnlyUnchecked(token: token)
+                case "set":
+                    let receiver = try SsfReceiver(
+                        client: client,
+                        configuration: SsfReceiverConfiguration(
+                            issuer: issuer, audience: audience["set"]!,
+                            keySource: .jwksURI(issuer + "/oauth2/jwks")),
+                        now: { now })
+                    _ = try await receiver.verifySet(token)
+                default:
+                    XCTFail("unknown kind in \(name)")
+                }
+            } catch {
+                refusal = String(describing: error)
+            }
+            XCTAssertEqual(refusal != nil, refused, "\(name): \(refusal ?? "accepted")")
+        }
+    }
+
+    // MARK: - §21.7.2
+
+    func testDpopAlgorithms() {
+        let group = ConformanceVectors.group("dpop_algorithms")
+        let store = InMemoryDpopJtiStore()
+        // The store forgets by the real clock, and the proofs carry a fixed time.
+        let now = Date(timeIntervalSince1970: (group["now"] as! NSNumber).doubleValue)
+        for item in ConformanceVectors.cases("dpop_algorithms") {
+            guard let refused = refuses(item, "refuse", "accept") else { continue }
+            let name = item["name"] as! String
+            do {
+                let jkt = try DpopVerifier.verifyProof(
+                    item["proof"] as! String,
+                    request: DpopVerifier.Request(
+                        httpMethod: group["method"] as! String, httpURI: group["url"] as! String,
+                        accessToken: group["access_token"] as! String, now: now),
+                    jtiStore: store)
+                XCTAssertFalse(refused, "\(name) was accepted")
+                XCTAssertEqual(jkt, item["jkt"] as? String, name)
+            } catch {
+                XCTAssertTrue(refused, "\(name): \(error)")
+            }
+        }
+    }
 }

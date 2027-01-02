@@ -239,7 +239,7 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 It is a REST client built on [`async-http-client`](https://github.com/swift-server/async-http-client)
 + [`swift-nio-ssl`](https://github.com/apple/swift-nio-ssl) (so custom-CA and client-certificate
 mutual TLS work on **Linux** as well as Apple platforms) and
-[`swift-crypto`](https://github.com/apple/swift-crypto) for EdDSA/Ed25519 JWKS verification.
+[`swift-crypto`](https://github.com/apple/swift-crypto) for Ed25519 and ES384 (P-384) JWKS verification.
 
 > URLSession is deliberately **not** used: client-certificate mTLS (§6.1) via URLSession
 > depends on Apple's Security.framework and does not work on Linux. AsyncHTTPClient + NIOSSL
@@ -254,7 +254,7 @@ mutual TLS work on **Linux** as well as Apple platforms) and
 | §6.2 post-quantum key exchange (`X25519MLKEM768` offered first, `postQuantumKexAvailable`) | ✅ implemented (contract 1.70) — REST, the only TLS transport this SDK ships; the negotiated group is not exposed (AsyncHTTPClient does not surface it) |
 | §5.2 rule 1 acting tenant (`AxiamConfig.actingTenant`, `AxiamClient.actingTenant(_:)`) | ✅ implemented (contract 1.51) — REST-only, since this SDK ships no gRPC transport |
 | §1.1.1 / §10.3 `validate_token` / `introspect_token` | ⏭️ declined (contract 1.51) — both gRPC-only; see the conformance statement above |
-| §10 route-guard, §11 declarative helpers, EdDSA JWKS | ✅ implemented |
+| §10 route-guard, §11 declarative helpers, EdDSA and ES384 JWKS | ✅ implemented |
 | gRPC transport (incl. `getUserInfo`, CONTRACT §1.1) | ⏭️ deferred follow-up (no §-requirement for Swift; no REST substitution per §1.1) |
 | §8 AMQP HMAC | ⏭️ deferred (contract lists AMQP for Rust/TS/Go/Python/Java/PHP, **not** Swift) |
 | §22 reactors (`reactorServe`) | ✅ implemented (contract 1.28) — §22.1–§22.8 and §22.14 in full, over a **caller-supplied transport**. §22.11 now defers only the *connection*: this SDK vendors no AMQP client, and you conform `ReactorTransport` over whichever one you already trust. "Conforms to … §22" is the claim; **"ships an AMQP client" is not** |
@@ -819,7 +819,7 @@ a guard.
 
 | # | Claim | Rule |
 |---|---|---|
-| 1 | signature | Against the org JWKS (`GET /oauth2/jwks`, cached 300s, fetched single-flight), with `alg` pinned to **EdDSA before key lookup** — `alg: none` and HS-family confusion never reach a key. The JWK must allow it too: `kty` `OKP`, `crv` `Ed25519`, and `alg`, where stated, `EdDSA`. An entry that cannot be read is skipped, not the whole set. |
+| 1 | signature | Against the org JWKS (`GET /oauth2/jwks`, cached 300s, fetched single-flight), with `alg` held to **`EdDSA` or `ES384` before key lookup**, and equal to the algorithm of the key the `kid` selects — `alg: none` and HS-family confusion never reach a key. The JWK must allow it too: `kty` `OKP`, `crv` `Ed25519`, and `alg`, where stated, `EdDSA`. An entry that cannot be read is skipped, not the whole set. |
 | 2 | `exp` | **Required.** Absent or non-numeric ⇒ reject. An absent `exp` is a permanent credential, not "no expiry constraint". |
 | 3 | `nbf` | Honoured when present; a future `nbf` rejects. Absent `nbf` is fine. |
 | 4 | `tenant_id` | **Required** and matched against the configured `tenantID` (never the slug). |
@@ -1165,7 +1165,7 @@ The rules this surface exists to enforce:
 - **`oidcBegin` performs no network I/O.** It is `await` only because `AxiamClient` is an actor.
   (Its convenience overload fetches the discovery document, which this client caches anyway.)
 - **The ID token is validated in full, or the whole token set is discarded.** All seven §12.4
-  rules run before `oidcExchange` returns — `alg` pinned to EdDSA before key lookup, signature by
+  rules run before `oidcExchange` returns — `alg` held to `EdDSA` or `ES384` before key lookup, signature by
   `kid`, exact-string issuer, audience with `azp` when plural, time with at most 60 s skew, and
   the nonce by constant-time comparison. On any failure the access and refresh tokens from the
   same response are discarded with it: there is no partial success and no "skip validation"

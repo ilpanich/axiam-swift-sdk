@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **`ES384` beside `EdDSA` (contract 1.77, §12.4).** Access, ID and logout tokens and SETs signed with
+  `ES384` verify. The algorithm is the key's (its `alg`, or what its type implies) and the header must
+  name it.
+- **Breaking.** **DPoP proofs (§21.7.2).** Only `PS256`, `ES256`, `ES384` and `EdDSA` are accepted, each for
+  its one key type and named in the header (`ES384` is new). A `jti` over 256 bytes is refused, and the
+  replay record now outlives the acceptance window by 5 s.
 - **Revocation feed (contract 1.77, §10.4).** Polls run in the background, one at a time, and a guard is
   answered from the held set; only before the first attempt ends do guards wait, together. The fetch has
   its own timeout of at most 5 s, a held set ages out after the document's `ttl`, and three failures in a

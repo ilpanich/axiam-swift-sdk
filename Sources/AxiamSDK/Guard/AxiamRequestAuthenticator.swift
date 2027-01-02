@@ -56,6 +56,8 @@ public struct AxiamRequestAuthenticator: Sendable {
     /// (contract 1.44). `nil` — the default — is the feature off: nothing is fetched, and
     /// this guard behaves byte-for-byte as it did before contract 1.44.
     let revocationFeed: RevocationFeed?
+    /// A testing seam only, for `exp` and `nbf`; not reachable from configuration.
+    var clock: @Sendable () -> Date = { Date() }
     /// The configured tenant id a verified session must belong to (§5, §10.1 rule 4), as the one
     /// comparand; empty when none is configured.
     ///
@@ -378,7 +380,7 @@ public struct AxiamRequestAuthenticator: Sendable {
             throw AuthError(error.message)
         }
         let claims = verified.claims
-        let now = Date().timeIntervalSince1970
+        let now = clock().timeIntervalSince1970
 
         // §10.1 rules 10 and 11 (contract 1.68; N14): the token must be an ACCESS token.
         // AXIAM signs the MFA challenge, the MFA setup token and the WebAuthn state with the
