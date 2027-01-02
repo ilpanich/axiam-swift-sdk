@@ -10,6 +10,7 @@ extension AxiamClient {
     private enum WebauthnPath {
         static let registerStart = "api/v1/auth/webauthn/register/start"
         static let registerFinish = "api/v1/auth/webauthn/register/finish"
+        static let stepUpStart = "api/v1/auth/webauthn/step-up/start"
         static let authenticateStart = "api/v1/auth/webauthn/authenticate/start"
         static let authenticateFinish = "api/v1/auth/webauthn/authenticate/finish"
         static let discoverableStart = "api/v1/auth/webauthn/authenticate/discoverable/start"
@@ -62,7 +63,9 @@ extension AxiamClient {
         stateToken: Sensitive<String>,
         credentialName: String,
         response: String,
-        currentPassword: Sensitive<String>? = nil
+        currentPassword: Sensitive<String>? = nil,
+        stepUpToken: Sensitive<String>? = nil,
+        factorProof: SecondFactorProof? = nil
     ) async throws -> WebauthnCredential {
         try ensureOpen()
         try ensureSignedIn()
@@ -72,12 +75,15 @@ extension AxiamClient {
         if let currentPassword {
             extraFields["current_password"] = currentPassword.wrapped
         }
-        let body = try Self.webauthnFinishBody(
-            stateToken: stateToken,
-            response: response,
-            operation: "webauthnRegisterFinish",
-            extraFields: extraFields
-        )
+        let body = try StepUpMembers.adding(
+            stepUpToken: stepUpToken, factorProof: factorProof,
+            to: try Self.webauthnFinishBody(
+                stateToken: stateToken,
+                response: response,
+                operation: "webauthnRegisterFinish",
+                extraFields: extraFields
+            ),
+            operation: "webauthnRegisterFinish")
         let http = try await webauthnRawSend(path: WebauthnPath.registerFinish, body: body)
         guard http.status == 200 || http.status == 201 else {
             throw webauthnFinishErrorSurfacingPolicyMessage(http, operation: "webauthnRegisterFinish")
@@ -105,6 +111,20 @@ extension AxiamClient {
     /// A different flow from ``webauthnDiscoverableStart(workspace:)``, not the same one
     /// with a flag (§24.2) — which is why a challenge token is required here and rejected
     /// there.
+    /// `POST /api/v1/auth/webauthn/step-up/start` (§24.1, contract 1.77): the challenge that a
+    /// passkey or security key of the signed-in account answers to prove a second factor. The
+    /// answer goes, with ``WebauthnChallenge/stateToken``, into
+    /// ``SecondFactorProof/webauthn(stateToken:response:)`` of the next change. Opens no session
+    /// and adopts nothing.
+    public func webauthnStepUpStart() async throws -> WebauthnChallenge {
+        try ensureOpen()
+        try ensureSignedIn()
+        try requireWebauthnSession("webauthnStepUpStart")
+        let http = try await replayableSend(
+            method: .post, path: WebauthnPath.stepUpStart, body: nil)
+        return try parseWebauthnStartResponse(http)
+    }
+
     public func webauthnAuthenticateStart(
         challengeToken: Sensitive<String>? = nil
     ) async throws -> WebauthnChallenge {

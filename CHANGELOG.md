@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- A second factor on the account's own changes (contract 1.77): `SecondFactorProof` (`factorProof:`) and
+  `stepUpToken:` on `mfaConfirm`, `webauthnRegisterFinish`, `users.deleteMFAMethod` and `users.resetMFA`,
+  `factorProof:` on the provider link operations, the new `webauthnStepUpStart()`, and
+  `AuthzError.secondFactorRequired`. A request with them is not re-sent after a `401`.
 - **Breaking.** An id that is a path parameter must be a UUID in the `8-4-4-4-12` form (contract 1.77,
   §27.4 rule 2), a federation `linkID` and a UMA resource id included; anything else is refused before a
   request. `clientID` of `privacy.withdrawScopeConsent`, `methodID` of `users.deleteMFAMethod` and the

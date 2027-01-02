@@ -1101,6 +1101,16 @@ def op_params(namespace: str, op: dict[str, Any]) -> list[dict[str, Any]]:
                                "4, §27.16 (d)). Given, the body is exactly "
                                "`{\"current_password\": …}`; `nil` sends no body at all, "
                                "which is what an administrator acting on another user sends."})
+        params.append({"name": "stepUpToken", "type": "Sensitive<String>?",
+                       "kind": "step_up_extra", "wire": "step_up_token", "required": False,
+                       "default": "nil",
+                       "text": "Instead of the password, for an account without one: the token "
+                               "of a new sign-in at a linked provider."})
+        params.append({"name": "factorProof", "type": "SecondFactorProof?",
+                       "kind": "step_up_extra", "wire": "factor_proof", "required": False,
+                       "default": "nil",
+                       "text": "On the own account with a second factor, its proof, beside the "
+                               "password or token (contract 1.77)."})
 
     if op["paginated"]:
         params.append({"name": "page", "type": "PageRequest", "kind": "page", "wire": "",
@@ -1793,9 +1803,10 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
         out.append(f"        let payload = try ManagementCodec.encode({body_param['name']})")
     elif step_up:
         out.extend(comment(
-            "§27.16 (d): exactly one member when given, and no body at all — so no "
+            "§27.16 (d): the members given, and no body at all — so no "
             "`Content-Type` either — when not.", "        "))
-        out.append(f"        let payload = try ManagementCodec.stepUpBody({step_up['name']})")
+        out.append("        let payload = try ManagementCodec.stepUpBody(")
+        out.append(f"            {step_up['name']}, stepUpToken: stepUpToken, factorProof: factorProof)")
     else:
         out.append("        let payload: Data? = nil")
 
@@ -1803,7 +1814,8 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
     # the §9 guard after its 401 — each wrong attempt counts against the lockout policy.
     carries_password = None
     if step_up:
-        carries_password = f"{step_up['name']} != nil"
+        carries_password = (
+            f"{step_up['name']} != nil || stepUpToken != nil || factorProof != nil")
     elif body_param and "current_password" in op["sensitive_request_fields"]:
         carries_password = f"{body_param['name']}.currentPassword != nil"
 

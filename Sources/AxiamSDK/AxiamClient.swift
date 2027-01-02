@@ -1531,12 +1531,12 @@ public actor AxiamClient {
     private func mapError(_ response: HTTPResponseData) -> AxiamError {
         let errBody = try? JSONDecoder().decode(ErrorBody.self, from: response.body)
         let message = errBody?.message ?? errBody?.error ?? "HTTP \(response.status)"
-        return ErrorMapper.map(
+        return ErrorMapper.withStepUp(ErrorMapper.map(
             status: response.status,
             message: message,
             action: errBody?.action,
             resourceID: errBody?.resource_id
-        )
+        ), status: response.status, errBody)
     }
 
     private func encode<T: Encodable>(_ value: T) throws -> Data {
@@ -1699,12 +1699,12 @@ extension AxiamClient {
     func webauthnMapError(_ response: HTTPResponseData, _ context: String) -> AxiamError {
         let errBody = try? JSONDecoder().decode(ErrorBody.self, from: response.body)
         let message = errBody?.message ?? errBody?.error ?? context
-        return ErrorMapper.map(
+        return ErrorMapper.withStepUp(ErrorMapper.map(
             status: response.status,
             message: context.hasSuffix(message) ? context : "\(context): \(message)",
             action: errBody?.action,
             resourceID: errBody?.resource_id
-        )
+        ), status: response.status, errBody)
     }
 }
 

@@ -59,14 +59,19 @@ extension AxiamClient {
     @discardableResult
     public func mfaConfirm(
         _ totpCode: String,
-        currentPassword: Sensitive<String>? = nil
+        currentPassword: Sensitive<String>? = nil,
+        stepUpToken: Sensitive<String>? = nil,
+        factorProof: SecondFactorProof? = nil
     ) async throws -> Bool {
         try ensureOpen()
         try ensureSignedIn()
-        let body = try accountEncode(MfaConfirmRequestBody(
-            totp_code: totpCode,
-            current_password: currentPassword?.wrapped
-        ))
+        let body = try StepUpMembers.adding(
+            stepUpToken: stepUpToken, factorProof: factorProof,
+            to: try accountEncode(MfaConfirmRequestBody(
+                totp_code: totpCode,
+                current_password: currentPassword?.wrapped
+            )),
+            operation: "mfaConfirm")
         let http = try await webauthnRawSend(path: AccountPath.mfaConfirm, body: body)
         guard http.status == 200 else { throw webauthnMapError(http, "mfaConfirm failed") }
         return (try? JSONDecoder().decode(MfaConfirmResponseBody.self, from: http.body))?

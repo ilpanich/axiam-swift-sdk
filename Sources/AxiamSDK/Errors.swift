@@ -130,6 +130,11 @@ public struct AuthzError: Error, Sendable, CustomStringConvertible {
     /// link the two (§38.1 rule 17), for ``AxiamClient/getProviderLinkOffer(_:)`` and
     /// ``AxiamClient/acceptProviderLinkOffer(_:proof:)``. `nil` when the server made none.
     public let linkOffer: Sensitive<String>?
+    /// `SecondFactorRequired` (§2, contract 1.77): a change on the caller's own account needs a
+    /// ``SecondFactorProof``. Set for a `403` with `error` `step_up_required` and `reason_code`
+    /// `second_factor` only. The session is as it was: repeat the operation with the proof and
+    /// the password or step-up token again.
+    public let secondFactorRequired: Bool
 
     public init(
         _ message: String,
@@ -140,7 +145,8 @@ public struct AuthzError: Error, Sendable, CustomStringConvertible {
         reasonCode: String? = nil,
         errorCode: String? = nil,
         serverMessage: String? = nil,
-        linkOffer: Sensitive<String>? = nil
+        linkOffer: Sensitive<String>? = nil,
+        secondFactorRequired: Bool = false
     ) {
         self.message = message
         self.action = action
@@ -151,6 +157,7 @@ public struct AuthzError: Error, Sendable, CustomStringConvertible {
         self.errorCode = errorCode
         self.serverMessage = serverMessage
         self.linkOffer = linkOffer
+        self.secondFactorRequired = secondFactorRequired
     }
 
     public var description: String { "AuthzError: \(message)" }
@@ -235,6 +242,18 @@ enum ErrorMapper {
         case .network:
             return mapped
         }
+    }
+
+    /// `mapped` with the codes of a `403`'s body, and marked where they name a missing second
+    /// factor (§2, contract 1.77).
+    static func withStepUp(_ mapped: AxiamError, status: Int, _ body: ErrorBody?) -> AxiamError {
+        guard status == 403, case .authz(let error) = mapped, body?.error == "step_up_required"
+        else { return mapped }
+        return .authz(AuthzError(
+            error.message, action: error.action, resourceID: error.resourceID,
+            managementFailure: error.managementFailure, reasonCode: body?.reason_code,
+            errorCode: body?.error, serverMessage: body?.message, linkOffer: body?.link_offer,
+            secondFactorRequired: body?.reason_code == "second_factor"))
     }
 
     /// The §27.4 rule 7 mapping, which REFINES `map(status:...)` rather than replacing it.

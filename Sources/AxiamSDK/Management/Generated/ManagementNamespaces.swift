@@ -477,16 +477,23 @@ public struct UsersApi: Sendable {
     /// the target is the caller's OWN account (CONTRACT.md §5.2 rule 4, §27.16 (d)). Given, the
     /// body is exactly `{"current_password": …}`; `nil` sends no body at all, which is what an
     /// administrator acting on another user sends.
+    /// - Parameter stepUpToken: Instead of the password, for an account without one: the token
+    /// of a new sign-in at a linked provider.
+    /// - Parameter factorProof: On the own account with a second factor, its proof, beside the
+    /// password or token (contract 1.77).
     public func deleteMFAMethod(
         userID: String,
         methodID: String,
-        currentPassword: Sensitive<String>? = nil
+        currentPassword: Sensitive<String>? = nil,
+        stepUpToken: Sensitive<String>? = nil,
+        factorProof: SecondFactorProof? = nil
     ) async throws {
         let pathParameters = ["user_id": userID, "method_id": methodID]
         let query: [(String, String)] = []
-        // §27.16 (d): exactly one member when given, and no body at all — so no `Content-Type`
-        // either — when not.
-        let payload = try ManagementCodec.stepUpBody(currentPassword)
+        // §27.16 (d): the members given, and no body at all — so no `Content-Type` either —
+        // when not.
+        let payload = try ManagementCodec.stepUpBody(
+            currentPassword, stepUpToken: stepUpToken, factorProof: factorProof)
         let data = try await client.managementSend(
             operation: "users.delete_mfa_method",
             method: .delete,
@@ -496,7 +503,7 @@ public struct UsersApi: Sendable {
             body: payload,
             scope: scope,
             implicitTenant: false,
-            carriesPassword: currentPassword != nil)
+            carriesPassword: currentPassword != nil || stepUpToken != nil || factorProof != nil)
         // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
         // server that started sending one does not silently change what this returns.
         _ = data
@@ -512,12 +519,22 @@ public struct UsersApi: Sendable {
     /// the target is the caller's OWN account (CONTRACT.md §5.2 rule 4, §27.16 (d)). Given, the
     /// body is exactly `{"current_password": …}`; `nil` sends no body at all, which is what an
     /// administrator acting on another user sends.
-    public func resetMFA(userID: String, currentPassword: Sensitive<String>? = nil) async throws {
+    /// - Parameter stepUpToken: Instead of the password, for an account without one: the token
+    /// of a new sign-in at a linked provider.
+    /// - Parameter factorProof: On the own account with a second factor, its proof, beside the
+    /// password or token (contract 1.77).
+    public func resetMFA(
+        userID: String,
+        currentPassword: Sensitive<String>? = nil,
+        stepUpToken: Sensitive<String>? = nil,
+        factorProof: SecondFactorProof? = nil
+    ) async throws {
         let pathParameters = ["user_id": userID]
         let query: [(String, String)] = []
-        // §27.16 (d): exactly one member when given, and no body at all — so no `Content-Type`
-        // either — when not.
-        let payload = try ManagementCodec.stepUpBody(currentPassword)
+        // §27.16 (d): the members given, and no body at all — so no `Content-Type` either —
+        // when not.
+        let payload = try ManagementCodec.stepUpBody(
+            currentPassword, stepUpToken: stepUpToken, factorProof: factorProof)
         let data = try await client.managementSend(
             operation: "users.reset_mfa",
             method: .post,
@@ -527,7 +544,7 @@ public struct UsersApi: Sendable {
             body: payload,
             scope: scope,
             implicitTenant: false,
-            carriesPassword: currentPassword != nil)
+            carriesPassword: currentPassword != nil || stepUpToken != nil || factorProof != nil)
         // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
         // server that started sending one does not silently change what this returns.
         _ = data

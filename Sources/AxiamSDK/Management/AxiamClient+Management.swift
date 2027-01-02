@@ -250,12 +250,12 @@ extension AxiamClient {
     ) -> AxiamError {
         let errBody = try? JSONDecoder().decode(ErrorBody.self, from: response.body)
         let detail = errBody?.message ?? errBody?.error ?? "HTTP \(response.status)"
-        return ErrorMapper.mapManagement(
+        return ErrorMapper.withStepUp(ErrorMapper.mapManagement(
             status: response.status,
             message: "\(operation): \(detail)",
             action: errBody?.action,
             resourceID: errBody?.resource_id,
             reasonCode: errBody?.reason_code,
-            errorCode: errBody?.error)
+            errorCode: errBody?.error), status: response.status, errBody)
     }
 }

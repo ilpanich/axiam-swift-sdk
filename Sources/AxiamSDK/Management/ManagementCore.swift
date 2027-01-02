@@ -367,13 +367,20 @@ enum ManagementCodec {
     /// password is given, and `nil` — no body, so no `Content-Type` — when it is not.
     ///
     /// The password is exposed only here, into the request bytes; nothing keeps it.
-    static func stepUpBody(_ currentPassword: Sensitive<String>?) throws -> Data? {
-        guard let currentPassword else { return nil }
-        return try encode(StepUpBody(current_password: currentPassword.wrapped))
+    static func stepUpBody(
+        _ currentPassword: Sensitive<String>?,
+        stepUpToken: Sensitive<String>?,
+        factorProof: SecondFactorProof?
+    ) throws -> Data? {
+        guard currentPassword != nil || stepUpToken != nil || factorProof != nil else { return nil }
+        return try StepUpMembers.adding(
+            stepUpToken: stepUpToken, factorProof: factorProof,
+            to: try encode(StepUpBody(current_password: currentPassword?.wrapped)),
+            operation: "step-up")
     }
 
     private struct StepUpBody: Encodable {
-        let current_password: String
+        let current_password: String?
     }
 
     /// A `{"items": [...], "total": n}` envelope (§27.4 rule 4).

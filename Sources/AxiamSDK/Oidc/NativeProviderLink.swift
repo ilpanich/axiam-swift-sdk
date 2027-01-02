@@ -68,11 +68,13 @@ extension AxiamClient {
         provider: String,
         idToken: Sensitive<String>,
         nonce: Sensitive<String>,
-        currentPassword: Sensitive<String>
+        currentPassword: Sensitive<String>,
+        factorProof: SecondFactorProof? = nil
     ) async throws -> ProviderLinkResult {
         try await linkNative(
             "linkProviderIdToken", provider: provider, idToken: idToken, nonce: nonce,
-            proof: .password(currentPassword), state: nil)
+            proof: .password(currentPassword), state: nil,
+            factorProof: factorProof)
     }
 
     /// `POST /api/v1/users/me/federation-links/native/start` (§38.1 rule 16, contract 1.75) — begin
@@ -98,11 +100,13 @@ extension AxiamClient {
         idToken: Sensitive<String>,
         nonce: Sensitive<String>,
         proof: LinkProof,
-        state: String? = nil
+        state: String? = nil,
+        factorProof: SecondFactorProof? = nil
     ) async throws -> ProviderLinkResult {
         try await linkNative(
             "linkProviderIdTokenWithProof", provider: provider, idToken: idToken, nonce: nonce,
-            proof: proof, state: state)
+            proof: proof, state: state,
+            factorProof: factorProof)
     }
 
     private func linkNative(
@@ -111,7 +115,8 @@ extension AxiamClient {
         idToken: Sensitive<String>,
         nonce: Sensitive<String>,
         proof: LinkProof,
-        state: String?
+        state: String?,
+        factorProof: SecondFactorProof?
     ) async throws -> ProviderLinkResult {
         try ensureOpen()
         // As §37.2 rule 4: empty inputs are refused locally, and nothing else about them is
@@ -127,13 +132,16 @@ extension AxiamClient {
         }
         try requireLinkSession(operation)
 
-        let body = try federationLinkEncode(NativeFederationLinkBody(
-            provider: provider,
-            id_token: idToken.wrapped,
-            nonce: nonce.wrapped,
-            current_password: proof.currentPassword?.wrapped,
-            step_up_token: proof.stepUpToken?.wrapped,
-            state: state))
+        let body = try StepUpMembers.adding(
+            factorProof: factorProof,
+            to: try federationLinkEncode(NativeFederationLinkBody(
+                provider: provider,
+                id_token: idToken.wrapped,
+                nonce: nonce.wrapped,
+                current_password: proof.currentPassword?.wrapped,
+                step_up_token: proof.stepUpToken?.wrapped,
+                state: state)),
+            operation: operation)
         let http = try await federationLinkSend(.post, FederationLinkPath.native, body: body)
         guard http.status == 200 else { throw federationLinkError(http, operation) }
         return try federationLinkDecode(FederationLinkResultWire.self, http, operation).value

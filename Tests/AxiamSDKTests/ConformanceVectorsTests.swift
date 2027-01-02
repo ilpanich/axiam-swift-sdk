@@ -258,6 +258,57 @@ final class ConformanceVectorsTests: XCTestCase {
     }
 
     /// A discovery document: each endpoint is judged by itself, and a configured issuer pins it.
+    // MARK: - §2, §5.2 rule 4: SecondFactorRequired
+
+    private static let loginBody = #"""
+        {"user": {"id": "u1", "username": "a", "email": "a@b.c", "tenant_id": "t1"},
+        "session_id": "s1", "expires_in": 900}
+        """#
+
+    private func signedIn() async throws -> (AxiamClient, GateTransport) {
+        let transport = GateTransport()
+        transport.answer(
+            "/auth/login",
+            .body(200, Self.loginBody, [("Set-Cookie", "axiam_access=a; Path=/")]))
+        let client = AxiamClient(
+            config: try AxiamConfig(
+                baseURL: URL(string: "https://iam.example.test")!, tenantSlug: "acme",
+                orgSlug: "acme"),
+            transport: transport)
+        _ = try await client.login(email: "a@b.c", password: "p")
+        return (client, transport)
+    }
+
+    func testSecondFactor() async throws {
+        for item in ConformanceVectors.cases("second_factor") {
+            let name = item["name"] as! String
+            let expected = item["expect"] as! String
+            guard ["SecondFactorRequired", "AuthzError", "AuthError"].contains(expected) else {
+                XCTFail("unknown expectation in \(name)")
+                continue
+            }
+            let (client, transport) = try await signedIn()
+            transport.answer(
+                "/auth/mfa/confirm",
+                .body(
+                    item["status"] as! Int,
+                    String(decoding: try JSONSerialization.data(withJSONObject: item["body"]!, options: [.fragmentsAllowed]), as: UTF8.self),
+                    []))
+            do {
+                try await client.mfaConfirm("123456", currentPassword: Sensitive("p"))
+                XCTFail("\(name) was accepted")
+            } catch AxiamError.authz(let error) {
+                XCTAssertEqual(
+                    error.secondFactorRequired ? "SecondFactorRequired" : "AuthzError", expected,
+                    name)
+            } catch AxiamError.auth {
+                XCTAssertEqual("AuthError", expected, name)
+            }
+            XCTAssertEqual(transport.count("/auth/mfa/confirm"), 1, name)
+            XCTAssertEqual(transport.count("/auth/refresh"), 0, name)
+        }
+    }
+
     func testADiscoveryDocumentIsHeldToHttpsAndToAConfiguredIssuer() async throws {
         func client(expectedIssuer: String?) throws -> (AxiamClient, GateTransport) {
             let transport = GateTransport()
