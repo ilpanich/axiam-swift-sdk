@@ -23,13 +23,22 @@ public struct ReactorConfig: Sendable {
     public let clock: @Sendable () -> Date
     public let nonceSource: @Sendable () -> String
 
+    /// Told once about every delivery that gets no reply because it was refused or the
+    /// handler failed or overran (§22.3). The text names a category and holds no value of the
+    /// body. Writes to standard error by default.
+    public let warning: @Sendable (String) -> Void
+
     public init(
         tenantID: String,
         reactorID: String,
         signingKey: Sensitive<Data>,
         clock: @escaping @Sendable () -> Date = { Date() },
-        nonceSource: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() }
+        nonceSource: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
+        warning: @escaping @Sendable (String) -> Void = {
+            FileHandle.standardError.write(Data("axiam reactor: \($0)\n".utf8))
+        }
     ) {
+        self.warning = warning
         self.tenantID = tenantID
         self.reactorID = reactorID
         self.signingKey = signingKey
@@ -40,34 +49,36 @@ public struct ReactorConfig: Sendable {
 
 /// Consume, verify, dispatch, sign, publish — until the transport is done.
 ///
-/// For each delivery, in this order (§22.3): refuse `key_version` below 2; verify
-/// the MAC; check freshness in BOTH directions; check the nonce against a
-/// seen-set held for this call's whole lifetime. Only then is the handler
-/// invoked.
+/// For each delivery, in the order of §22.3: size and depth limits, the MAC over the received
+/// bytes, one decoding, `key_version`, the tenant, freshness in BOTH directions, and the nonce
+/// against a seen-set held for this call's whole lifetime. Only then is the handler invoked.
 ///
-/// Four rules from §22.10, all of them observable:
+/// Six rules from §22.10, all of them observable:
 ///
 /// 1. **It declares no topology** (§22.1). The transport is not even given the
 ///    vocabulary to.
 /// 2. **It fails closed on its own errors.** A handler that throws, or a body the
 ///    runtime cannot verify, produces NO REPLY — letting the server's
-///    `failure_policy` decide. A runtime that answered `allow` for a handler that
-///    threw would have overridden the operator's `fail_closed` setting from
-///    inside the library.
+///    `failure_policy` decide.
 /// 3. **It does not filter a patch** (§22.4 rule 1).
 /// 4. **It honours `timeout_ms`** by abandoning work whose window has closed
 ///    rather than replying late.
+/// 5. **It survives every delivery.** Every delivery is settled once, through
+///    ``ReactorTransport/settle(_:_:)``, and the next one is served. A Swift runtime trap in
+///    the handler (a forced unwrap, an array index out of range) ends the process and cannot
+///    be caught; throw instead.
+/// 6. **A handler's time is bounded.** When `timeout_ms` has passed the runtime stops waiting,
+///    cancels the handler's task, sends no reply and discards the later result. A handler that
+///    ignores cancellation goes on running beside the next delivery; one that blocks its thread
+///    without suspending is outside what any runtime can bound.
 ///
 /// - Throws: ``NetworkError`` with ``NetworkError/isValidation`` set, before anything is
-///   consumed, when `config.signingKey` is empty; otherwise only what the *transport* throws. A
-///   handler's failure is caught and
-///   turned into an abstention, because that is what rule 2 requires; a
-///   transport's is not, because a broker that has gone away is not something to
-///   keep looping on.
+///   consumed, when `config.signingKey` is empty; otherwise only what the *transport* throws.
+///   `CancellationError` when the calling task is cancelled while a handler runs.
 public func reactorServe(
     config: ReactorConfig,
     transport: ReactorTransport,
-    handler: ReactorHandler
+    handler: @escaping ReactorHandler
 ) async throws {
     // Before the first delivery is asked for: a reactor whose key was never configured would
     // otherwise accept whatever anybody signs with the empty key.
@@ -86,27 +97,45 @@ public func reactorServe(
             now: receivedAt,
             seenNonces: &seenNonces)
 
-        guard case .success(let event) = verified else {
-            // §22.10 rule 2: NO REPLY. A body this runtime could not verify is
-            // not a body it may answer on the handler's behalf.
+        let event: ReactorEvent
+        switch verified {
+        case .success(let value):
+            event = value
+        case .failure(let why):
+            config.warning("delivery refused (\(why.rawValue)); no reply")
+            try await transport.settle(delivery, .reject)
             continue
         }
 
         let answer: ReactorAnswer
         do {
-            answer = try await handler(event)
+            answer = try await boundedAnswer(handler, event)
+        } catch is ReactorHandlerTimedOut {
+            config.warning("handler exceeded timeout_ms; no reply")
+            try await transport.settle(delivery, .reject)
+            continue
         } catch {
-            // Same rule, the other source.
+            try Task.checkCancellation()
+            // The error's text is not repeated: it can quote the payload.
+            config.warning("handler failed; no reply")
+            try await transport.settle(delivery, .reject)
             continue
         }
-        guard let decision = answer else { continue }  // abstained (§22.14 rule 4)
+        guard let decision = answer else {  // abstained (§22.14 rule 4)
+            try await transport.settle(delivery, .acknowledge)
+            continue
+        }
 
         // §22.10 rule 4: work whose window has closed is abandoned rather than
         // answered late. The server has already resolved the event by its
         // failure_policy, and a reply arriving after that is at best ignored.
         if event.timeoutMilliseconds > 0 {
             let elapsed = config.clock().timeIntervalSince(receivedAt) * 1000
-            if elapsed > Double(event.timeoutMilliseconds) { continue }
+            if elapsed > Double(event.timeoutMilliseconds) {
+                config.warning("handler exceeded timeout_ms; no reply")
+                try await transport.settle(delivery, .reject)
+                continue
+            }
         }
 
         let reply: String
@@ -123,6 +152,8 @@ public func reactorServe(
             // A refusal from the reply builder — `require_mfa` on the wrong
             // event, an empty mutate — is the runtime's own error, and rule 2
             // applies to it exactly as to a handler that threw.
+            config.warning("the handler's answer cannot be sent; no reply")
+            try await transport.settle(delivery, .reject)
             continue
         }
 
@@ -130,6 +161,62 @@ public func reactorServe(
             destination: delivery.replyTo ?? "axiam.reactor.replies",
             correlationID: event.correlationID,
             body: Data(reply.utf8))
+        try await transport.settle(delivery, .acknowledge)
+    }
+}
+
+private struct ReactorHandlerTimedOut: Error {}
+
+/// Resumes a continuation with whichever of the handler and the clock is first.
+private final class FirstOutcome: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<ReactorAnswer, Error>?
+    private var early: Result<ReactorAnswer, Error>?
+
+    func install(_ continuation: CheckedContinuation<ReactorAnswer, Error>) {
+        lock.lock()
+        let ready = early
+        if ready == nil { self.continuation = continuation }
+        lock.unlock()
+        if let ready { continuation.resume(with: ready) }
+    }
+
+    func offer(_ result: Result<ReactorAnswer, Error>) {
+        lock.lock()
+        let waiting = continuation
+        continuation = nil
+        if waiting == nil, early == nil { early = result }
+        lock.unlock()
+        waiting?.resume(with: result)
+    }
+}
+
+/// §22.10 rule 6: the handler's answer, or ``ReactorHandlerTimedOut`` once `timeout_ms` has
+/// passed. A task group would wait for a handler that ignores cancellation, so the handler
+/// runs in a task of its own that is left behind.
+private func boundedAnswer(
+    _ handler: @escaping ReactorHandler, _ event: ReactorEvent
+) async throws -> ReactorAnswer {
+    guard event.timeoutMilliseconds > 0 else { return try await handler(event) }
+    // Capped at an hour, so that a huge value cannot overflow the nanosecond count.
+    let milliseconds = UInt64(min(event.timeoutMilliseconds, 3_600_000))
+    let first = FirstOutcome()
+    let work = Task {
+        do { first.offer(.success(try await handler(event))) }
+        catch { first.offer(.failure(error)) }
+    }
+    let timer = Task {
+        guard (try? await Task.sleep(nanoseconds: milliseconds * 1_000_000)) != nil else { return }
+        first.offer(.failure(ReactorHandlerTimedOut()))
+    }
+    defer {
+        work.cancel()
+        timer.cancel()
+    }
+    return try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { first.install($0) }
+    } onCancel: {
+        first.offer(.failure(CancellationError()))
     }
 }
 

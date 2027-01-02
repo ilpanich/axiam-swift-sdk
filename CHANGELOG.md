@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Breaking.** **Reactor (contract 1.77, §22.2, §22.3).** An event of more than 1 MiB or 128 levels is
+  refused; the MAC is checked over the bytes as received, which must end with
+  `,"hmac_signature":"<64 hex>"}`, before anything is decoded; a top-level name that occurs twice and a
+  `payload` that is no object are refused. A validly shaped delivery whose `payload` was not an object
+  ended the process before. `ReactorEvent.payloadJSON` is now the payload's received text.
+- **Reactor (§22.10 rules 5 and 6).** Every delivery is settled through the new
+  `ReactorTransport.settle(_:_:)` (the default does nothing; a transport with manual acknowledgement must
+  implement it), `ReactorDelivery.deliveryTag` carries what it needs, a handler is abandoned when
+  `timeout_ms` has passed, and `ReactorConfig.warning` is told of each delivery that gets no reply.
+- The example reactor denies a `grant.pre_assign` with an unknown `grantee_kind` (§22.5).
+
 ### Changed: contract 1.77 is vendored and the management surface regenerated
 
 - 218 operations in 30 namespaces; new: the audit verification, new federation, OAuth2 client and key

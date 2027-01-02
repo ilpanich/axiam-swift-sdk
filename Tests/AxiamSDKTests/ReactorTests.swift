@@ -83,52 +83,47 @@ final class ReactorTests: XCTestCase {
     /// A suite that used the real clock would start failing on a date nobody chose.
     private var verifiedAt: Date { ReactorTime.parse(vectors["verified_at"] as! String)! }
 
-    /// The wire body: the committed message, serialized with sorted keys — which
-    /// is what the server's BTreeMap emits, and the one place a library dump is
-    /// safe here.
+    /// The wire body as the server writes it (§22.2, contract 1.77): the committed canonical
+    /// bytes, with the `null` placeholder replaced by the committed MAC.
     private func wireBody(_ vector: [String: Any]) -> Data {
-        try! JSONSerialization.data(
-            withJSONObject: vector["message"] as! [String: Any],
-            options: [.sortedKeys, .withoutEscapingSlashes])
+        signed(
+            vector["canonical_signed_json"] as! String,
+            with: vector["hmac_signature_hex"] as! String)
+    }
+
+    private func signed(_ canonical: String, with hex: String) -> Data {
+        Data(canonical.replacingOccurrences(
+            of: "\"hmac_signature\":null}", with: "\"hmac_signature\":\"\(hex)\"}").utf8)
     }
 
     /// Sign an event body the way the SERVER does, so a test can build a validly
-    /// signed variant and isolate one defect at a time.
+    /// signed variant and isolate one defect at a time. A member absent from
+    /// `message` is left out.
     ///
     /// Written out longhand rather than borrowed from the SDK on purpose: a test
     /// that signed through the code under test could not tell a canonical-form bug
     /// from agreement with itself. What proves this signer right is that the
     /// committed vectors reproduce under it — asserted below.
     private func signEvent(_ message: [String: Any]) -> Data {
-        func quoted(_ s: String) -> String {
+        func json(_ value: Any) -> String {
             String(data: try! JSONSerialization.data(
-                withJSONObject: [s], options: [.withoutEscapingSlashes]), encoding: .utf8)!
-                .dropFirst().dropLast().description
+                withJSONObject: value,
+                options: [.sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed]),
+                encoding: .utf8)!
         }
-        let payload = String(
-            data: try! JSONSerialization.data(
-                withJSONObject: message["payload"]!,
-                options: [.sortedKeys, .withoutEscapingSlashes]),
-            encoding: .utf8)!
         var canonical = "{"
-        canonical += "\"tenant_id\":\(quoted(message["tenant_id"] as! String)),"
-        canonical += "\"event\":\(quoted(message["event"] as! String)),"
-        canonical += "\"correlation_id\":\(quoted(message["correlation_id"] as! String)),"
-        canonical += "\"payload\":\(payload),"
-        canonical += "\"timeout_ms\":\(message["timeout_ms"] as! Int),"
-        canonical += "\"key_version\":\(message["key_version"] as! Int),"
-        canonical += "\"nonce\":\(quoted(message["nonce"] as! String)),"
-        canonical += "\"issued_at\":\(quoted(message["issued_at"] as! String)),"
+        for name in [
+            "tenant_id", "event", "correlation_id", "payload", "timeout_ms", "key_version",
+            "nonce", "issued_at",
+        ] {
+            if let value = message[name] { canonical += "\"\(name)\":\(json(value))," }
+        }
         canonical += "\"hmac_signature\":null}"
 
         var mac = HMAC<SHA256>(key: SymmetricKey(data: signingKey.wrapped))
         mac.update(data: Data(canonical.utf8))
         let hex = Array(mac.finalize()).map { String(format: "%02x", $0) }.joined()
-
-        var signed = message
-        signed["hmac_signature"] = hex
-        return try! JSONSerialization.data(
-            withJSONObject: signed, options: [.sortedKeys, .withoutEscapingSlashes])
+        return signed(canonical, with: hex)
     }
 
     /// The committed event vector, re-stamped and re-signed.
@@ -371,11 +366,11 @@ final class ReactorTests: XCTestCase {
     func testTheTestSignerReproducesTheCommittedVectors() throws {
         // The premise of every re-signed case below. If this fails, those tests
         // are agreeing with a bug rather than with the server.
-        let vector = node("server_to_reactor", "login_post_auth")
-        let resigned = try JSONSerialization.jsonObject(
-            with: signEvent(vector["message"] as! [String: Any])) as! [String: Any]
-        XCTAssertEqual(
-            resigned["hmac_signature"] as? String, vector["hmac_signature_hex"] as? String)
+        for name in ["login_post_auth", "token_pre_issue"] {
+            let vector = node("server_to_reactor", name)
+            XCTAssertEqual(
+                signEvent(vector["message"] as! [String: Any]), wireBody(vector), name)
+        }
     }
 
     func testEveryCommittedEventVectorVerifies() throws {
@@ -406,40 +401,34 @@ final class ReactorTests: XCTestCase {
     }
 
     func testTamperingWithAnySignedFieldInvalidatesTheEvent() throws {
+        let vector = node("server_to_reactor", "login_post_auth")
+        let original = String(decoding: wireBody(vector), as: UTF8.self)
         for field in ["payload", "timeout_ms", "tenant_id", "nonce"] {
-            var message = node("server_to_reactor", "login_post_auth")["message"]
-                as! [String: Any]
-            switch field {
-            case "timeout_ms":
-                message["timeout_ms"] = (message["timeout_ms"] as! Int) + 1
-            case "payload":
-                var payload = message["payload"] as! [String: Any]
-                payload["sub"] = "mallory"
-                message["payload"] = payload
-            default:
-                message[field] = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
-            }
-            let body = try! JSONSerialization.data(
-                withJSONObject: message, options: [.sortedKeys, .withoutEscapingSlashes])
+            let name = "\"\(field)\":"
+            let at = try XCTUnwrap(original.range(of: name))
+            var tampered = original
+            // One character of the value changes; everything else is the server's bytes.
+            let offset = field == "payload" ? 2 : 1
+            let index = tampered.index(at.upperBound, offsetBy: offset)
+            tampered.replaceSubrange(
+                index...index, with: tampered[index] == "7" ? "8" : "7")
             var seen: [String: Date] = [:]
             let result = try ReactorProtocol.verifyEvent(
-                signingKey: signingKey, body: body, expectedTenantID: tenantID,
+                signingKey: signingKey, body: Data(tampered.utf8), expectedTenantID: tenantID,
                 now: verifiedAt, seenNonces: &seen)
             XCTAssertEqual(result.refusal, .badSignature, "tampering with \(field) was accepted")
         }
     }
 
-    func testKeyVersionBelowTwoIsRefusedBeforeTheSignature() throws {
+    func testKeyVersionBelowTwoIsRefused() throws {
         var message = node("server_to_reactor", "login_post_auth")["message"] as! [String: Any]
         message["key_version"] = 1
-        let body = try! JSONSerialization.data(
-            withJSONObject: message, options: [.sortedKeys, .withoutEscapingSlashes])
         var seen: [String: Date] = [:]
-        // Not badSignature: the version check comes first, and reporting it as a
-        // signature failure would send an operator looking at the wrong key.
+        // §22.3 (contract 1.77): nothing is decoded before the MAC has passed, so the version
+        // is judged on a validly signed body and not on one that fails its MAC.
         XCTAssertEqual(
             try ReactorProtocol.verifyEvent(
-                signingKey: signingKey, body: body, expectedTenantID: tenantID,
+                signingKey: signingKey, body: signEvent(message), expectedTenantID: tenantID,
                 now: verifiedAt, seenNonces: &seen).refusal,
             .keyVersionTooOld)
     }
@@ -544,8 +533,7 @@ final class ReactorTests: XCTestCase {
             var message = node("server_to_reactor", "login_post_auth")["message"]
                 as! [String: Any]
             message.removeValue(forKey: field)
-            let body = try! JSONSerialization.data(
-                withJSONObject: message, options: [.sortedKeys, .withoutEscapingSlashes])
+            let body = signEvent(message)
             var seen: [String: Date] = [:]
             XCTAssertEqual(
                 try ReactorProtocol.verifyEvent(
@@ -555,13 +543,13 @@ final class ReactorTests: XCTestCase {
         }
     }
 
-    func testABodyThatIsNotJSONIsMalformed() throws {
+    func testABodyThatIsNotJSONFailsTheSignature() throws {
         var seen: [String: Date] = [:]
         XCTAssertEqual(
             try ReactorProtocol.verifyEvent(
                 signingKey: signingKey, body: Data("<html>".utf8), expectedTenantID: tenantID,
                 now: verifiedAt, seenNonces: &seen).refusal,
-            .malformed)
+            .badSignature)
     }
 
     func testAnEventWithNoSignatureAtAllIsRefused() throws {
@@ -715,12 +703,11 @@ final class ReactorTests: XCTestCase {
     }
 
     func testAnUnverifiableDeliveryProducesNoReply() async throws {
-        var message = node("server_to_reactor", "login_post_auth")["message"] as! [String: Any]
-        var payload = message["payload"] as! [String: Any]
-        payload["sub"] = "mallory"
-        message["payload"] = payload
-        let body = try JSONSerialization.data(
-            withJSONObject: message, options: [.sortedKeys, .withoutEscapingSlashes])
+        let genuine = String(
+            decoding: wireBody(node("server_to_reactor", "login_post_auth")), as: UTF8.self)
+        let tampered = genuine.replacingOccurrences(of: "\"payload\":{", with: "\"payload\":{ ")
+        XCTAssertNotEqual(tampered, genuine)
+        let body = Data(tampered.utf8)
 
         let transport = RecordingReactorTransport(bodies: [body])
         let ran = Box(false)
@@ -753,6 +740,61 @@ final class ReactorTests: XCTestCase {
         }
         let published = await transport.published
         XCTAssertTrue(published.isEmpty)
+    }
+
+    /// §22.13 (contract 1.77): more malformed messages than any prefetch, a handler that
+    /// throws and one that hangs, and then a genuine event, which is answered.
+    func testTheRuntimeSurvivesEveryDeliveryAndSettlesEachOnce() async throws {
+        let group = ConformanceVectors.group("reactor_events")
+        var bad: [Data] = []
+        for item in group["cases"] as! [[String: Any]] where item["expect"] as! String == "refuse" {
+            bad.append(ConformanceVectors.body(item))
+        }
+        XCTAssertGreaterThan(bad.count, 20)
+        func event(_ nonce: String, sub: String, timeout: Int) -> Data {
+            var message = node("server_to_reactor", "login_post_auth")["message"]
+                as! [String: Any]
+            message["nonce"] = nonce
+            message["payload"] = ["sub": sub]
+            message["timeout_ms"] = timeout
+            return signEvent(message)
+        }
+        let bodies = bad + [
+            event("throws", sub: "throw", timeout: 5000),
+            event("hangs", sub: "hang", timeout: 100),
+            event("genuine", sub: "ok", timeout: 5000),
+        ]
+        let transport = RecordingReactorTransport(bodies: bodies)
+        let warnings = Box<[String]>([])
+        let at = verifiedAt
+        let config = ReactorConfig(
+            tenantID: tenantID, reactorID: reactorID, signingKey: signingKey,
+            clock: { at }, warning: { warnings.value.append($0) })
+        struct Payload: Decodable { let sub: String }
+
+        let started = Date()
+        try await reactorServe(config: config, transport: transport) { event in
+            switch try event.decodePayload(Payload.self).sub {
+            case "throw": throw NetworkError("secret payload text")
+            case "hang":
+                // Ignores cancellation, as a handler stuck in somebody else's code does.
+                await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 30) { done.resume() }
+                }
+                return .allow
+            default: return .allow
+            }
+        }
+
+        XCTAssertLessThan(Date().timeIntervalSince(started), 20)
+        let published = await transport.published
+        XCTAssertEqual(published.count, 1)
+        let settled = await transport.settled
+        XCTAssertEqual(settled.map(\.tag), (0..<bodies.count).map { UInt64($0) })
+        XCTAssertEqual(settled.dropLast().filter { $0.how == .reject }.count, bodies.count - 1)
+        XCTAssertEqual(settled.last?.how, .acknowledge)
+        XCTAssertEqual(warnings.value.count, bodies.count - 1)
+        XCTAssertFalse(warnings.value.contains { $0.contains("secret") })
     }
 
     func testTheRuntimeKeepsOneNonceSetForItsWholeLifetime() async throws {
@@ -1067,6 +1109,7 @@ actor RecordingReactorTransport: ReactorTransport {
     private let replyTo: String?
     private var at = 0
     private(set) var published: [Published] = []
+    private(set) var settled: [(tag: UInt64?, how: ReactorSettlement)] = []
 
     init(bodies: [Data], replyTo: String? = nil) {
         self.bodies = bodies
@@ -1076,7 +1119,11 @@ actor RecordingReactorTransport: ReactorTransport {
     func nextDelivery() async throws -> ReactorDelivery? {
         guard at < bodies.count else { return nil }
         defer { at += 1 }
-        return ReactorDelivery(body: bodies[at], replyTo: replyTo)
+        return ReactorDelivery(body: bodies[at], replyTo: replyTo, deliveryTag: UInt64(at))
+    }
+
+    func settle(_ delivery: ReactorDelivery, _ settlement: ReactorSettlement) async throws {
+        settled.append((delivery.deliveryTag, settlement))
     }
 
     func publishReply(destination: String, correlationID: String, body: Data) async throws {
