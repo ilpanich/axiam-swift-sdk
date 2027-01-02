@@ -22,7 +22,7 @@ public actor AxiamClient {
     }
 
     let config: AxiamConfig
-    private let transport: HTTPTransport
+    private let transport: ClosableTransport
     let jwks: JwksVerifier
     /// The CONTRACT.md §10.4 revocation feed, or `nil` when the caller did not opt in
     /// (contract 1.44). `nil` is the default and means the feature is off entirely.
@@ -86,7 +86,7 @@ public actor AxiamClient {
     /// isolation already serialises every access.
     private var memo: DecisionMemo
     /// §18 shutdown flag, checked by every operation.
-    private var closed = false
+    private var closed: Bool { transport.isClosed }
 
     /// §16 jitter source, injectable so a test can pin the range's ends (§16.7 requires an
     /// injected PRNG). Module-private on purpose: a public knob for the jitter would be an
@@ -140,7 +140,8 @@ public actor AxiamClient {
     }
 
     /// Designated initializer with an injectable transport (used by tests).
-    init(config: AxiamConfig, transport: HTTPTransport) {
+    init(config: AxiamConfig, transport base: HTTPTransport) {
+        let transport = ClosableTransport(base)
         self.config = config
         self.transport = transport
         self.actingTenant = config.actingTenant?.uuidString
@@ -199,8 +200,7 @@ public actor AxiamClient {
     /// > plus explicit `close()`" suggests. `close()` is therefore the only complete form, and is
     /// > stated as required rather than implied.
     public func close() async throws {
-        guard !closed else { return }
-        closed = true
+        guard transport.close() else { return }
         endSession()
         try await transport.shutdown()
     }
@@ -212,10 +212,8 @@ public actor AxiamClient {
 
     /// §18.1 rule 4. Every operation runs this first, so a call on a closed client names its cause
     /// rather than silently reopening a connection the caller believes they released.
-    func ensureOpen() throws {
-        guard !closed else {
-            throw AxiamError.network(NetworkError("client is closed (CONTRACT.md §18.1 rule 4)"))
-        }
+    nonisolated func ensureOpen() throws {
+        try transport.ensureOpen()
     }
 
     // MARK: - §1 Authentication
@@ -377,8 +375,9 @@ public actor AxiamClient {
                         renewed = true
                     }
                 } catch {
-                    // It failed or was refused: the access token held is still tried, once.
-                    guard held.hasUsableAccessToken(for: url) else { throw error }
+                    // It failed or was refused: the access token held is still tried, once. The
+                    // server judges its `exp`; only an expired cookie no longer holds it.
+                    guard held.holdsAccessToken(for: url) else { throw error }
                     let response = try await sendDetached(url, held, actingHeader: actingHeader)
                     guard response.status == 204 else { throw mapError(response) }
                     return
@@ -738,7 +737,8 @@ public actor AxiamClient {
     ///   ``AxiamConfig/acceptAnyTenantAudience`` (CONTRACT.md §10.1). Build the guard at start-up,
     ///   so a missing audience stops the application there.
     public nonisolated func makeAuthenticator() throws -> AxiamRequestAuthenticator {
-        AxiamRequestAuthenticator(
+        try ensureOpen()
+        return AxiamRequestAuthenticator(
             jwks: jwks,
             tenantID: config.tenantID ?? "",
             expectedIssuer: config.expectedIssuer,
@@ -832,14 +832,14 @@ public actor AxiamClient {
     }
 
     /// Taken when a sign-in starts.
-    private func startSignIn() -> SignInTicket {
+    func startSignIn() -> SignInTicket {
         signInsStarted &+= 1
         return SignInTicket(number: signInsStarted, logouts: logouts)
     }
 
     /// Refuses a sign-in overtaken by a logout, a close, or the adoption of a sign-in that
     /// started after it. One that started later and failed does not count.
-    private func ensureSignInCurrent(_ ticket: SignInTicket) throws {
+    func ensureSignInCurrent(_ ticket: SignInTicket) throws {
         guard ticket.logouts == logouts, ticket.number > adoptedSignIn, !closed else {
             throw AxiamError.auth(AuthError(
                 "A logout or a close completed, or a sign-in started after this one did, while "
@@ -1144,7 +1144,6 @@ public actor AxiamClient {
             // branches, the 403 disambiguation, the session adoption and the org-id recovery are
             // the ones a caller already gets, and this call's outcome IS the outcome: its success
             // on success, its error on failure.
-            try ensureSignInCurrent(signIn)
             return try await passwordSignIn(email: usernameOrEmail, password: password, ticket: signIn)
         }
 
@@ -1201,6 +1200,7 @@ public actor AxiamClient {
     ///   against before then — and on the same terms as ``opaqueEnrollment(password:)``
     ///   otherwise.
     public func opaqueEnrollmentForSelf(password: String) async throws -> OpaqueEnrollment {
+        try ensureOpen()
         guard let principal = session.user?.principalTenantID else {
             throw AxiamError.network(NetworkError(
                 "OPAQUE: no principal tenant is known yet — sign in before building a "
@@ -1449,6 +1449,8 @@ public actor AxiamClient {
 
     /// Send a sign-in request. Its response is stored by nothing but ``adopt``.
     private func signInSend(path: String, body: Data, ticket: SignInTicket) async throws -> SignInAnswer {
+        // The last step before every request of a sign-in: an overtaken one sends nothing more.
+        try ensureSignInCurrent(ticket)
         let spec = signInSpec(path: path, body: body)
         let response = try await transport.execute(spec, timeout: config.requestTimeout)
         return SignInAnswer(response: response, url: spec.url, ticket: ticket)
@@ -1624,8 +1626,10 @@ extension AxiamClient {
     /// `user` is `nil` when the completion's response carries no `LoginUserInfo` (a plain WebAuthn
     /// authentication, an SSO/federation completion). That resets the §5.2 acting-tenant gate to
     /// "unknown" rather than leaving a previous principal's `organizationLevel` in place.
-    func completionSend(path: String, body: Data) async throws -> SignInAnswer {
-        try await signInSend(path: path, body: body, ticket: startSignIn())
+    func completionSend(
+        path: String, body: Data, ticket: SignInTicket? = nil
+    ) async throws -> SignInAnswer {
+        try await signInSend(path: path, body: body, ticket: ticket ?? startSignIn())
     }
 
     nonisolated func completionResponse(_ answer: SignInAnswer) throws -> HTTPResponseData {
@@ -1673,8 +1677,11 @@ extension AxiamClient {
 
     /// `setup/register/finish` completes a login (§24.3 rule 2): as ``setupTokenRawSend``, its
     /// response stored by nothing but ``adoptCompletion(_:user:accessToken:)``.
-    func setupTokenCompletionSend(path: String, body: Data) async throws -> SignInAnswer {
-        let ticket = startSignIn()
+    func setupTokenCompletionSend(
+        path: String, body: Data, ticket: SignInTicket? = nil
+    ) async throws -> SignInAnswer {
+        let ticket = ticket ?? startSignIn()
+        try ensureSignInCurrent(ticket)
         let spec = setupTokenSpec(path: path, body: body)
         let response = try await transport.execute(spec, timeout: config.requestTimeout)
         return SignInAnswer(response: response, url: spec.url, ticket: ticket)
@@ -1938,13 +1945,10 @@ struct SessionState: Sendable {
     /// Signed in, and no refresh refused since.
     var active = false
 
-    /// The payload of `token`, unverified: it only fills the refresh body, which the server
-    /// re-derives and validates.
     /// Whether the access token or cookie can still be presented to `url`: present, not dropped
     /// by its cookie lifetime, and not past its `exp` claim when it has one.
     func hasUsableAccessToken(for url: URL) -> Bool {
-        guard let token = deviceAccessToken?.wrapped ?? cookies.liveValue("axiam_access", for: url)
-        else { return false }
+        guard let token = heldAccessToken(for: url) else { return false }
         let segments = token.split(separator: ".", omittingEmptySubsequences: false)
         guard segments.count == 3, let payload = Base64URL.decode(String(segments[1])),
               let object = try? JSONSerialization.jsonObject(with: payload) as? [String: Any],
@@ -1953,6 +1957,15 @@ struct SessionState: Sendable {
         return exp > Date().timeIntervalSince1970
     }
 
+    /// Whether there is an access token or a live access cookie to present, whatever its `exp`.
+    func holdsAccessToken(for url: URL) -> Bool { heldAccessToken(for: url) != nil }
+
+    private func heldAccessToken(for url: URL) -> String? {
+        deviceAccessToken?.wrapped ?? cookies.liveValue("axiam_access", for: url)
+    }
+
+    /// The payload of `token`, unverified: it only fills the refresh body, which the server
+    /// re-derives and validates.
     static func claims(of token: String) -> [String: Any] {
         let segments = token.split(separator: ".", omittingEmptySubsequences: false)
         guard segments.count == 3, let payload = Base64URL.decode(String(segments[1])),

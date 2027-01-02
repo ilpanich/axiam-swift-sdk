@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **A sign-in that a logout, a close or a later sign-in overtakes sends nothing more (contract 1.77, §9
+  rule 8).** `loginOpaque` still sent `login/finish`, which opened a session at the server that nobody
+  held. The composed passkey sign-ins (`webauthnLogin`, `webauthnDiscoverableLogin`,
+  `webauthnSetupRegister`) take their place in the order before their first request, so one overtaken
+  during the ceremony no longer signs in.
+- **A closed client sends nothing (§18.1 rule 4).** A call of several requests (a UMA ticket exchange, the
+  key fetch of a code exchange) went on after `close()`. Every throwing call on a closed client now fails
+  first with the `NetworkError` that says so: `oidcBegin`, `logoutURL` and `cibaHandlePing` used to
+  succeed, and `deviceLogin`, `cibaAwait`, `tokenExchange`, `opaqueEnrollmentForSelf`, `makeAuthenticator`,
+  `makeGuards`, `SsfReceiver`, the manifest and some management calls reported something else.
+- When the session's own running refresh fails, `logout()` sends the access token held also when its `exp`
+  has passed by the local clock (§9 rule 9); an access cookie that has expired is still not held.
 - Documentation: a directory account sends its directory password to enrol its first factor; the comments on
   `mfaConfirm` and `webauthnRegisterFinish` said it omits it.
 - `callbackConfigID:` and `iss:` on `ssoComplete`, `ssoCompleteOauth2`, `completeProviderLink` and

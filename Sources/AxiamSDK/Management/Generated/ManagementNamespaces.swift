@@ -490,6 +490,7 @@ public struct UsersApi: Sendable {
     ) async throws {
         let pathParameters = ["user_id": userID, "method_id": methodID]
         let query: [(String, String)] = []
+        try client.ensureOpen()
         // §27.16 (d): the members given, and no body at all — so no `Content-Type` either —
         // when not.
         let payload = try ManagementCodec.stepUpBody(
@@ -531,6 +532,7 @@ public struct UsersApi: Sendable {
     ) async throws {
         let pathParameters = ["user_id": userID]
         let query: [(String, String)] = []
+        try client.ensureOpen()
         // §27.16 (d): the members given, and no body at all — so no `Content-Type` either —
         // when not.
         let payload = try ManagementCodec.stepUpBody(
@@ -1242,6 +1244,7 @@ public struct RolesApi: Sendable {
     public func assignToUser(roleID: String, body: AssignRoleToUserRequest) async throws {
         let pathParameters = ["role_id": roleID]
         let query: [(String, String)] = []
+        try client.ensureOpen()
         // A local check, before any I/O (PRECHECKS).
         try ManagementChecks.tenantScopeNotEmpty(body)
         let payload = try ManagementCodec.encode(body)
@@ -1315,6 +1318,7 @@ public struct RolesApi: Sendable {
     public func assignToGroup(roleID: String, body: AssignRoleToGroupRequest) async throws {
         let pathParameters = ["role_id": roleID]
         let query: [(String, String)] = []
+        try client.ensureOpen()
         // A local check, before any I/O (PRECHECKS).
         try ManagementChecks.tenantScopeNotEmpty(body)
         let payload = try ManagementCodec.encode(body)
@@ -1454,6 +1458,7 @@ public struct RolesApi: Sendable {
     ) async throws {
         let pathParameters = ["role_id": roleID]
         let query: [(String, String)] = []
+        try client.ensureOpen()
         // A local check, before any I/O (PRECHECKS).
         try ManagementChecks.tenantScopeNotEmpty(body)
         let payload = try ManagementCodec.encode(body)
@@ -4341,6 +4346,7 @@ public struct SamlApi: Sendable {
     public func parseSpMetadata(body: ParseSamlSpMetadata) async throws -> SamlSpMetadataDraft {
         let pathParameters: [String: String] = [:]
         let query: [(String, String)] = []
+        try client.ensureOpen()
         // A local check, before any I/O (PRECHECKS).
         try ManagementChecks.parseSpMetadataExactlyOne(body)
         let payload = try ManagementCodec.encode(body)

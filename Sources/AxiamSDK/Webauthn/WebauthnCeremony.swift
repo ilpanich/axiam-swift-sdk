@@ -109,18 +109,12 @@ extension AxiamClient {
         anchor: WebauthnPresentationAnchorProviding,
         attachment: WebauthnAttachment? = nil
     ) async throws -> AxiamUser {
-        let challenge = try await webauthnSetupRegisterStart(setupToken: setupToken)
-        let response = try await WebauthnCeremony.performRegistration(
-            requestJson: challenge.requestJson,
-            anchor: anchor,
-            attachment: attachment
-        )
-        return try await webauthnSetupRegisterFinish(
-            setupToken: setupToken,
-            stateToken: challenge.stateToken,
-            credentialName: credentialName,
-            response: response
-        )
+        try await webauthnSetupRegister(
+            setupToken: setupToken, credentialName: credentialName
+        ) { requestJson in
+            try await WebauthnCeremony.performRegistration(
+                requestJson: requestJson, anchor: anchor, attachment: attachment)
+        }
     }
 
     /// `webauthn_login` (CONTRACT.md §24.1) — the second-factor authenticate pair, composed.
@@ -133,17 +127,11 @@ extension AxiamClient {
         anchor: WebauthnPresentationAnchorProviding,
         attachment: WebauthnAttachment? = nil
     ) async throws -> WebauthnLoginResult {
-        let challenge = try await webauthnAuthenticateStart(challengeToken: challengeToken)
-        let response = try await WebauthnCeremony.performAssertion(
-            requestJson: challenge.requestJson,
-            anchor: anchor,
-            attachment: attachment,
-            conditional: false
-        )
-        return try await webauthnAuthenticateFinish(
-            stateToken: challenge.stateToken,
-            response: response
-        )
+        try await webauthnLogin(challengeToken: challengeToken) { requestJson in
+            try await WebauthnCeremony.performAssertion(
+                requestJson: requestJson, anchor: anchor, attachment: attachment,
+                conditional: false)
+        }
     }
 
     /// `webauthn_discoverable_login` (CONTRACT.md §24.1) — the usernameless pair, composed.
@@ -161,17 +149,12 @@ extension AxiamClient {
         attachment: WebauthnAttachment? = nil,
         conditional: Bool = false
     ) async throws -> WebauthnLoginResult {
-        let challenge = try await webauthnDiscoverableStart(workspace: workspace)
-        let response = try await WebauthnCeremony.performAssertion(
-            requestJson: challenge.requestJson,
-            anchor: anchor,
-            attachment: attachment,
-            conditional: conditional && webauthnConditionalMediationSupported
-        )
-        return try await webauthnDiscoverableFinish(
-            stateToken: challenge.stateToken,
-            response: response
-        )
+        let mediated = conditional && webauthnConditionalMediationSupported
+        return try await webauthnDiscoverableLogin(workspace: workspace) { requestJson in
+            try await WebauthnCeremony.performAssertion(
+                requestJson: requestJson, anchor: anchor, attachment: attachment,
+                conditional: mediated)
+        }
     }
 }
 

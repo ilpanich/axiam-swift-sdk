@@ -443,7 +443,7 @@ A sign-in answered without the session cookie fails with `AuthError` and leaves 
 as it was; there is no public way to give the client a transport that keeps cookies itself.
 
 Sign-ins are ordered by when they start. One that a logout or a close overtakes, or that
-completes after a later-started one was adopted, keeps nothing and throws `AuthError`; a
+completes after a later-started one was adopted, sends nothing more, keeps nothing and throws `AuthError`; a
 later-started sign-in that fails does not block an earlier one. A new sign-in or a logout also resets the acting
 tenant to the configured one. `listAll()`, `manifest.plan` and `manifest.apply` stop with
 `AuthError` when the session or acting tenant changes between two of their requests.

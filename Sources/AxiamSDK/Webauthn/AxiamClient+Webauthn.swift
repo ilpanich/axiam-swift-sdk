@@ -226,6 +226,18 @@ extension AxiamClient {
         credentialName: String,
         response: String
     ) async throws -> AxiamUser {
+        try await webauthnSetupFinish(
+            setupToken: setupToken, stateToken: stateToken, credentialName: credentialName,
+            response: response)
+    }
+
+    private func webauthnSetupFinish(
+        setupToken: Sensitive<String>,
+        stateToken: Sensitive<String>,
+        credentialName: String,
+        response: String,
+        ticket: SignInTicket? = nil
+    ) async throws -> AxiamUser {
         try ensureOpen()
         clearDecisionMemo() // §25.2 rule 2 → §24.3 rule 4
 
@@ -238,7 +250,8 @@ extension AxiamClient {
                 "credential_name": credentialName,
             ]
         )
-        let answer = try await setupTokenCompletionSend(path: WebauthnPath.setupRegisterFinish, body: body)
+        let answer = try await setupTokenCompletionSend(
+            path: WebauthnPath.setupRegisterFinish, body: body, ticket: ticket)
         let http = try completionResponse(answer)
         guard http.status == 200 else {
             throw webauthnFinishErrorSurfacingPolicyMessage(http, operation: "webauthnSetupRegisterFinish")
@@ -248,6 +261,55 @@ extension AxiamClient {
         let user = success.toUser()
         try adoptCompletion(answer, user: user)
         return user
+    }
+
+    // MARK: - Composed sign-ins
+    //
+    // Start, ceremony and finish as ONE sign-in: it takes its place in the order (§9 rule 8)
+    // before its first request, so a logout, a close or a later sign-in during the ceremony ends
+    // it. `ceremony` turns the start's options into the authenticator's response JSON.
+
+    func webauthnLogin(
+        challengeToken: Sensitive<String>?,
+        ceremony: @Sendable (String) async throws -> String
+    ) async throws -> WebauthnLoginResult {
+        try ensureOpen()
+        let ticket = startSignIn()
+        let challenge = try await webauthnAuthenticateStart(challengeToken: challengeToken)
+        try ensureSignInCurrent(ticket)
+        let response = try await ceremony(challenge.requestJson)
+        return try await webauthnFinish(
+            path: WebauthnPath.authenticateFinish, stateToken: challenge.stateToken,
+            response: response, operation: "webauthnAuthenticateFinish", ticket: ticket)
+    }
+
+    func webauthnDiscoverableLogin(
+        workspace: WebauthnWorkspace?,
+        ceremony: @Sendable (String) async throws -> String
+    ) async throws -> WebauthnLoginResult {
+        try ensureOpen()
+        let ticket = startSignIn()
+        let challenge = try await webauthnDiscoverableStart(workspace: workspace)
+        try ensureSignInCurrent(ticket)
+        let response = try await ceremony(challenge.requestJson)
+        return try await webauthnFinish(
+            path: WebauthnPath.discoverableFinish, stateToken: challenge.stateToken,
+            response: response, operation: "webauthnDiscoverableFinish", ticket: ticket)
+    }
+
+    func webauthnSetupRegister(
+        setupToken: Sensitive<String>,
+        credentialName: String,
+        ceremony: @Sendable (String) async throws -> String
+    ) async throws -> AxiamUser {
+        try ensureOpen()
+        let ticket = startSignIn()
+        let challenge = try await webauthnSetupRegisterStart(setupToken: setupToken)
+        try ensureSignInCurrent(ticket)
+        let response = try await ceremony(challenge.requestJson)
+        return try await webauthnSetupFinish(
+            setupToken: setupToken, stateToken: challenge.stateToken,
+            credentialName: credentialName, response: response, ticket: ticket)
     }
 
     // MARK: - Shared mechanics
@@ -291,7 +353,8 @@ extension AxiamClient {
         path: String,
         stateToken: Sensitive<String>,
         response: String,
-        operation: String
+        operation: String,
+        ticket: SignInTicket? = nil
     ) async throws -> WebauthnLoginResult {
         try ensureOpen()
         // §17.1 rule 9 / §24.3 rule 4: memo entries are keyed by subject, and this call
@@ -303,7 +366,7 @@ extension AxiamClient {
             response: response,
             operation: operation
         )
-        let answer = try await completionSend(path: path, body: body)
+        let answer = try await completionSend(path: path, body: body, ticket: ticket)
         let http = try completionResponse(answer)
         guard http.status == 200 else { throw webauthnMapError(http, "\(operation) failed") }
 

@@ -547,6 +547,7 @@ extension AxiamClient {
         configuration: OidcConfiguration? = nil,
         clock: any CibaClock = SystemCibaClock()
     ) async throws -> OidcTokenSet {
+        try ensureOpen()
         let mark = sessionMark()
         let document = try await oidcConfiguration(configuration)
         let deadline = initiated.receivedAt.addingTimeInterval(TimeInterval(initiated.expiresIn))
@@ -627,6 +628,7 @@ extension AxiamClient {
         body: Data,
         expectedToken: Sensitive<String>
     ) throws -> Sensitive<String> {
+        try ensureOpen()
         let refused = AxiamError.auth(AuthError(
             "CIBA ping refused: the Authorization header is not the expected bearer "
                 + "(CONTRACT.md §33.1)"))

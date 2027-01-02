@@ -68,6 +68,7 @@ extension AxiamClient {
         tenantID: String? = nil,
         configuration: OidcConfiguration? = nil
     ) async throws -> DeviceAuthorization {
+        try ensureOpen()
         let document = try await oidcConfiguration(configuration)
         // §21.3 rule 2: prefer the mTLS alias when this call presents a client certificate.
         // `nil` at BOTH levels still means "unsupported" — never a cue to build the URL by
@@ -131,6 +132,7 @@ extension AxiamClient {
         tenantID: String? = nil,
         configuration: OidcConfiguration? = nil
     ) async throws -> OidcTokenSet {
+        try ensureOpen()
         let document = try await oidcConfiguration(configuration)
         do {
             return try await devicePollOnce(
@@ -244,6 +246,7 @@ extension AxiamClient {
         configuration: OidcConfiguration? = nil,
         onAuthorization: @Sendable (DeviceAuthorization) -> Void
     ) async throws -> OidcTokenSet {
+        try ensureOpen()
         let mark = sessionMark()
         let document = try await oidcConfiguration(configuration)
         try ensurePollCurrent(mark)

@@ -86,6 +86,7 @@ extension AxiamClient {
         idpHint: String? = nil,
         configuration: OidcConfiguration
     ) throws -> AuthorizationRequest {
+        try ensureOpen()
         let clientID = try requireOidcClientID()
         if let idpHint { try Self.checkIdpHint(idpHint, operation: "oidcBegin") }
         let state = OidcPkce.makeCorrelationValue()
@@ -161,6 +162,7 @@ extension AxiamClient {
         tenantID: String? = nil,
         configuration: OidcConfiguration? = nil
     ) async throws -> OidcTokenSet {
+        try ensureOpen()
         let document = try await oidcConfiguration(configuration)
         var form = [
             "grant_type": Self.authorizationCodeGrantType,
@@ -285,6 +287,7 @@ extension AxiamClient {
         tenantID: String? = nil,
         configuration: OidcConfiguration? = nil
     ) async throws -> OidcTokenSet {
+        try ensureOpen()
         let document = try await oidcConfiguration(configuration)
         var form = [
             "grant_type": Self.clientCredentialsGrantType,
@@ -307,6 +310,7 @@ extension AxiamClient {
         tenantID: String? = nil,
         configuration: OidcConfiguration? = nil
     ) async throws -> IntrospectionResult {
+        try ensureOpen()
         let document = try await oidcConfiguration(configuration)
         guard let endpoint = try preferredEndpoint(document, { $0.introspectionEndpoint }, document.introspectionEndpoint) else {
             throw AxiamError.network(NetworkError(
@@ -353,6 +357,7 @@ extension AxiamClient {
         tenantID: String? = nil,
         configuration: OidcConfiguration? = nil
     ) async throws {
+        try ensureOpen()
         let document = try await oidcConfiguration(configuration)
         guard let endpoint = try preferredEndpoint(document, { $0.revocationEndpoint }, document.revocationEndpoint) else {
             throw AxiamError.network(NetworkError(

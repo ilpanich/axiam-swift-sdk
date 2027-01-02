@@ -665,8 +665,9 @@ public struct ManifestApi: Sendable {
     /// Validates the manifest before the first read, so an incoherent one is refused up front
     /// rather than halfway through.
     public func plan(_ manifest: Manifest) async throws -> ManagementPlan {
+        try client.ensureOpen()
         // One session and acting tenant from the first read to the last.
-        try await SessionPin.$current.withValue(SessionPin.current ?? SessionPin()) {
+        return try await SessionPin.$current.withValue(SessionPin.current ?? SessionPin()) {
             try await computePlan(manifest)
         }
     }
@@ -913,7 +914,8 @@ public struct ManifestApi: Sendable {
     /// Closing the client, signing out or signing in as somebody else ends that too, and what is
     /// left of it is refused locally: wait for this call before you close or sign out.
     public func apply(_ manifest: Manifest) async throws -> ApplyReport {
-        try await SessionPin.$current.withValue(SessionPin.current ?? SessionPin()) {
+        try client.ensureOpen()
+        return try await SessionPin.$current.withValue(SessionPin.current ?? SessionPin()) {
             try await computeAndApply(manifest)
         }
     }

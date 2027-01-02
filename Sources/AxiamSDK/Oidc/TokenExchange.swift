@@ -87,6 +87,7 @@ extension AxiamClient {
         configuration: OidcConfiguration? = nil,
         clientIP: String? = nil
     ) async throws -> ExchangedToken {
+        try ensureOpen()
         // §15.1: the type is required, and Swift already refused a call that named none. A
         // BLANK string is what the signature cannot catch — the shape a config-driven caller
         // produces — and it must not become an empty field on the wire.

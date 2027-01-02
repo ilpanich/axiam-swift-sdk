@@ -1796,12 +1796,14 @@ def emit_operation(namespace: str, opname: str, op: dict[str, Any]) -> list[str]
     if canonical in PRECHECKS:
         if not body_param:
             raise SystemExit(f"PRECHECKS names {canonical}, which takes no request body")
+        out.append("        try client.ensureOpen()")
         out.extend(comment("A local check, before any I/O (PRECHECKS).", "        "))
         out.append(f"        try ManagementChecks.{PRECHECKS[canonical]}({body_param['name']})")
     step_up = next((p for p in params if p["kind"] == "step_up"), None)
     if body_param:
         out.append(f"        let payload = try ManagementCodec.encode({body_param['name']})")
     elif step_up:
+        out.append("        try client.ensureOpen()")
         out.extend(comment(
             "§27.16 (d): the members given, and no body at all — so no "
             "`Content-Type` either — when not.", "        "))

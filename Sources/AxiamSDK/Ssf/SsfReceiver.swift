@@ -424,6 +424,7 @@ public actor SsfReceiver {
     ///   a verdict on the SET (CONTRACT.md §34.2 P3), and a push endpoint answers it with a
     ///   `5xx`, never `400`.
     public func verifySet(_ set: String) async throws -> SecurityEvent {
+        try client.ensureOpen()
         do {
             return try await verify(set, expectedJTI: nil)
         } catch let noVerdict as NoVerdict {
@@ -604,6 +605,7 @@ public actor SsfReceiver {
         streamID: String,
         options: SsfPollOptions = SsfPollOptions()
     ) async throws -> SsfPollResult {
+        try client.ensureOpen()
         guard let provider = accessTokenProvider else {
             throw AxiamError.auth(AuthError(
                 "ssf.poll needs an accessTokenProvider (a client-credentials token with "

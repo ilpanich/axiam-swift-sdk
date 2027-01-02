@@ -35,6 +35,7 @@ extension AxiamClient {
         state: String? = nil,
         configuration: OidcConfiguration
     ) throws -> String {
+        try ensureOpen()
         // §12.7.2 rule 1: the endpoint comes from discovery. Concatenating `{issuer}/oauth2/…`
         // works against AXIAM and breaks against any other OP the same code is pointed at.
         guard let endpoint = configuration.endSessionEndpoint else {
