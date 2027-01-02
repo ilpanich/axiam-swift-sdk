@@ -322,11 +322,19 @@ extension AxiamClient {
         let response = try await oidcFormPost(endpoint, member: "introspection_endpoint", form: form, tenantID: tenantID)
         guard (200..<300).contains(response.status) else { throw oidcMapGrantError(response) }
         let wire = try oidcDecode(IntrospectionWire.self, response.body, "introspection")
+        // A `permissions` that cannot be read is an error, not an absent one.
+        var permissions: [UmaRptPermission]?
+        if let claim = wire.permissions, claim != .null {
+            guard let entries = UmaRptPermission.list(from: claim) else {
+                throw AxiamError.network(NetworkError("introspection: malformed `permissions`"))
+            }
+            permissions = entries
+        }
         return IntrospectionResult(
             active: wire.active, scope: wire.scope, clientID: wire.client_id,
             username: wire.username, tokenType: wire.token_type, expiresAt: wire.exp,
             issuedAt: wire.iat, subject: wire.sub, audience: wire.aud, issuer: wire.iss,
-            jwtID: wire.jti)
+            jwtID: wire.jti, cnf: wire.cnf, permissions: permissions)
     }
 
     // MARK: - §12.1 revoke

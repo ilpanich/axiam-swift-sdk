@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- `IntrospectionResult` gains `cnf` and `permissions` (contract 1.77): a sender-constrained token was
+  reported with nothing to say so.
+- Check limits (contract 1.77, §11.2 rule 15): `batchCheck` splits a list into requests of 100 and fails as
+  a whole, an `action` or `scope` over 256 UTF-8 bytes is refused before a request, and an answer with
+  another number of results than checks is an error.
 - A second factor on the account's own changes (contract 1.77): `SecondFactorProof` (`factorProof:`) and
   `stepUpToken:` on `mfaConfirm`, `webauthnRegisterFinish`, `users.deleteMFAMethod` and `users.resetMFA`,
   `factorProof:` on the provider link operations, the new `webauthnStepUpStart()`, and

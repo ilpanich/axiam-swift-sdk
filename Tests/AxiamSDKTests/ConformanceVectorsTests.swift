@@ -309,6 +309,127 @@ final class ConformanceVectorsTests: XCTestCase {
         }
     }
 
+    // MARK: - §12.1: introspection members
+
+    func testIntrospection() async throws {
+        let document = try JSONDecoder().decode(
+            OidcConfiguration.self,
+            from: Data(
+                #"""
+                {"issuer": "https://iam.example.test",
+                "authorization_endpoint": "https://iam.example.test/oauth2/authorize",
+                "token_endpoint": "https://iam.example.test/oauth2/token",
+                "jwks_uri": "https://iam.example.test/oauth2/jwks",
+                "introspection_endpoint": "https://iam.example.test/oauth2/introspect",
+                "response_types_supported": ["code"], "subject_types_supported": ["public"],
+                "id_token_signing_alg_values_supported": ["EdDSA"]}
+                """#.utf8))
+        for item in ConformanceVectors.cases("introspection") {
+            let name = item["name"] as! String
+            let transport = GateTransport()
+            let body = try JSONSerialization.data(withJSONObject: item["body"]!)
+            transport.answer(
+                "/oauth2/introspect", .body(200, String(decoding: body, as: UTF8.self), []))
+            let client = AxiamClient(
+                config: try AxiamConfig(
+                    baseURL: URL(string: "https://iam.example.test")!, tenantID: "11111111-1111-4111-8111-111111111111",
+                    tenantSlug: "acme", oidcClientID: "c",
+                    oidcClientSecret: Sensitive("s")),
+                transport: transport)
+            let result = try await client.introspect(token: Sensitive("t"), configuration: document)
+
+            let present = item["present"] as! [String: Any]
+            let absent = item["absent"] as! [String]
+            XCTAssertTrue(
+                Set(present.keys).union(absent).isSubset(of: ["cnf", "aud", "permissions"]), name)
+            XCTAssertEqual(result.audience, present["aud"] as? String, name)
+            let cnf = present["cnf"] as? [String: String]
+            XCTAssertEqual(result.cnf == nil, present["cnf"] == nil, name)
+            XCTAssertEqual(result.cnf?.x5tS256, cnf?["x5t#S256"], name)
+            XCTAssertEqual(result.cnf?.jkt, cnf?["jkt"], name)
+            let permissions = present["permissions"] as? [[String: Any]]
+            XCTAssertEqual(
+                result.permissions?.map { $0.resourceID },
+                permissions?.map { $0["resource_id"] as! String }, name)
+            XCTAssertEqual(
+                result.permissions?.map { $0.exp }, permissions?.map { $0["exp"] as! Int }, name)
+        }
+    }
+
+    // MARK: - §11.2 rule 15
+
+    func testAuthzLimits() async throws {
+        func answer(_ count: Int) -> String {
+            let one = #"{"allowed":true}"#
+            return #"{"results":[\#(Array(repeating: one, count: count).joined(separator: ","))]}"#
+        }
+        for item in ConformanceVectors.cases("authz_limits") {
+            guard let refused = refuses(item, "refuse", "accept") else { continue }
+            let value = item["value"] as! String
+            XCTAssertEqual(value.utf8.count, item["utf8_bytes"] as! Int)
+            for (action, scope) in [(value, nil), ("read", value)] as [(String, String?)] {
+                let (client, transport) = try await signedIn()
+                transport.answer("/authz/check", .body(200, #"{"allowed":true}"#, []))
+                transport.answer("/authz/check/batch", .body(200, answer(1), []))
+                for batch in [false, true] {
+                    do {
+                        if batch {
+                            _ = try await client.batchCheck(
+                                [AccessCheck(action: action, resource: "r", scope: scope)])
+                        } else {
+                            _ = try await client.checkAccess(action, resource: "r", scope: scope)
+                        }
+                        XCTAssertFalse(refused, item["name"] as! String)
+                    } catch AxiamError.network(let error) {
+                        XCTAssertTrue(refused && error.isValidation, item["name"] as! String)
+                    }
+                }
+                XCTAssertEqual(
+                    transport.count("/authz/check") + transport.count("/authz/check/batch"),
+                    refused ? 0 : 2, item["name"] as! String)
+            }
+        }
+        for item in ConformanceVectors.group("authz_limits")["batches"] as! [[String: Any]] {
+            let checks = (0..<(item["items"] as! Int)).map {
+                AccessCheck(action: "a\($0)", resource: "r")
+            }
+            let parts = item["split_into"] as! [Int]
+            let (client, transport) = try await signedIn()
+            for part in parts {
+                transport.answerOnce("/authz/check/batch", .body(200, answer(part), []))
+            }
+            let results = try await client.batchCheck(checks)
+            XCTAssertEqual(results.count, checks.count)
+            XCTAssertEqual(transport.count("/authz/check/batch"), parts.count)
+            XCTAssertEqual(
+                (transport.body(last: "/authz/check/batch")?["checks"] as? [Any])?.count,
+                parts.last)
+        }
+    }
+
+    /// A caller never gets a shorter list: one failed or short request fails the call.
+    func testAFailedOrShortBatchFailsTheWholeCall() async throws {
+        let one = #"{"results":[{"allowed":true}]}"#
+        for second in [GateTransport.Answer.status(400), .body(200, #"{"results":[]}"#, [])] {
+            let (client, transport) = try await signedIn()
+            let first = #"{"results":[\#(Array(repeating: #"{"allowed":true}"#, count: 100).joined(separator: ","))]}"#
+            transport.answerOnce("/authz/check/batch", .body(200, first, []))
+            transport.answerOnce("/authz/check/batch", second)
+            do {
+                _ = try await client.batchCheck(
+                    (0..<101).map { AccessCheck(action: "a\($0)", resource: "r") })
+                XCTFail("a partial result was returned")
+            } catch is AxiamError {}
+        }
+        let (client, transport) = try await signedIn()
+        transport.answer("/authz/check/batch", .body(200, one, []))
+        do {
+            _ = try await client.batchCheck(
+                [AccessCheck(action: "a", resource: "r"), AccessCheck(action: "b", resource: "r")])
+            XCTFail("one result answered two checks")
+        } catch AxiamError.network {}
+    }
+
     func testADiscoveryDocumentIsHeldToHttpsAndToAConfiguredIssuer() async throws {
         func client(expectedIssuer: String?) throws -> (AxiamClient, GateTransport) {
             let transport = GateTransport()

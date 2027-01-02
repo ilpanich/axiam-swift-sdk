@@ -642,8 +642,39 @@ public actor AxiamClient {
     }
 
     /// Batch access check (§1 `batchCheck`). Results are returned in input order.
+    ///
+    /// The server takes at most 100 items, so a longer list is **split** into requests of 100,
+    /// sent in order (§11.2 rule 15). When one of them fails the whole call fails: you never get
+    /// a shorter list. An `action` or `scope` over 256 bytes of UTF-8 is refused before any
+    /// request.
     public func batchCheck(_ checks: [AccessCheck]) async throws -> [AccessResult] {
         try ensureOpen()
+        for check in checks {
+            try Self.assertNameLengths(action: check.action, scope: check.scope)
+        }
+        var results: [AccessResult] = []
+        var start = 0
+        repeat {
+            let end = min(start + Self.maxBatchItems, checks.count)
+            results += try await batchCheckRequest(Array(checks[start..<end]))
+            start = end
+        } while start < checks.count
+        return results
+    }
+
+    private static let maxBatchItems = 100
+    private static let maxNameBytes = 256
+
+    private static func assertNameLengths(action: String, scope: String?) throws {
+        for (name, value) in [("action", action), ("scope", scope ?? "")]
+        where value.utf8.count > maxNameBytes {
+            throw AxiamError.network(NetworkError(
+                "the \(name) of a check is at most \(maxNameBytes) bytes of UTF-8; no request was sent",
+                statusCode: 400, isValidation: true))
+        }
+    }
+
+    private func batchCheckRequest(_ checks: [AccessCheck]) async throws -> [AccessResult] {
         let bodies = checks.map {
             CheckAccessBody(action: $0.action, resource_id: $0.resource, scope: $0.scope, subject_id: $0.subjectID)
         }
@@ -655,12 +686,18 @@ public actor AxiamClient {
         let response = try await retryingPOST(
             operation: "batchCheck", path: "api/v1/authz/check/batch", body: body)
         let decoded = try decode(BatchCheckAccessResponse.self, response.body)
+        // Results are matched to checks by position, so a short or long answer names nothing.
+        guard decoded.results.count == checks.count else {
+            throw AxiamError.network(NetworkError(
+                "batchCheck: \(decoded.results.count) results for \(checks.count) checks"))
+        }
         return decoded.results.map { AccessResult(allowed: $0.allowed, reason: $0.reason, reasonCode: $0.reason_code) }
     }
 
     /// Subject-aware access check used by the §11 guards (`subject_id` = authenticated end user).
     func checkAccessInternal(action: String, resource: String, scope: String?, subjectID: String?) async throws -> AccessResult {
         try ensureOpen()
+        try Self.assertNameLengths(action: action, scope: scope)
         try ensureSignedIn()
         let mark = sessionMark()
 
