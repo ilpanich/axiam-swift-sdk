@@ -85,7 +85,7 @@ extension AxiamClient {
         if let secret = config.oidcClientSecret { form["client_secret"] = secret.wrapped }
         if let scope, !scope.isEmpty { form["scope"] = scope }
 
-        let response = try await oidcFormPost(endpoint, form: form, tenantID: tenantID)
+        let response = try await oidcFormPost(endpoint, member: "device_authorization_endpoint", form: form, tenantID: tenantID)
         guard (200..<300).contains(response.status) else { throw oidcMapGrantError(response) }
         let wire = try oidcDecode(DeviceAuthorizationWire.self, response.body, "device authorization")
         return DeviceAuthorization(
@@ -168,7 +168,7 @@ extension AxiamClient {
             operation: "device_poll",
             pathTemplate: "/oauth2/token",
             method: .post,
-            url: try oidcTenantScopedURL(endpoint, tenantID: tenantID),
+            url: try oidcTenantScopedURL(endpoint, member: "token_endpoint", tenantID: tenantID),
             headers: [
                 ("Content-Type", "application/x-www-form-urlencoded"),
                 ("Accept", "application/json"),

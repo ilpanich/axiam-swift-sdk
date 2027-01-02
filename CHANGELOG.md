@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Breaking.** **`https` only (contract 1.77, §6).** `http` is accepted for loopback hosts only (exactly
+  `localhost`, `127.0.0.0/8`, `[::1]`). A base URL with another scheme or with no host is refused at
+  construction (a loopback host used to pass with any scheme), and so are the SSF receiver's `jwksURI` and
+  `discoveryURL`; endpoints of a discovery document are refused before their first use.
+- **Breaking.** `customCA` is now **added** to the system roots; it used to replace them.
+- A discovery document that names another issuer than a configured `expectedIssuer` is refused (§12.3
+  rule 6).
 - **`ES384` beside `EdDSA` (contract 1.77, §12.4).** Access, ID and logout tokens and SETs signed with
   `ES384` verify. The algorithm is the key's (its `alg`, or what its type implies) and the header must
   name it.

@@ -361,43 +361,26 @@ public struct AxiamConfig: Sendable {
 
     // MARK: - §6 transport-scheme guard
 
-    /// `true` when `host` is a loopback literal — the sole exception to the `https`-only rule.
-    ///
-    /// `URL.host` reports an IPv6 literal without its brackets, but the bracketed form is
-    /// accepted too in case a raw authority string is passed in.
-    static func isLoopbackHost(_ host: String) -> Bool {
-        switch host.lowercased() {
-        case "localhost", "127.0.0.1", "::1", "[::1]":
-            return true
-        default:
-            return false
-        }
-    }
+    // MARK: - §6 transport-scheme guard
 
-    /// Reject a plaintext (non-TLS) base URL at construction time (§6, SEC-073).
+    /// Reject a base URL that is not `https` at construction time (§6, SEC-073), a loopback
+    /// host aside (``TransportURLPolicy``).
     ///
     /// Every AXIAM transport must run over TLS: the client forwards the tenant identifier, the
     /// CSRF token and the session cookies on every request, and `login` carries the user's
-    /// password — none of which may traverse a cleartext link. TLS is already strict *when*
-    /// `https` is used (see ``makeTLSConfiguration()``), so the remaining hole is a misconfigured
-    /// `http://` base that silently downgrades the whole session; it is refused rather than
-    /// accepted.
+    /// password — none of which may traverse a cleartext link. There is no flag that disables
+    /// the check.
     ///
-    /// The single, deliberate exception is a loopback host (`localhost`, `127.0.0.1`, `::1`) so
-    /// local development and integration tests against a non-TLS dev server still work. There is
-    /// no flag that disables the check for a routable host.
-    ///
-    /// - Throws: ``NetworkError`` naming both schemes; the message contains no secret.
+    /// - Throws: ``NetworkError``; the message contains no secret.
     static func validateSecureBaseURL(_ url: URL) throws {
+        if TransportURLPolicy.allows(url) { return }
         let scheme = url.scheme?.lowercased() ?? ""
-        if scheme == "https" { return }
-        if let host = url.host, isLoopbackHost(host) { return }
         throw NetworkError(
-            "AxiamConfig baseURL must use the encrypted `https://` scheme "
+            "AxiamConfig baseURL must use the encrypted `https://` scheme and name a host "
                 + "(got `\(scheme.isEmpty ? "<none>" : scheme)://`); plaintext transport is refused "
                 + "because it would expose credentials, session cookies, CSRF and tenant headers. "
-                + "The only exception is a loopback host (localhost/127.0.0.1/::1) for local "
-                + "development (§6)."
+                + "The only exception is `http` on a loopback host (`localhost`, 127.0.0.0/8 or "
+                + "`[::1]`) for local development (§6)."
         )
     }
 
@@ -410,8 +393,8 @@ public struct AxiamConfig: Sendable {
 
     /// Build the NIOSSL `TLSConfiguration` for this config (§6 + §6.1).
     ///
-    /// Strict server verification (`.fullVerification`) is **always** on. A `customCA` adds a
-    /// trust root for development self-signed servers; a `clientCertificate` installs the mTLS
+    /// Strict server verification (`.fullVerification`) is **always** on. A `customCA` adds
+    /// trust roots to the system's, for a server behind a private CA; a `clientCertificate` installs the mTLS
     /// client identity. There is no code path that weakens verification, and none that lowers
     /// the TLS 1.3 minimum protocol version (§6.3).
     ///
@@ -446,7 +429,8 @@ public struct AxiamConfig: Sendable {
                 guard !caCerts.isEmpty else {
                     throw NetworkError("customCA did not contain any PEM certificate.")
                 }
-                tls.trustRoots = .certificates(caCerts)
+                // Added to the system roots, never in their place (§6, contract 1.77).
+                tls.additionalTrustRoots = [.certificates(caCerts)]
             } catch let error as NetworkError {
                 throw error
             } catch {

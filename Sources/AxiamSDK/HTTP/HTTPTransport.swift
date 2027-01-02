@@ -92,6 +92,8 @@ final class AsyncHTTPClientTransport: HTTPTransport {
         // One deadline for the whole exchange: `AsyncHTTPClient`'s own covers the response head
         // only, so a server that stalls the body would otherwise hold the caller, and whatever
         // waits on it, for ever. The loser of the race is cancelled, which aborts the request.
+        // The last gate (§6): whatever built the address, plaintext to a routable host is not sent.
+        guard TransportURLPolicy.allows(spec.url) else { throw TransportURLPolicy.refusal("the request URL") }
         let limit = SaneInterval.timeout(timeout)
         let path = Self.loggable(spec.url.path)
         return try await withThrowingTaskGroup(of: HTTPResponseData.self) { group in

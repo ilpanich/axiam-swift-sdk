@@ -49,6 +49,7 @@ extension AxiamClient {
             method: .get, url: url, headers: [("Accept", "application/json")], body: nil)
         guard (200..<300).contains(response.status) else { throw oidcMapError(response) }
         let document = try oidcDecode(OidcConfiguration.self, response.body, "oidc discovery")
+        try assertConfiguredIssuer(document.issuer)
         oidcConfigurationCache = (document, Date().addingTimeInterval(config.oidcDiscoveryTTL))
         return document
     }
@@ -91,6 +92,9 @@ extension AxiamClient {
         let nonce = OidcPkce.makeCorrelationValue()
         let verifier = OidcPkce.makeVerifier()
 
+        try assertConfiguredIssuer(configuration.issuer)
+        _ = try TransportURLPolicy.require(
+            configuration.authorizationEndpoint, name: "authorization_endpoint")
         guard var components = URLComponents(string: configuration.authorizationEndpoint) else {
             throw AxiamError.network(NetworkError("invalid authorization_endpoint in the discovery document"))
         }
@@ -315,7 +319,7 @@ extension AxiamClient {
         ]
         if let tokenTypeHint { form["token_type_hint"] = tokenTypeHint }
 
-        let response = try await oidcFormPost(endpoint, form: form, tenantID: tenantID)
+        let response = try await oidcFormPost(endpoint, member: "introspection_endpoint", form: form, tenantID: tenantID)
         guard (200..<300).contains(response.status) else { throw oidcMapGrantError(response) }
         let wire = try oidcDecode(IntrospectionWire.self, response.body, "introspection")
         return IntrospectionResult(
@@ -356,7 +360,7 @@ extension AxiamClient {
         }
         if let tokenTypeHint { form["token_type_hint"] = tokenTypeHint }
 
-        let response = try await oidcFormPost(endpoint, form: form, tenantID: tenantID)
+        let response = try await oidcFormPost(endpoint, member: "revocation_endpoint", form: form, tenantID: tenantID)
         guard (200..<300).contains(response.status) else { throw oidcMapGrantError(response) }
     }
 

@@ -382,6 +382,12 @@ public actor SsfReceiver {
             throw ManagementChecks.refusal(
                 "ssf.receiver", "issuer and audience are required (CONTRACT.md §32.7)")
         }
+        // §6 (contract 1.77): a configured address is judged when the receiver is built.
+        switch configuration.keySource {
+        case .jwksURI(let uri): _ = try TransportURLPolicy.require(uri, name: "keySource.jwksURI")
+        case .discoveryURL(let raw):
+            _ = try TransportURLPolicy.require(raw, name: "keySource.discoveryURL")
+        }
         self.client = client
         self.issuer = configuration.issuer
         self.audience = configuration.audience
@@ -777,7 +783,7 @@ public actor SsfReceiver {
         case .jwksURI(let uri):
             resolved = uri
         case .discoveryURL(let raw):
-            let url = try Self.secureURL(raw, label: "discovery_url")
+            let url = try TransportURLPolicy.require(raw, name: "discovery_url")
             let response = try await client.bareSend(
                 operation: "ssf.discovery",
                 pathTemplate: "{discovery_url}",
@@ -803,7 +809,7 @@ public actor SsfReceiver {
             }
             resolved = uri
         }
-        let url = try Self.secureURL(resolved, label: "jwks_uri")
+        let url = try TransportURLPolicy.require(resolved, name: "jwks_uri")
         jwksURL = url
         return url
     }
@@ -823,20 +829,6 @@ public actor SsfReceiver {
             return nil
         }
         return members
-    }
-
-    /// An absolute `https` URL — or `http` on a loopback host, a development deployment.
-    static func secureURL(_ raw: String, label: String) throws -> URL {
-        guard let url = URL(string: raw),
-              let scheme = url.scheme?.lowercased(),
-              let host = url.host, !host.isEmpty
-        else {
-            throw AxiamError.network(NetworkError("\(label) is not an absolute URL"))
-        }
-        guard scheme == "https" || (scheme == "http" && AxiamClient.isLoopbackHost(host)) else {
-            throw AxiamError.network(NetworkError("\(label) must be an https URL"))
-        }
-        return url
     }
 }
 

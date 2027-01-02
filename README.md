@@ -578,9 +578,18 @@ rather than the plain `authenticate(_:)`, which — per this SDK's own §10.1 ru
 ## TLS & mutual TLS
 
 Strict server verification is **always on**. There is no insecure/skip-verify option — by
-design (§6). A plaintext `http://` base URL is **rejected at construction**, since the client
-puts credentials, session cookies, the CSRF token and the tenant header on every request; the
-only exception is a loopback host (`localhost`, `127.0.0.1`, `::1`) for local development.
+design (§6).
+
+**`https` only (contract 1.77), with no opt-out.** Every address the SDK sends a request to, or
+hands out to be requested, is `https`. `http` is accepted for a loopback host only: exactly
+`localhost`, an IPv4 address in `127.0.0.0/8`, or `[::1]`. This holds for `baseURL` (and the
+JWKS, token, revocation feed and SSF poll addresses made from it) and for the SSF receiver's
+`keySource`, checked at construction, and for every endpoint of a discovery document, checked
+before its first use. Where you configure `expectedIssuer`, a discovery document that names
+another `issuer` is refused.
+
+**A custom CA adds to the system roots.** `customCA` certificates are trusted beside the
+system's, not in their place.
 
 ```swift
 _ = try AxiamConfig(baseURL: URL(string: "http://id.example.com")!, tenantSlug: "acme")
@@ -590,7 +599,7 @@ _ = try AxiamConfig(baseURL: URL(string: "http://localhost:8080")!, tenantSlug: 
 ```
 
 ```swift
-// Development self-signed server: add a custom CA (PEM) as an extra trust root (§6).
+// Development self-signed server: add a custom CA (PEM), trusted beside the system roots (§6).
 let config = try AxiamConfig(
     baseURL: URL(string: "https://localhost:8443")!,
     tenantSlug: "acme",

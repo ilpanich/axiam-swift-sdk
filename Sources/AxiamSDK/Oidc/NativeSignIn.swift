@@ -182,7 +182,7 @@ extension AxiamClient {
             operation: "login_with_provider_id_token",
             pathTemplate: "/oauth2/token",
             method: .post,
-            url: try oidcTenantScopedURL(endpoint, tenantID: tenant),
+            url: try oidcTenantScopedURL(endpoint, member: "token_endpoint", tenantID: tenant),
             headers: [
                 ("Content-Type", "application/x-www-form-urlencoded"),
                 ("Accept", "application/json"),

@@ -41,6 +41,8 @@ extension AxiamClient {
             throw AxiamError.network(NetworkError(
                 "the discovery document advertises no end_session_endpoint"))
         }
+        try assertConfiguredIssuer(configuration.issuer)
+        _ = try TransportURLPolicy.require(endpoint, name: "end_session_endpoint")
         guard var components = URLComponents(string: endpoint) else {
             throw AxiamError.network(NetworkError("invalid end_session_endpoint in the discovery document"))
         }

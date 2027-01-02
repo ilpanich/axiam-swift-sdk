@@ -1,5 +1,6 @@
 import Crypto
 import Foundation
+import NIOSSL
 import XCTest
 
 @testable import AxiamSDK
@@ -191,5 +192,109 @@ final class ConformanceVectorsTests: XCTestCase {
                 XCTAssertTrue(refused, "\(name): \(error)")
             }
         }
+    }
+
+    // MARK: - §6 https only
+
+    /// Every option that takes an address: the base URL (which the JWKS, token, revocation feed
+    /// and SSF poll addresses are made from), the SSF receiver's `jwksURI` and `discoveryURL`.
+    /// This SDK has no gRPC target.
+    func testUrlPolicy() throws {
+        let client = AxiamClient(
+            config: try AxiamConfig(
+                baseURL: URL(string: "https://iam.example.test")!, tenantSlug: "acme"),
+            transport: GateTransport())
+        for item in ConformanceVectors.cases("url_policy") {
+            guard let refused = refuses(item, "refuse", "accept") else { continue }
+            let raw = item["url"] as! String
+            let baseURL: Bool = {
+                guard let url = URL(string: raw) else { return false }
+                return (try? AxiamConfig(baseURL: url, tenantSlug: "acme")) != nil
+            }()
+            XCTAssertEqual(baseURL, !refused, "baseURL \(raw)")
+            for source in [SsfKeySource.jwksURI(raw), .discoveryURL(raw)] {
+                let built = (try? SsfReceiver(
+                    client: client,
+                    configuration: SsfReceiverConfiguration(
+                        issuer: "https://iam.example.test", audience: "a",
+                        keySource: source))) != nil
+                XCTAssertEqual(built, !refused, "SSF \(source)")
+            }
+        }
+    }
+
+    /// A discovery document: each endpoint is judged by itself, and a configured issuer pins it.
+    func testADiscoveryDocumentIsHeldToHttpsAndToAConfiguredIssuer() async throws {
+        func client(expectedIssuer: String?) throws -> (AxiamClient, GateTransport) {
+            let transport = GateTransport()
+            transport.answer("/openid-configuration", .body(200, String(
+                decoding: TestResponse.jsonBody([
+                    "issuer": "https://other.example.test",
+                    "authorization_endpoint": "http://iam.example.test/authorize",
+                    "token_endpoint": "http://iam.example.test/token",
+                    "userinfo_endpoint": "https://iam.example.test/userinfo",
+                    "jwks_uri": "https://iam.example.test/jwks",
+                    "revocation_endpoint": "https://iam.example.test/revoke",
+                    "introspection_endpoint": "https://iam.example.test/introspect",
+                    "end_session_endpoint": "http://iam.example.test/logout",
+                    "response_types_supported": ["code"], "subject_types_supported": ["public"],
+                    "id_token_signing_alg_values_supported": ["EdDSA"],
+                    "scopes_supported": ["openid"],
+                    "token_endpoint_auth_methods_supported": ["none"],
+                    "claims_supported": ["sub"],
+                    "grant_types_supported": ["authorization_code"],
+                ]), as: UTF8.self), []))
+            let config = try AxiamConfig(
+                baseURL: URL(string: "https://iam.example.test")!,
+                tenantID: "11111111-1111-1111-1111-111111111111",
+                expectedIssuer: expectedIssuer, oidcClientID: "portal")
+            return (AxiamClient(config: config, transport: transport), transport)
+        }
+
+        // No issuer configured: the document is used, and its plaintext members are not.
+        let (open, sent) = try client(expectedIssuer: nil)
+        let document = try await open.oidcDiscover()
+        do {
+            _ = try await open.oidcBegin(
+                redirectURI: "https://app.example.test", configuration: document)
+            XCTFail("a plaintext authorization_endpoint was used")
+        } catch is AxiamError {}
+        do {
+            _ = try await open.logoutURL(idToken: Sensitive("t"), configuration: document)
+            XCTFail("a plaintext end_session_endpoint was used")
+        } catch is AxiamError {}
+        do {
+            _ = try await open.oidcRefresh(refreshToken: Sensitive("r"), configuration: document)
+            XCTFail("a plaintext token_endpoint was used")
+        } catch let error as AxiamError {
+            guard case .network(let network) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(network.message.contains("token_endpoint"), network.message)
+        }
+        XCTAssertEqual(sent.count("/token"), 0)
+
+        // Another issuer than the configured one: refused before any endpoint is used.
+        let (pinned, _) = try client(expectedIssuer: "https://iam.example.test")
+        do {
+            _ = try await pinned.oidcDiscover()
+            XCTFail("a document of another issuer was accepted")
+        } catch let error as AxiamError {
+            guard case .network(let network) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(network.message.contains("expectedIssuer"), network.message)
+        }
+        do {
+            _ = try await pinned.oidcBegin(
+                redirectURI: "https://app.example.test", configuration: document)
+            XCTFail("a document of another issuer was used")
+        } catch is AxiamError {}
+    }
+
+    func testACustomCAIsAddedToTheSystemRoots() throws {
+        let pki = try XCTUnwrap(ECTestPKI.generate(.p384))
+        let tls = try AxiamConfig(
+            baseURL: URL(string: "https://iam.example.test")!, tenantSlug: "acme",
+            customCA: pki.caPEM
+        ).makeTLSConfiguration()
+        XCTAssertEqual(tls.trustRoots, .default)
+        XCTAssertEqual(tls.additionalTrustRoots.count, 1)
     }
 }

@@ -1497,6 +1497,7 @@ public actor AxiamClient {
         headers: [(String, String)],
         body: Data?
     ) async throws -> HTTPResponseData {
+        guard TransportURLPolicy.allows(url) else { throw TransportURLPolicy.refusal("the endpoint") }
         var allHeaders = headers
         if url.host == config.baseURL.host {
             allHeaders.append(("X-Tenant-ID", config.tenantHeaderValue))
