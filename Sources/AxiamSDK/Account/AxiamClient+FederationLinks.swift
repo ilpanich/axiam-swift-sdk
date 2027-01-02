@@ -180,13 +180,15 @@ extension AxiamClient {
     ///   turned into an unlink and re-link). Exactly one request, never retried.
     public func completeProviderLink(
         state: String,
-        code: Sensitive<String>
+        code: Sensitive<String>,
+        callbackConfigID: String? = nil,
+        iss: String? = nil
     ) async throws -> ProviderLinkResult {
         let operation = "completeProviderLink"
         try ensureOpen()
         try requireLinkSession(operation)
         let body = try federationLinkEncode(CompleteFederationLinkBody(
-            state: state, code: code.wrapped))
+            state: state, code: code.wrapped, callback_config_id: callbackConfigID, iss: iss))
         let http = try await federationLinkSend(.post, FederationLinkPath.complete, body: body)
         guard http.status == 200 else { throw federationLinkError(http, operation) }
         return try federationLinkDecode(FederationLinkResultWire.self, http, operation).value
@@ -275,11 +277,15 @@ extension AxiamClient {
     /// provider and try again; for `sign_in_time_missing`, use another linked provider or a
     /// password. Exactly one request.
     public func completeProviderLinkStepUp(
-        state: String, code: Sensitive<String>
+        state: String, code: Sensitive<String>,
+        callbackConfigID: String? = nil, iss: String? = nil
     ) async throws -> ProviderLinkStepUp {
+        var body = ["state": state, "code": code.wrapped]
+        body["callback_config_id"] = callbackConfigID
+        body["iss"] = iss
         let wire = try await linkCall(
-            "completeProviderLinkStepUp", FederationLinkPath.stepUpComplete,
-            ["state": state, "code": code.wrapped], as: LinkStepUpWire.self)
+            "completeProviderLinkStepUp", FederationLinkPath.stepUpComplete, body,
+            as: LinkStepUpWire.self)
         return ProviderLinkStepUp(
             stepUpToken: Sensitive(wire.step_up_token), expiresInSecs: wire.expires_in_secs)
     }
@@ -434,6 +440,8 @@ struct StartFederationLinkBody: Encodable {
 struct CompleteFederationLinkBody: Encodable {
     let state: String
     let code: String
+    let callback_config_id: String?
+    let iss: String?
 }
 
 struct UnlinkFederationLinkBody: Encodable {

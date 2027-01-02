@@ -109,4 +109,38 @@ final class SecondFactorTests: XCTestCase {
         XCTAssertNil(transport.body(last: "/webauthn/step-up/start"))
         XCTAssertEqual(transport.count("/webauthn/step-up/start"), 1)
     }
+
+    /// §12.1 rule 12e: passed through as given, omitted otherwise.
+    func testTheCompletionsPassCallbackConfigAndIssuerThrough() async throws {
+        let completions: [(path: String, call: @Sendable (AxiamClient, String?, String?) async throws -> Void)] = [
+            ("/oidc/callback", { client, config, iss in
+                _ = try await client.ssoComplete(
+                    code: "c", state: "s", callbackConfigID: config, iss: iss)
+            }),
+            ("/oauth2/callback", { client, config, iss in
+                _ = try await client.ssoCompleteOauth2(
+                    code: "c", state: "s", callbackConfigID: config, iss: iss)
+            }),
+            ("/federation-links/complete", { client, config, iss in
+                _ = try await client.completeProviderLink(
+                    state: "s", code: Sensitive("c"), callbackConfigID: config, iss: iss)
+            }),
+            ("/federation-links/step-up/complete", { client, config, iss in
+                _ = try await client.completeProviderLinkStepUp(
+                    state: "s", code: Sensitive("c"), callbackConfigID: config, iss: iss)
+            }),
+        ]
+        for completion in completions {
+            let (client, transport) = try await signedIn()
+            transport.answer(completion.path, .status(401))
+            try? await completion.call(client, "cfg", "https://idp.example.test")
+            var body = try XCTUnwrap(transport.body(last: completion.path), completion.path)
+            XCTAssertEqual(body["callback_config_id"] as? String, "cfg", completion.path)
+            XCTAssertEqual(body["iss"] as? String, "https://idp.example.test", completion.path)
+            try? await completion.call(client, nil, nil)
+            body = try XCTUnwrap(transport.body(last: completion.path), completion.path)
+            XCTAssertNil(body["callback_config_id"], completion.path)
+            XCTAssertNil(body["iss"], completion.path)
+        }
+    }
 }

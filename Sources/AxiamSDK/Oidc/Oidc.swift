@@ -420,11 +420,17 @@ extension AxiamClient {
     /// whose completion must reset the §5.2 acting-tenant gate and the §17 memo exactly as
     /// the other two do (`oidcJSONPost` stores the start's cookies — see it — but resets
     /// nothing, which is right for a start and wrong for a completion).
-    public func ssoComplete(code: String, state: String) async throws -> SsoCompleteResult {
+    public func ssoComplete(
+        code: String, state: String, callbackConfigID: String? = nil, iss: String? = nil
+    ) async throws -> SsoCompleteResult {
         try ensureOpen()
+        var body = ["code": code, "state": state]
+        // §12.1 rule 12e: passed through as given, omitted otherwise.
+        body["callback_config_id"] = callbackConfigID
+        body["iss"] = iss
         return try await completeFederationSession(
             path: "api/v1/auth/federation/oidc/callback",
-            body: ["code": code, "state": state],
+            body: body,
             context: "sso complete")
     }
 
@@ -525,11 +531,17 @@ extension AxiamClient {
     /// lands in this client's §4 cookie jar; the returned value carries **no token material**
     /// (§12.1 note 6). The server recovers the whole context from the single-use `state`, so
     /// no tenant or org argument is needed.
-    public func ssoCompleteOauth2(code: String, state: String) async throws -> SsoCompleteResult {
+    public func ssoCompleteOauth2(
+        code: String, state: String, callbackConfigID: String? = nil, iss: String? = nil
+    ) async throws -> SsoCompleteResult {
         try ensureOpen()
+        var body = ["code": code, "state": state]
+        // §12.1 rule 12e: passed through as given, omitted otherwise.
+        body["callback_config_id"] = callbackConfigID
+        body["iss"] = iss
         return try await completeFederationSession(
             path: Self.federationOAuth2CallbackPath,
-            body: ["code": code, "state": state],
+            body: body,
             context: "sso complete oauth2")
     }
 

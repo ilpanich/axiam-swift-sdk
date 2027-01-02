@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- `callbackConfigID:` and `iss:` on `ssoComplete`, `ssoCompleteOauth2`, `completeProviderLink` and
+  `completeProviderLinkStepUp` (contract 1.77, §12.1 rule 12e).
 - `IntrospectionResult` gains `cnf` and `permissions` (contract 1.77): a sender-constrained token was
   reported with nothing to say so.
 - Check limits (contract 1.77, §11.2 rule 15): `batchCheck` splits a list into requests of 100 and fails as

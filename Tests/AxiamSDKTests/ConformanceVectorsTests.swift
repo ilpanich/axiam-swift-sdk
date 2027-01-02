@@ -430,6 +430,65 @@ final class ConformanceVectorsTests: XCTestCase {
         } catch AxiamError.network {}
     }
 
+    // MARK: - §11.2 rule 16
+
+    /// A request reaches a guard as `String`s, so bytes that are not UTF-8 arrive decoded with
+    /// replacement characters. This SDK takes no resource id from a request: the two resource
+    /// rows are run as the id a route was set up with, which the server refuses.
+    func testGuardInput() async throws {
+        let jwks = #"""
+            {"keys":[{"kty":"OKP","crv":"Ed25519","alg":"EdDSA","use":"sig","kid":"ed",
+            "x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}]}
+            """#
+        for item in ConformanceVectors.cases("guard_input") {
+            let name = item["name"] as! String
+            let place = item["where"] as! String
+            let value = String(
+                decoding: Data(base64Encoded: item["value_b64"] as! String)!, as: UTF8.self)
+            let transport = GateTransport()
+            transport.answer("/oauth2/jwks", .body(200, jwks, []))
+            transport.answer("/authz/check", .body(400, #"{"error":"invalid_request"}"#, []))
+            let client = AxiamClient(
+                config: try AxiamConfig(
+                    baseURL: URL(string: "https://iam.example.test")!,
+                    tenantID: "11111111-1111-4111-8111-111111111111",
+                    expectedAudience: "https://api.example.test"),
+                transport: transport)
+            let guards = try client.makeGuards()
+            let handler: AxiamGuardHandler
+            let context: AxiamRequestContext
+            switch place {
+            case "bearer_token":
+                handler = guards.requireAuth()
+                context = AxiamRequestContext(
+                    headers: ["Authorization": "Bearer " + value], method: "GET")
+            case "session_cookie":
+                handler = guards.requireAuth()
+                context = AxiamRequestContext(cookies: ["axiam_access": value], method: "GET")
+            case "resource_id":
+                // Reaching the check needs an admitted caller and a session of the application's
+                // own: what this SDK can refuse is the check itself.
+                do {
+                    _ = try await client.checkAccess("read", resource: value)
+                    XCTFail("\(name) was accepted")
+                } catch is AxiamError {}
+                continue
+            default:
+                XCTFail("unknown place in \(name)")
+                continue
+            }
+            XCTAssertEqual(item["status"] as? Int, 401, name)
+            XCTAssertEqual(item["error"] as? String, "authentication_failed", name)
+            do {
+                _ = try await handler(context)
+                XCTFail("\(name) was admitted")
+            } catch is AuthError {
+            } catch {
+                XCTFail("\(name) ended in \(error)")
+            }
+        }
+    }
+
     func testADiscoveryDocumentIsHeldToHttpsAndToAConfiguredIssuer() async throws {
         func client(expectedIssuer: String?) throws -> (AxiamClient, GateTransport) {
             let transport = GateTransport()
