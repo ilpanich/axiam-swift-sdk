@@ -223,6 +223,40 @@ final class ConformanceVectorsTests: XCTestCase {
         }
     }
 
+    // MARK: - §27.4 rule 2
+
+    func testManagementIds() async throws {
+        let good = "9f3c2b1a-0d4e-4f5a-8b6c-7d8e9f0a1b2c"
+        for item in ConformanceVectors.cases("management_ids") {
+            guard let refused = refuses(item, "refuse", "accept") else { continue }
+            let value = item["value"] as! String
+            let (client, transport) = try await ManagementFixture.signedIn([(404, "{}")])
+            let before = transport.requests.count
+            do {
+                _ = try await client.users.get(userID: value)
+                XCTFail("the stub answers 404")
+            } catch {}
+            XCTAssertEqual(
+                transport.requests.count - before, refused ? 0 : 1, String(reflecting: value))
+        }
+        // A federation link id is a path parameter too.
+        let (client, _) = try await ManagementFixture.signedIn()
+        for value in ["", "..", "admin", good + "\n"] {
+            do {
+                try await client.unlinkProvider(linkID: value, currentPassword: Sensitive("p"))
+                XCTFail("\(String(reflecting: value)) was accepted")
+            } catch {}
+        }
+        // The three text parameters reach the wire, the URL as one segment.
+        let (text, transport) = try await ManagementFixture.signedIn([(204, ""), (204, "")])
+        try? await text.users.deleteMFAMethod(userID: good, methodID: "totp")
+        XCTAssertTrue(transport.last?.url.path.hasSuffix("/mfa-methods/totp") ?? false)
+        try? await text.privacy.withdrawScopeConsent(clientID: "https://app.example.test/c")
+        XCTAssertTrue(
+            transport.last?.url.absoluteString.hasSuffix("https%3A%2F%2Fapp.example.test%2Fc") ?? false,
+            transport.last?.url.absoluteString ?? "")
+    }
+
     /// A discovery document: each endpoint is judged by itself, and a configured issuer pins it.
     func testADiscoveryDocumentIsHeldToHttpsAndToAConfiguredIssuer() async throws {
         func client(expectedIssuer: String?) throws -> (AxiamClient, GateTransport) {

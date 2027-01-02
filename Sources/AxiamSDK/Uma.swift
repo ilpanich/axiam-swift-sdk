@@ -509,12 +509,10 @@ extension AxiamClient {
     }
 
     private func umaResourceURL(_ configuration: Uma2Configuration, _ id: String) throws -> String {
-        // An empty id names the collection, and "." or "..", escaped or not, another route.
-        guard !id.isEmpty, id != ".", id != ".." else {
-            throw ManagementChecks.refusal("uma.resource_set", "id must not be empty, \".\" or \"..\"")
+        guard UUIDText.isHyphenated(id) else {
+            throw ManagementChecks.refusal("uma.resource_set", "id must be a UUID; no request was sent")
         }
-        let escaped = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id
-        return configuration.resourceRegistrationEndpoint + "/" + escaped
+        return configuration.resourceRegistrationEndpoint + "/" + id
     }
 
     /// The token endpoint plus the mandatory `?tenant_id=<uuid>` query parameter (§12.1 note 2,

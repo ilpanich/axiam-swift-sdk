@@ -175,6 +175,15 @@ extension AxiamClient {
         operation: String
     ) throws -> String {
         var path = template
+        // §27.4 rule 2: every path parameter is a UUID, but for the three the spec declares as
+        // text and the mail template kind.
+        let text: Set<String> = ["client_id", "method_id", "token", "kind"]
+        func requireUUID(_ name: String, _ value: String) throws {
+            guard !text.contains(name), !UUIDText.isHyphenated(value) else { return }
+            throw AxiamError.network(NetworkError(
+                "\(operation): the {\(name)} path parameter must be a UUID; no request was sent.",
+                statusCode: 400, isValidation: true))
+        }
         for (name, value) in pathParameters {
             // Encoding leaves dots alone, and a URL parser would then resolve "." and ".."
             // into another route; an empty segment names another route too.
@@ -184,6 +193,7 @@ extension AxiamClient {
                         + "\"..\"; no request was sent.",
                     statusCode: 400, isValidation: true))
             }
+            try requireUUID(name, value)
             path = path.replacingOccurrences(of: "{\(name)}", with: encodeSegment(value))
         }
 
@@ -195,6 +205,7 @@ extension AxiamClient {
                     + "An org SLUG is not a path segment (§5); no request was sent.",
                     statusCode: 400, isValidation: true))
             }
+            try requireUUID("org_id", org)
             path = path.replacingOccurrences(of: "{org_id}", with: encodeSegment(org))
         }
 
@@ -206,6 +217,7 @@ extension AxiamClient {
                     + "A tenant SLUG is not a path segment (§5); no request was sent.",
                     statusCode: 400, isValidation: true))
             }
+            try requireUUID("tenant_id", tenant)
             path = path.replacingOccurrences(of: "{tenant_id}", with: encodeSegment(tenant))
         }
 

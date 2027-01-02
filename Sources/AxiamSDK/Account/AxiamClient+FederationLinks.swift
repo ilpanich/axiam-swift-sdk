@@ -212,7 +212,7 @@ extension AxiamClient {
 
     private func unlink(_ operation: String, linkID: String, proof: LinkProof) async throws {
         try ensureOpen()
-        guard UUID(uuidString: linkID) != nil else {
+        guard UUIDText.isHyphenated(linkID) else {
             throw ManagementChecks.refusal(
                 operation, "linkID must be a link's UUID (CONTRACT.md §38); no request was sent")
         }

@@ -47,7 +47,7 @@ final class ManifestAdditionsTests: XCTestCase {
         groupID: String, groupName: String, resourceID: String?, inherit: Bool?, tenantScope: [String]? = nil
     ) -> String {
         var fields = [
-            #""role": {"created_at": "2026-08-26T00:00:00Z", "description": "", "id": "role1", "is_global": false, "name": "editor", "tenant_id": "\#(uuid)", "updated_at": "2026-08-26T00:00:00Z"}"#,
+            #""role": {"created_at": "2026-08-26T00:00:00Z", "description": "", "id": "bbbbbbbb-0000-4000-8000-000000000001", "is_global": false, "name": "editor", "tenant_id": "\#(uuid)", "updated_at": "2026-08-26T00:00:00Z"}"#,
         ]
         if let resourceID { fields.append(#""resource_id": "\#(resourceID)""#) }
         if let inherit { fields.append(#""inherit": \#(inherit)"#) }
@@ -110,9 +110,9 @@ final class ManifestAdditionsTests: XCTestCase {
     /// no `inherit` key at all, so an inheritable assignment's body stays byte-for-byte
     /// a pre-1.51 body (§27.13 S-10 rule 1).
     func testResourceScopedBindingSendsInheritOnlyWhenFalse() async throws {
-        let resourceID = "r1"
-        let roleID = "role1"
-        let groupID = "group1"
+        let resourceID = "eeeeeeee-0000-4000-8000-000000000001"
+        let roleID = "bbbbbbbb-0000-4000-8000-000000000001"
+        let groupID = "cccccccc-0000-4000-8000-000000000001"
 
         // inherit: false case.
         let (falseClient, falseTransport) = try await ManagementFixture.signedIn([
@@ -161,10 +161,10 @@ final class ManifestAdditionsTests: XCTestCase {
     /// (contract 1.75). The new assignment carries the held `tenant_scope` (§27.13 S-10
     /// rule 4): a manifest says nothing about it, so dropping it would widen the reach.
     func testMovingABindingAssignsThenRemovesAndTenantScopeSurvives() async throws {
-        let oldResourceID = "r-old"
-        let newResourceID = "r-new"
-        let roleID = "role1"
-        let groupID = "group1"
+        let oldResourceID = "eeeeeeee-0000-4000-8000-000000000002"
+        let newResourceID = "eeeeeeee-0000-4000-8000-000000000003"
+        let roleID = "bbbbbbbb-0000-4000-8000-000000000001"
+        let groupID = "cccccccc-0000-4000-8000-000000000001"
 
         let (client, transport) = try await ManagementFixture.signedIn([
             (200, """
@@ -204,9 +204,9 @@ final class ManifestAdditionsTests: XCTestCase {
     /// outcomes are reported — the admin console's T22.11b behaviour, and §27.6.1's own
     /// words: "a manifest must not be less careful than a form."
     func testAFailedRebindRestoresThePreviousBindingAndReportsBothOutcomes() async throws {
-        let oldResourceID = "r-old"
-        let roleID = "role1"
-        let groupID = "group1"
+        let oldResourceID = "eeeeeeee-0000-4000-8000-000000000002"
+        let roleID = "bbbbbbbb-0000-4000-8000-000000000001"
+        let groupID = "cccccccc-0000-4000-8000-000000000001"
 
         let (client, transport) = try await ManagementFixture.signedIn([
             (200, """
@@ -238,9 +238,9 @@ final class ManifestAdditionsTests: XCTestCase {
     /// §27.6.1: when the restore fails too, the report carries the restore's own error, apart
     /// from the assign's.
     func testAFailedRestoreReportsItsOwnError() async throws {
-        let oldResourceID = "r-old"
-        let roleID = "role1"
-        let groupID = "group1"
+        let oldResourceID = "eeeeeeee-0000-4000-8000-000000000002"
+        let roleID = "bbbbbbbb-0000-4000-8000-000000000001"
+        let groupID = "cccccccc-0000-4000-8000-000000000001"
 
         let (client, transport) = try await ManagementFixture.signedIn([
             (200, """
@@ -326,7 +326,7 @@ final class ManifestAdditionsTests: XCTestCase {
     /// `NoChange` and issues NO `rotate-secret` request (§27.5 rule 5: `apply` never
     /// rotates to reconcile).
     func testServiceAccountCreateReturnsTheSecretAndASecondApplyNeverRotates() async throws {
-        let saID = "sa-1"
+        let saID = "ffffffff-0000-4000-8000-000000000001"
         let (client, transport) = try await ManagementFixture.signedIn([
             (200, #"{"items": [], "total": 0}"#),
             (201, """
@@ -365,10 +365,10 @@ final class ManifestAdditionsTests: XCTestCase {
             (200, """
                 {"items": [\
                 {"client_id": "cid-1", "created_at": "2026-08-26T00:00:00Z", "description": "", \
-                "id": "sa-1", "name": "device-fleet", "status": "Active", "tenant_id": "\(Self.uuid)", \
+                "id": "ffffffff-0000-4000-8000-000000000001", "name": "device-fleet", "status": "Active", "tenant_id": "\(Self.uuid)", \
                 "updated_at": "2026-08-26T00:00:00Z"}, \
                 {"client_id": "cid-2", "created_at": "2026-08-26T00:00:00Z", "description": "", \
-                "id": "sa-2", "name": "device-fleet", "status": "Active", "tenant_id": "\(Self.uuid)", \
+                "id": "ffffffff-0000-4000-8000-000000000002", "name": "device-fleet", "status": "Active", "tenant_id": "\(Self.uuid)", \
                 "updated_at": "2026-08-26T00:00:00Z"}\
                 ], "total": 2}
                 """),
@@ -392,9 +392,9 @@ final class ManifestAdditionsTests: XCTestCase {
     /// `NoChange`: the resource is part of the binding's key (§27.6.1, contract 1.75). The
     /// plain one is created, then the unlisted scoped one is removed.
     func testAPlainBindingOverAScopedServerAssignmentIsACreateAndARemove() async throws {
-        let roleID = "role1"
-        let groupID = "group1"
-        let scopedResourceID = "r-scoped"
+        let roleID = "bbbbbbbb-0000-4000-8000-000000000001"
+        let groupID = "cccccccc-0000-4000-8000-000000000001"
+        let scopedResourceID = "eeeeeeee-0000-4000-8000-000000000004"
 
         let (client, transport) = try await ManagementFixture.signedIn([
             (200, Self.rolePage(id: roleID, name: "editor")),
@@ -444,7 +444,7 @@ final class ManifestAdditionsTests: XCTestCase {
             (200, #"{"items": [], "total": 0}"#), // service_accounts.list — both are new
             (201, """
                 {"client_id": "cid-1", "client_secret": "s3cr3t-once", "created_at": "2026-08-26T00:00:00Z", \
-                "description": "", "id": "sa-1", "name": "device-fleet", "status": "Active", \
+                "description": "", "id": "ffffffff-0000-4000-8000-000000000001", "name": "device-fleet", "status": "Active", \
                 "tenant_id": "\(Self.uuid)", "updated_at": "2026-08-26T00:00:00Z"}
                 """), // "fleet" — created first (key sorts before "zzz-broken")
             (409, #"{"error":"conflict","message":"a service account with that client_id already exists"}"#),
@@ -482,10 +482,10 @@ final class ManifestAdditionsTests: XCTestCase {
     ///
     /// Mirrors `axiam-rust-sdk`'s `apply_then_plan_converges_with_every_addition`.
     func testApplyThenPlanConvergesWithEveryAddition() async throws {
-        let resourceID = "r1"
-        let roleID = "role1"
-        let groupID = "group1"
-        let saID = "sa1"
+        let resourceID = "eeeeeeee-0000-4000-8000-000000000001"
+        let roleID = "bbbbbbbb-0000-4000-8000-000000000001"
+        let groupID = "cccccccc-0000-4000-8000-000000000001"
+        let saID = "ffffffff-0000-4000-8000-000000000001"
 
         let (client, transport) = try await ManagementFixture.signedIn([
             // --- apply's own plan: nothing exists yet ---

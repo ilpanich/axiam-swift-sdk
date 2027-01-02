@@ -402,9 +402,9 @@ private final class HoldingTransport: HTTPTransport, @unchecked Sendable {
                 body: TestResponse.jsonBody(TestKit.loginSuccessBody()))
         }
         let stamp = #""created_at":"2026-08-26T00:00:00Z","updated_at":"2026-08-26T00:00:00Z","tenant_id":"t""#
-        let role = #"{\#(stamp),"id":"role-1","name":"editor","description":"","is_global":false}"#
+        let role = #"{\#(stamp),"id":"bbbbbbbb-0000-4000-8000-000000000001","name":"editor","description":"","is_global":false}"#
         if spec.method == .get {
-            if path.hasSuffix("/g-1/roles") || path.hasSuffix("/sa-1/roles") {
+            if path.hasSuffix("/cccccccc-0000-4000-8000-000000000001/roles") || path.hasSuffix("/ffffffff-0000-4000-8000-000000000001/roles") {
                 if cancelOnRoleRead { withUnsafeCurrentTask { $0?.cancel() } }
                 // Only the kind under test holds the role inheritably.
                 let mine = path.contains("/\(kind)/")
@@ -416,9 +416,9 @@ private final class HoldingTransport: HTTPTransport, @unchecked Sendable {
             if path.hasSuffix("/roles") {
                 item = role
             } else if path.hasSuffix("/groups") {
-                item = #"{\#(stamp),"id":"g-1","name":"writers","description":"","metadata":{}}"#
+                item = #"{\#(stamp),"id":"cccccccc-0000-4000-8000-000000000001","name":"writers","description":"","metadata":{}}"#
             } else {
-                item = #"{\#(stamp),"id":"sa-1","name":"robot","client_id":"sa_1","status":"Active"}"#
+                item = #"{\#(stamp),"id":"ffffffff-0000-4000-8000-000000000001","name":"robot","client_id":"sa_1","status":"Active"}"#
             }
             return answer(#"{"items":[\#(offset == "0" ? item : "")],"total":1}"#)
         }

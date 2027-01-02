@@ -126,17 +126,16 @@ final class ManagementSemanticsTests: XCTestCase {
     }
 
     func testAPathSegmentIsPercentEscaped() async throws {
-        let (client, transport) = try await ManagementFixture.signedIn([
-            (status: 200, body: Self.roleObject),
-        ])
+        let (client, transport) = try await ManagementFixture.signedIn([(status: 204, body: "")])
 
-        _ = try? await client.roles.get(roleID: "a/../b")
+        // One of the parameters §27.4 rule 2 takes as text.
+        try? await client.privacy.withdrawScopeConsent(clientID: "a/../b")
 
         // A `/` inside an identifier would otherwise silently re-route the request onto a
         // different endpoint.
         // Read as sent: `URL.path` decodes, and an escape of the escape would be a different id.
         let sent = transport.last.flatMap { URLComponents(url: $0.url, resolvingAgainstBaseURL: false) }
-        XCTAssertEqual(sent?.percentEncodedPath, "/api/v1/roles/a%2F..%2Fb")
+        XCTAssertEqual(sent?.percentEncodedPath, "/api/v1/account/consents/oidc-scopes/a%2F..%2Fb")
     }
 
     // MARK: - §27.4 rule 4: paging
