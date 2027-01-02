@@ -80,7 +80,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     static let fixtureCreateFederationConfigRequest: CreateFederationConfigRequest = decodeFixture(
         CreateFederationConfigRequest.self,
-        "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}",
+        "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"extra_acs_urls\": [\"example\"], \"idp_entity_id\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}",
         "CreateFederationConfigRequest")
 
     static let fixtureCreateFederationLinkInvitationRequest: CreateFederationLinkInvitationRequest = decodeFixture(
@@ -115,7 +115,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     static let fixtureCreateOAuth2ClientRequest: CreateOAuth2ClientRequest = decodeFixture(
         CreateOAuth2ClientRequest.self,
-        "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"example\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_logout_uri\": \"example\", \"backchannel_token_delivery_mode\": \"example\", \"backchannel_user_code_parameter\": true, \"browser_sso\": true, \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"jwks\": \"example\", \"jwks_uri\": \"example\", \"name\": \"example\", \"post_logout_redirect_uris\": [\"example\"], \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\"}",
+        "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"example\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_logout_uri\": \"example\", \"backchannel_token_delivery_mode\": \"example\", \"backchannel_user_code_parameter\": true, \"browser_sso\": true, \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id_token_signed_response_alg\": \"example\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"name\": \"example\", \"post_logout_redirect_uris\": [\"example\"], \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\"}",
         "CreateOAuth2ClientRequest")
 
     static let fixtureCreatePermissionRequest: CreatePermissionRequest = decodeFixture(
@@ -195,7 +195,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     static let fixtureGrantScopeConsent: GrantScopeConsent = decodeFixture(
         GrantScopeConsent.self,
-        "{\"client_id\": \"example\", \"scopes\": [\"example\"]}",
+        "{\"client_id\": \"example\", \"resource\": \"example\", \"scopes\": [\"example\"]}",
         "GrantScopeConsent")
 
     static let fixtureImportCaCertificateRequest: ImportCaCertificateRequest = decodeFixture(
@@ -215,12 +215,12 @@ final class ManagementGeneratedTests: XCTestCase {
 
     static let fixtureOidcAuthorizeRequest: OidcAuthorizeRequest = decodeFixture(
         OidcAuthorizeRequest.self,
-        "{\"config_id\": \"11111111-1111-4111-8111-111111111111\", \"current_password\": \"example\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}",
+        "{\"config_id\": \"11111111-1111-4111-8111-111111111111\", \"current_password\": \"example\", \"factor_proof\": {\"response\": {}, \"state_token\": \"example\", \"totp_code\": \"example\"}, \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}",
         "OidcAuthorizeRequest")
 
     static let fixtureOidcCallbackRequest: OidcCallbackRequest = decodeFixture(
         OidcCallbackRequest.self,
-        "{\"code\": \"example\", \"config_id\": \"11111111-1111-4111-8111-111111111111\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}",
+        "{\"callback_config_id\": \"11111111-1111-4111-8111-111111111111\", \"code\": \"example\", \"config_id\": \"11111111-1111-4111-8111-111111111111\", \"iss\": \"example\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}",
         "OidcCallbackRequest")
 
     static let fixtureParseSamlSpMetadata: ParseSamlSpMetadata = decodeFixture(
@@ -315,7 +315,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     static let fixtureUpdateFederationConfigRequest: UpdateFederationConfigRequest = decodeFixture(
         UpdateFederationConfigRequest.self,
-        "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"enabled\": true, \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"provider\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}",
+        "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"enabled\": true, \"enforce_idp_issuer\": true, \"extra_acs_urls\": [\"example\"], \"idp_entity_id\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"provider\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"shared_callback_url\": true, \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}",
         "UpdateFederationConfigRequest")
 
     static let fixtureUpdateGroup: UpdateGroup = decodeFixture(
@@ -330,7 +330,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     static let fixtureUpdateOAuth2ClientRequest: UpdateOAuth2ClientRequest = decodeFixture(
         UpdateOAuth2ClientRequest.self,
-        "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"example\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_logout_uri\": \"example\", \"backchannel_token_delivery_mode\": \"example\", \"backchannel_user_code_parameter\": true, \"browser_sso\": true, \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"jwks\": \"example\", \"jwks_uri\": \"example\", \"name\": \"example\", \"post_logout_redirect_uris\": [\"example\"], \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\"}",
+        "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"example\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_logout_uri\": \"example\", \"backchannel_token_delivery_mode\": \"example\", \"backchannel_user_code_parameter\": true, \"browser_sso\": true, \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id_token_signed_response_alg\": \"example\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"name\": \"example\", \"post_logout_redirect_uris\": [\"example\"], \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\"}",
         "UpdateOAuth2ClientRequest")
 
     static let fixtureUpdateOrganizationRequest: UpdateOrganizationRequest = decodeFixture(
@@ -1440,7 +1440,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testOauth2ClientsListReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"items\": [{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"PS256\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_token_delivery_mode\": \"poll\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"last_authorized_at\": \"2026-08-26T00:00:00Z\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}")])
+            [(status: 200, body: "{\"items\": [{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"PS256\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_token_delivery_mode\": \"poll\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"id_token_signed_response_alg\": \"EdDSA\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"last_authorized_at\": \"2026-08-26T00:00:00Z\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}")])
         _ = try await client.oauth2Clients.list()
 
         XCTAssertEqual(transport.count, 1)
@@ -1460,7 +1460,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testOauth2ClientsGetReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"PS256\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_token_delivery_mode\": \"poll\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"last_authorized_at\": \"2026-08-26T00:00:00Z\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}")])
+            [(status: 200, body: "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"PS256\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_token_delivery_mode\": \"poll\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"id_token_signed_response_alg\": \"EdDSA\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"last_authorized_at\": \"2026-08-26T00:00:00Z\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}")])
         _ = try await client.oauth2Clients.get(id: "11111111-1111-4111-8111-111111111111")
 
         XCTAssertEqual(transport.count, 1)
@@ -1470,7 +1470,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testOauth2ClientsUpdateReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"PS256\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_token_delivery_mode\": \"poll\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"last_authorized_at\": \"2026-08-26T00:00:00Z\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}")])
+            [(status: 200, body: "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"PS256\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_token_delivery_mode\": \"poll\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"id_token_signed_response_alg\": \"EdDSA\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"last_authorized_at\": \"2026-08-26T00:00:00Z\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}")])
         _ = try await client.oauth2Clients.update(id: "11111111-1111-4111-8111-111111111111", body: Self.fixtureUpdateOAuth2ClientRequest)
 
         XCTAssertEqual(transport.count, 1)
@@ -1520,7 +1520,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testFederationListConfigsReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"items\": [{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}")])
+            [(status: 200, body: "{\"items\": [{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"enforce_idp_issuer\": true, \"extra_acs_urls\": [\"example\"], \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_entity_id\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"shared_callback_url\": true, \"shared_callback_url_available\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}], \"total\": 1, \"offset\": 0, \"limit\": 50}")])
         _ = try await client.federation.listConfigs()
 
         XCTAssertEqual(transport.count, 1)
@@ -1530,7 +1530,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testFederationCreateConfigReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}")])
+            [(status: 200, body: "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"enforce_idp_issuer\": true, \"extra_acs_urls\": [\"example\"], \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_entity_id\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"shared_callback_url\": true, \"shared_callback_url_available\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}")])
         _ = try await client.federation.createConfig(body: Self.fixtureCreateFederationConfigRequest)
 
         XCTAssertEqual(transport.count, 1)
@@ -1540,7 +1540,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testFederationGetConfigReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}")])
+            [(status: 200, body: "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"enforce_idp_issuer\": true, \"extra_acs_urls\": [\"example\"], \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_entity_id\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"shared_callback_url\": true, \"shared_callback_url_available\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}")])
         _ = try await client.federation.getConfig(id: "11111111-1111-4111-8111-111111111111")
 
         XCTAssertEqual(transport.count, 1)
@@ -1550,7 +1550,7 @@ final class ManagementGeneratedTests: XCTestCase {
 
     func testFederationUpdateConfigReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
-            [(status: 200, body: "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}")])
+            [(status: 200, body: "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"enforce_idp_issuer\": true, \"extra_acs_urls\": [\"example\"], \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_entity_id\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"shared_callback_url\": true, \"shared_callback_url_available\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}")])
         _ = try await client.federation.updateConfig(id: "11111111-1111-4111-8111-111111111111", body: Self.fixtureUpdateFederationConfigRequest)
 
         XCTAssertEqual(transport.count, 1)
@@ -2428,6 +2428,26 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertEqual(transport.last?.path, "/api/v1/audit-logs/system")
     }
 
+    func testAuditVerifyReachesItsRoute() async throws {
+        let (client, transport) = try await ManagementFixture.signedIn(
+            [(status: 200, body: "{\"batches_verified\": 1, \"findings\": [{\"kind\": \"row_changed\", \"row_id\": \"11111111-1111-4111-8111-111111111111\", \"sequence\": 1, \"timestamp\": \"2026-08-26T00:00:00Z\"}], \"head\": {\"digest\": \"example\", \"sequence\": 1, \"signed_at\": \"2026-08-26T00:00:00Z\"}, \"next_cursor\": \"example\", \"oldest_pending_at\": \"2026-08-26T00:00:00Z\", \"rows_aged_out\": 1, \"rows_pending\": 1, \"rows_verified\": 1, \"signing_enabled\": true}")])
+        _ = try await client.audit.verify()
+
+        XCTAssertEqual(transport.count, 1)
+        XCTAssertEqual(transport.last?.method, "GET")
+        XCTAssertEqual(transport.last?.path, "/api/v1/audit-logs/verify")
+    }
+
+    func testAuditVerifySystemReachesItsRoute() async throws {
+        let (client, transport) = try await ManagementFixture.signedIn(
+            [(status: 200, body: "{\"batches_verified\": 1, \"findings\": [{\"kind\": \"row_changed\", \"row_id\": \"11111111-1111-4111-8111-111111111111\", \"sequence\": 1, \"timestamp\": \"2026-08-26T00:00:00Z\"}], \"head\": {\"digest\": \"example\", \"sequence\": 1, \"signed_at\": \"2026-08-26T00:00:00Z\"}, \"next_cursor\": \"example\", \"oldest_pending_at\": \"2026-08-26T00:00:00Z\", \"rows_aged_out\": 1, \"rows_pending\": 1, \"rows_verified\": 1, \"signing_enabled\": true}")])
+        _ = try await client.audit.verifySystem()
+
+        XCTAssertEqual(transport.count, 1)
+        XCTAssertEqual(transport.last?.method, "GET")
+        XCTAssertEqual(transport.last?.path, "/api/v1/audit-logs/system/verify")
+    }
+
     func testPrivacyRequestExportReachesItsRoute() async throws {
         let (client, transport) = try await ManagementFixture.signedIn(
             [(status: 204, body: "")])
@@ -2808,6 +2828,58 @@ final class ManagementGeneratedTests: XCTestCase {
             NSDictionary(dictionary: third), NSDictionary(dictionary: again))
     }
 
+    func testAuditChainHeadRoundTripsWithoutLosingAField() throws {
+        let json = "{\"digest\": \"example\", \"sequence\": 1, \"signed_at\": \"2026-08-26T00:00:00Z\"}"
+        let wire = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+
+        let value = try JSONDecoder().decode(AuditChainHead.self, from: Data(json.utf8))
+        let encoded = try JSONEncoder().encode(value)
+        let again = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+
+        // Key-for-key, not "the fields I remembered to check". The wire object above carries
+        // every property the spec declares, so a dropped field and an invented one both fail
+        // here.
+        XCTAssertEqual(Set(again.keys), Set(wire.keys))
+        XCTAssertEqual(
+            NSDictionary(dictionary: again), NSDictionary(dictionary: wire))
+
+        // And encoding is a fixed point — a second pass changes nothing.
+        let twice = try JSONEncoder().encode(
+            try JSONDecoder().decode(AuditChainHead.self, from: encoded))
+        let third = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: twice) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: third), NSDictionary(dictionary: again))
+    }
+
+    func testAuditFindingRoundTripsWithoutLosingAField() throws {
+        let json = "{\"kind\": \"row_changed\", \"row_id\": \"11111111-1111-4111-8111-111111111111\", \"sequence\": 1, \"timestamp\": \"2026-08-26T00:00:00Z\"}"
+        let wire = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+
+        let value = try JSONDecoder().decode(AuditFinding.self, from: Data(json.utf8))
+        let encoded = try JSONEncoder().encode(value)
+        let again = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+
+        // Key-for-key, not "the fields I remembered to check". The wire object above carries
+        // every property the spec declares, so a dropped field and an invented one both fail
+        // here.
+        XCTAssertEqual(Set(again.keys), Set(wire.keys))
+        XCTAssertEqual(
+            NSDictionary(dictionary: again), NSDictionary(dictionary: wire))
+
+        // And encoding is a fixed point — a second pass changes nothing.
+        let twice = try JSONEncoder().encode(
+            try JSONDecoder().decode(AuditFinding.self, from: encoded))
+        let third = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: twice) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: third), NSDictionary(dictionary: again))
+    }
+
     func testAuditLogEntryRoundTripsWithoutLosingAField() throws {
         let json = "{\"action\": \"example\", \"actor_id\": \"11111111-1111-4111-8111-111111111111\", \"actor_type\": \"User\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"ip_address\": \"example\", \"metadata\": {}, \"organization_id\": \"11111111-1111-4111-8111-111111111111\", \"outcome\": \"Success\", \"resource_id\": \"11111111-1111-4111-8111-111111111111\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"timestamp\": \"2026-08-26T00:00:00Z\"}"
         let wire = try XCTUnwrap(
@@ -2828,6 +2900,32 @@ final class ManagementGeneratedTests: XCTestCase {
         // And encoding is a fixed point — a second pass changes nothing.
         let twice = try JSONEncoder().encode(
             try JSONDecoder().decode(AuditLogEntry.self, from: encoded))
+        let third = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: twice) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: third), NSDictionary(dictionary: again))
+    }
+
+    func testAuditVerificationRoundTripsWithoutLosingAField() throws {
+        let json = "{\"batches_verified\": 1, \"findings\": [{\"kind\": \"row_changed\", \"row_id\": \"11111111-1111-4111-8111-111111111111\", \"sequence\": 1, \"timestamp\": \"2026-08-26T00:00:00Z\"}], \"head\": {\"digest\": \"example\", \"sequence\": 1, \"signed_at\": \"2026-08-26T00:00:00Z\"}, \"next_cursor\": \"example\", \"oldest_pending_at\": \"2026-08-26T00:00:00Z\", \"rows_aged_out\": 1, \"rows_pending\": 1, \"rows_verified\": 1, \"signing_enabled\": true}"
+        let wire = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+
+        let value = try JSONDecoder().decode(AuditVerification.self, from: Data(json.utf8))
+        let encoded = try JSONEncoder().encode(value)
+        let again = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+
+        // Key-for-key, not "the fields I remembered to check". The wire object above carries
+        // every property the spec declares, so a dropped field and an invented one both fail
+        // here.
+        XCTAssertEqual(Set(again.keys), Set(wire.keys))
+        XCTAssertEqual(
+            NSDictionary(dictionary: again), NSDictionary(dictionary: wire))
+
+        // And encoding is a fixed point — a second pass changes nothing.
+        let twice = try JSONEncoder().encode(
+            try JSONDecoder().decode(AuditVerification.self, from: encoded))
         let third = try XCTUnwrap(
             JSONSerialization.jsonObject(with: twice) as? [String: Any])
         XCTAssertEqual(
@@ -3095,7 +3193,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testCreateFederationConfigRequestRoundTripsWithoutLosingAField() throws {
-        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
+        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"extra_acs_urls\": [\"example\"], \"idp_entity_id\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -3277,7 +3375,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testCreateOAuth2ClientRequestRoundTripsWithoutLosingAField() throws {
-        let json = "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"example\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_logout_uri\": \"example\", \"backchannel_token_delivery_mode\": \"example\", \"backchannel_user_code_parameter\": true, \"browser_sso\": true, \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"jwks\": \"example\", \"jwks_uri\": \"example\", \"name\": \"example\", \"post_logout_redirect_uris\": [\"example\"], \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\"}"
+        let json = "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"example\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_logout_uri\": \"example\", \"backchannel_token_delivery_mode\": \"example\", \"backchannel_user_code_parameter\": true, \"browser_sso\": true, \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id_token_signed_response_alg\": \"example\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"name\": \"example\", \"post_logout_redirect_uris\": [\"example\"], \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -3926,8 +4024,34 @@ final class ManagementGeneratedTests: XCTestCase {
             NSDictionary(dictionary: third), NSDictionary(dictionary: again))
     }
 
+    func testFactorProofRoundTripsWithoutLosingAField() throws {
+        let json = "{\"response\": {}, \"state_token\": \"example\", \"totp_code\": \"example\"}"
+        let wire = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+
+        let value = try JSONDecoder().decode(FactorProof.self, from: Data(json.utf8))
+        let encoded = try JSONEncoder().encode(value)
+        let again = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+
+        // Key-for-key, not "the fields I remembered to check". The wire object above carries
+        // every property the spec declares, so a dropped field and an invented one both fail
+        // here.
+        XCTAssertEqual(Set(again.keys), Set(wire.keys))
+        XCTAssertEqual(
+            NSDictionary(dictionary: again), NSDictionary(dictionary: wire))
+
+        // And encoding is a fixed point — a second pass changes nothing.
+        let twice = try JSONEncoder().encode(
+            try JSONDecoder().decode(FactorProof.self, from: encoded))
+        let third = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: twice) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: third), NSDictionary(dictionary: again))
+    }
+
     func testFederationConfigResponseRoundTripsWithoutLosingAField() throws {
-        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}"
+        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"enforce_idp_issuer\": true, \"extra_acs_urls\": [\"example\"], \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_entity_id\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"shared_callback_url\": true, \"shared_callback_url_available\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -4109,7 +4233,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testGrantScopeConsentRoundTripsWithoutLosingAField() throws {
-        let json = "{\"client_id\": \"example\", \"scopes\": [\"example\"]}"
+        let json = "{\"client_id\": \"example\", \"resource\": \"example\", \"scopes\": [\"example\"]}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -4733,7 +4857,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testOAuth2ClientResponseRoundTripsWithoutLosingAField() throws {
-        let json = "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"PS256\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_token_delivery_mode\": \"poll\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"last_authorized_at\": \"2026-08-26T00:00:00Z\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}"
+        let json = "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"PS256\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_token_delivery_mode\": \"poll\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"id_token_signed_response_alg\": \"EdDSA\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"last_authorized_at\": \"2026-08-26T00:00:00Z\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -4785,7 +4909,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testOidcAuthorizeRequestRoundTripsWithoutLosingAField() throws {
-        let json = "{\"config_id\": \"11111111-1111-4111-8111-111111111111\", \"current_password\": \"example\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}"
+        let json = "{\"config_id\": \"11111111-1111-4111-8111-111111111111\", \"current_password\": \"example\", \"factor_proof\": {\"response\": {}, \"state_token\": \"example\", \"totp_code\": \"example\"}, \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -4837,7 +4961,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testOidcCallbackRequestRoundTripsWithoutLosingAField() throws {
-        let json = "{\"code\": \"example\", \"config_id\": \"11111111-1111-4111-8111-111111111111\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}"
+        let json = "{\"callback_config_id\": \"11111111-1111-4111-8111-111111111111\", \"code\": \"example\", \"config_id\": \"11111111-1111-4111-8111-111111111111\", \"iss\": \"example\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -6579,7 +6703,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testUpdateFederationConfigRequestRoundTripsWithoutLosingAField() throws {
-        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"enabled\": true, \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"provider\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
+        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"enabled\": true, \"enforce_idp_issuer\": true, \"extra_acs_urls\": [\"example\"], \"idp_entity_id\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"provider\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"shared_callback_url\": true, \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -6657,7 +6781,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testUpdateOAuth2ClientRequestRoundTripsWithoutLosingAField() throws {
-        let json = "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"example\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_logout_uri\": \"example\", \"backchannel_token_delivery_mode\": \"example\", \"backchannel_user_code_parameter\": true, \"browser_sso\": true, \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"jwks\": \"example\", \"jwks_uri\": \"example\", \"name\": \"example\", \"post_logout_redirect_uris\": [\"example\"], \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\"}"
+        let json = "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"example\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_logout_uri\": \"example\", \"backchannel_token_delivery_mode\": \"example\", \"backchannel_user_code_parameter\": true, \"browser_sso\": true, \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id_token_signed_response_alg\": \"example\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"name\": \"example\", \"post_logout_redirect_uris\": [\"example\"], \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\"}"
         let wire = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
 
@@ -7331,6 +7455,51 @@ final class ManagementGeneratedTests: XCTestCase {
             NSDictionary(dictionary: fromDecoded))
     }
 
+    func testAuditChainHeadMemberwiseInitializerAssignsEveryProperty() throws {
+        let json = "{\"digest\": \"example\", \"sequence\": 1, \"signed_at\": \"2026-08-26T00:00:00Z\"}"
+        let decoded = try JSONDecoder().decode(AuditChainHead.self, from: Data(json.utf8))
+
+        // Every property handed straight back through the memberwise initializer. Two
+        // same-typed properties assigned to each other's stored property is a defect a
+        // decode-only test cannot see -- the JSON round trip above would pass, because it never
+        // constructs one by hand.
+        let rebuilt = AuditChainHead(
+            digest: decoded.digest,
+            sequence: decoded.sequence,
+            signedAt: decoded.signedAt)
+
+        let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(decoded)) as? [String: Any])
+        let fromRebuilt = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(rebuilt)) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: fromRebuilt),
+            NSDictionary(dictionary: fromDecoded))
+    }
+
+    func testAuditFindingMemberwiseInitializerAssignsEveryProperty() throws {
+        let json = "{\"kind\": \"row_changed\", \"row_id\": \"11111111-1111-4111-8111-111111111111\", \"sequence\": 1, \"timestamp\": \"2026-08-26T00:00:00Z\"}"
+        let decoded = try JSONDecoder().decode(AuditFinding.self, from: Data(json.utf8))
+
+        // Every property handed straight back through the memberwise initializer. Two
+        // same-typed properties assigned to each other's stored property is a defect a
+        // decode-only test cannot see -- the JSON round trip above would pass, because it never
+        // constructs one by hand.
+        let rebuilt = AuditFinding(
+            kind: decoded.kind,
+            rowID: decoded.rowID,
+            sequence: decoded.sequence,
+            timestamp: decoded.timestamp)
+
+        let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(decoded)) as? [String: Any])
+        let fromRebuilt = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(rebuilt)) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: fromRebuilt),
+            NSDictionary(dictionary: fromDecoded))
+    }
+
     func testAuditLogEntryMemberwiseInitializerAssignsEveryProperty() throws {
         let json = "{\"action\": \"example\", \"actor_id\": \"11111111-1111-4111-8111-111111111111\", \"actor_type\": \"User\", \"id\": \"11111111-1111-4111-8111-111111111111\", \"ip_address\": \"example\", \"metadata\": {}, \"organization_id\": \"11111111-1111-4111-8111-111111111111\", \"outcome\": \"Success\", \"resource_id\": \"11111111-1111-4111-8111-111111111111\", \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"timestamp\": \"2026-08-26T00:00:00Z\"}"
         let decoded = try JSONDecoder().decode(AuditLogEntry.self, from: Data(json.utf8))
@@ -7351,6 +7520,34 @@ final class ManagementGeneratedTests: XCTestCase {
             resourceID: decoded.resourceID,
             tenantID: decoded.tenantID,
             timestamp: decoded.timestamp)
+
+        let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(decoded)) as? [String: Any])
+        let fromRebuilt = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(rebuilt)) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: fromRebuilt),
+            NSDictionary(dictionary: fromDecoded))
+    }
+
+    func testAuditVerificationMemberwiseInitializerAssignsEveryProperty() throws {
+        let json = "{\"batches_verified\": 1, \"findings\": [{\"kind\": \"row_changed\", \"row_id\": \"11111111-1111-4111-8111-111111111111\", \"sequence\": 1, \"timestamp\": \"2026-08-26T00:00:00Z\"}], \"head\": {\"digest\": \"example\", \"sequence\": 1, \"signed_at\": \"2026-08-26T00:00:00Z\"}, \"next_cursor\": \"example\", \"oldest_pending_at\": \"2026-08-26T00:00:00Z\", \"rows_aged_out\": 1, \"rows_pending\": 1, \"rows_verified\": 1, \"signing_enabled\": true}"
+        let decoded = try JSONDecoder().decode(AuditVerification.self, from: Data(json.utf8))
+
+        // Every property handed straight back through the memberwise initializer. Two
+        // same-typed properties assigned to each other's stored property is a defect a
+        // decode-only test cannot see -- the JSON round trip above would pass, because it never
+        // constructs one by hand.
+        let rebuilt = AuditVerification(
+            batchesVerified: decoded.batchesVerified,
+            findings: decoded.findings,
+            head: decoded.head,
+            nextCursor: decoded.nextCursor,
+            oldestPendingAt: decoded.oldestPendingAt,
+            rowsAgedOut: decoded.rowsAgedOut,
+            rowsPending: decoded.rowsPending,
+            rowsVerified: decoded.rowsVerified,
+            signingEnabled: decoded.signingEnabled)
 
         let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
             with: try JSONEncoder().encode(decoded)) as? [String: Any])
@@ -7626,7 +7823,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testCreateFederationConfigRequestMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
+        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"extra_acs_urls\": [\"example\"], \"idp_entity_id\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
         let decoded = try JSONDecoder().decode(CreateFederationConfigRequest.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -7645,6 +7842,8 @@ final class ManagementGeneratedTests: XCTestCase {
             buttonIcon: decoded.buttonIcon,
             clientID: decoded.clientID,
             clientSecret: decoded.clientSecret,
+            extraAcsUrls: decoded.extraAcsUrls,
+            idpEntityID: decoded.idpEntityID,
             idpMetadataSigningCertPEM: decoded.idpMetadataSigningCertPEM,
             idpSigningCertPEM: decoded.idpSigningCertPEM,
             managesAccounts: decoded.managesAccounts,
@@ -7807,7 +8006,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testCreateOAuth2ClientRequestMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"example\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_logout_uri\": \"example\", \"backchannel_token_delivery_mode\": \"example\", \"backchannel_user_code_parameter\": true, \"browser_sso\": true, \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"jwks\": \"example\", \"jwks_uri\": \"example\", \"name\": \"example\", \"post_logout_redirect_uris\": [\"example\"], \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\"}"
+        let json = "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"example\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_logout_uri\": \"example\", \"backchannel_token_delivery_mode\": \"example\", \"backchannel_user_code_parameter\": true, \"browser_sso\": true, \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id_token_signed_response_alg\": \"example\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"name\": \"example\", \"post_logout_redirect_uris\": [\"example\"], \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\"}"
         let decoded = try JSONDecoder().decode(CreateOAuth2ClientRequest.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -7827,6 +8026,7 @@ final class ManagementGeneratedTests: XCTestCase {
             dpopBoundAccessTokens: decoded.dpopBoundAccessTokens,
             dpopRequireNonce: decoded.dpopRequireNonce,
             grantTypes: decoded.grantTypes,
+            idTokenSignedResponseAlg: decoded.idTokenSignedResponseAlg,
             jwks: decoded.jwks,
             jwksURI: decoded.jwksURI,
             name: decoded.name,
@@ -8424,8 +8624,30 @@ final class ManagementGeneratedTests: XCTestCase {
             NSDictionary(dictionary: fromDecoded))
     }
 
+    func testFactorProofMemberwiseInitializerAssignsEveryProperty() throws {
+        let json = "{\"response\": {}, \"state_token\": \"example\", \"totp_code\": \"example\"}"
+        let decoded = try JSONDecoder().decode(FactorProof.self, from: Data(json.utf8))
+
+        // Every property handed straight back through the memberwise initializer. Two
+        // same-typed properties assigned to each other's stored property is a defect a
+        // decode-only test cannot see -- the JSON round trip above would pass, because it never
+        // constructs one by hand.
+        let rebuilt = FactorProof(
+            response: decoded.response,
+            stateToken: decoded.stateToken,
+            totpCode: decoded.totpCode)
+
+        let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(decoded)) as? [String: Any])
+        let fromRebuilt = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: try JSONEncoder().encode(rebuilt)) as? [String: Any])
+        XCTAssertEqual(
+            NSDictionary(dictionary: fromRebuilt),
+            NSDictionary(dictionary: fromDecoded))
+    }
+
     func testFederationConfigResponseMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}"
+        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"effective_scopes\": [\"example\"], \"enabled\": true, \"enforce_idp_issuer\": true, \"extra_acs_urls\": [\"example\"], \"has_bundled_mark\": true, \"id\": \"11111111-1111-4111-8111-111111111111\", \"idp_entity_id\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"mints_client_secret\": true, \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"pkce_required\": true, \"protocol\": \"example\", \"provider\": \"example\", \"provider_kind\": \"example\", \"provider_slug\": \"example\", \"scopes\": [\"example\"], \"shared_callback_url\": true, \"shared_callback_url_available\": true, \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"updated_at\": \"2026-08-26T00:00:00Z\", \"userinfo_endpoint\": \"example\"}"
         let decoded = try JSONDecoder().decode(FederationConfigResponse.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -8446,8 +8668,11 @@ final class ManagementGeneratedTests: XCTestCase {
             createdAt: decoded.createdAt,
             effectiveScopes: decoded.effectiveScopes,
             enabled: decoded.enabled,
+            enforceIdpIssuer: decoded.enforceIdpIssuer,
+            extraAcsUrls: decoded.extraAcsUrls,
             hasBundledMark: decoded.hasBundledMark,
             id: decoded.id,
+            idpEntityID: decoded.idpEntityID,
             idpMetadataSigningCertPEM: decoded.idpMetadataSigningCertPEM,
             managesAccounts: decoded.managesAccounts,
             metadataURL: decoded.metadataURL,
@@ -8459,6 +8684,8 @@ final class ManagementGeneratedTests: XCTestCase {
             providerKind: decoded.providerKind,
             providerSlug: decoded.providerSlug,
             scopes: decoded.scopes,
+            sharedCallbackURL: decoded.sharedCallbackURL,
+            sharedCallbackURLAvailable: decoded.sharedCallbackURLAvailable,
             tenantID: decoded.tenantID,
             tokenEndpoint: decoded.tokenEndpoint,
             tokenExchange: decoded.tokenExchange,
@@ -8648,7 +8875,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testGrantScopeConsentMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"client_id\": \"example\", \"scopes\": [\"example\"]}"
+        let json = "{\"client_id\": \"example\", \"resource\": \"example\", \"scopes\": [\"example\"]}"
         let decoded = try JSONDecoder().decode(GrantScopeConsent.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -8657,6 +8884,7 @@ final class ManagementGeneratedTests: XCTestCase {
         // constructs one by hand.
         let rebuilt = GrantScopeConsent(
             clientID: decoded.clientID,
+            resource: decoded.resource,
             scopes: decoded.scopes)
 
         let fromDecoded = try XCTUnwrap(JSONSerialization.jsonObject(
@@ -9222,7 +9450,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testOAuth2ClientResponseMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"PS256\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_token_delivery_mode\": \"poll\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"last_authorized_at\": \"2026-08-26T00:00:00Z\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}"
+        let json = "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"PS256\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_token_delivery_mode\": \"poll\", \"browser_sso\": true, \"client_id\": \"example\", \"created_at\": \"2026-08-26T00:00:00Z\", \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id\": \"11111111-1111-4111-8111-111111111111\", \"id_token_signed_response_alg\": \"EdDSA\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"last_authorized_at\": \"2026-08-26T00:00:00Z\", \"managed_by\": \"admin\", \"name\": \"example\", \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tenant_id\": \"11111111-1111-4111-8111-111111111111\", \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\", \"updated_at\": \"2026-08-26T00:00:00Z\"}"
         let decoded = try JSONDecoder().decode(OAuth2ClientResponse.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -9243,6 +9471,7 @@ final class ManagementGeneratedTests: XCTestCase {
             dpopRequireNonce: decoded.dpopRequireNonce,
             grantTypes: decoded.grantTypes,
             id: decoded.id,
+            idTokenSignedResponseAlg: decoded.idTokenSignedResponseAlg,
             jwks: decoded.jwks,
             jwksURI: decoded.jwksURI,
             lastAuthorizedAt: decoded.lastAuthorizedAt,
@@ -9291,7 +9520,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testOidcAuthorizeRequestMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"config_id\": \"11111111-1111-4111-8111-111111111111\", \"current_password\": \"example\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}"
+        let json = "{\"config_id\": \"11111111-1111-4111-8111-111111111111\", \"current_password\": \"example\", \"factor_proof\": {\"response\": {}, \"state_token\": \"example\", \"totp_code\": \"example\"}, \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}"
         let decoded = try JSONDecoder().decode(OidcAuthorizeRequest.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -9301,6 +9530,7 @@ final class ManagementGeneratedTests: XCTestCase {
         let rebuilt = OidcAuthorizeRequest(
             configID: decoded.configID,
             currentPassword: decoded.currentPassword,
+            factorProof: decoded.factorProof,
             nonce: decoded.nonce,
             redirectURI: decoded.redirectURI,
             state: decoded.state)
@@ -9336,7 +9566,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testOidcCallbackRequestMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"code\": \"example\", \"config_id\": \"11111111-1111-4111-8111-111111111111\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}"
+        let json = "{\"callback_config_id\": \"11111111-1111-4111-8111-111111111111\", \"code\": \"example\", \"config_id\": \"11111111-1111-4111-8111-111111111111\", \"iss\": \"example\", \"nonce\": \"example\", \"redirect_uri\": \"example\", \"state\": \"example\"}"
         let decoded = try JSONDecoder().decode(OidcCallbackRequest.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -9344,8 +9574,10 @@ final class ManagementGeneratedTests: XCTestCase {
         // decode-only test cannot see -- the JSON round trip above would pass, because it never
         // constructs one by hand.
         let rebuilt = OidcCallbackRequest(
+            callbackConfigID: decoded.callbackConfigID,
             code: decoded.code,
             configID: decoded.configID,
+            iss: decoded.iss,
             nonce: decoded.nonce,
             redirectURI: decoded.redirectURI,
             state: decoded.state)
@@ -11124,7 +11356,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testUpdateFederationConfigRequestMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"enabled\": true, \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"provider\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
+        let json = "{\"allow_sha1_signatures\": true, \"allow_tenant_inheritance\": true, \"allowed_algorithms\": [\"example\"], \"allowed_issuer_tenants\": [\"example\"], \"apple_key_id\": \"example\", \"apple_team_id\": \"example\", \"attribute_map\": {}, \"authorization_endpoint\": \"example\", \"button_icon\": \"example\", \"client_id\": \"example\", \"client_secret\": \"example\", \"enabled\": true, \"enforce_idp_issuer\": true, \"extra_acs_urls\": [\"example\"], \"idp_entity_id\": \"example\", \"idp_metadata_signing_cert_pem\": \"example\", \"idp_signing_cert_pem\": \"example\", \"manages_accounts\": true, \"metadata_url\": \"example\", \"native_login\": {\"client_ids\": [\"example\"], \"enabled\": true, \"max_token_age_secs\": 1}, \"provider\": \"example\", \"provider_slug\": \"example\", \"require_pkce\": true, \"scopes\": [\"example\"], \"shared_callback_url\": true, \"token_endpoint\": \"example\", \"token_exchange\": {\"accepted_audiences\": [\"example\"], \"allowed_client_ids\": [\"example\"], \"enabled\": true, \"max_lifetime_secs\": 1, \"max_token_age_secs\": 1, \"scope_map\": {}, \"single_use\": true, \"subject_mapping\": \"example\"}, \"userinfo_endpoint\": \"example\"}"
         let decoded = try JSONDecoder().decode(UpdateFederationConfigRequest.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -11144,6 +11376,9 @@ final class ManagementGeneratedTests: XCTestCase {
             clientID: decoded.clientID,
             clientSecret: decoded.clientSecret,
             enabled: decoded.enabled,
+            enforceIdpIssuer: decoded.enforceIdpIssuer,
+            extraAcsUrls: decoded.extraAcsUrls,
+            idpEntityID: decoded.idpEntityID,
             idpMetadataSigningCertPEM: decoded.idpMetadataSigningCertPEM,
             idpSigningCertPEM: decoded.idpSigningCertPEM,
             managesAccounts: decoded.managesAccounts,
@@ -11153,6 +11388,7 @@ final class ManagementGeneratedTests: XCTestCase {
             providerSlug: decoded.providerSlug,
             requirePKCE: decoded.requirePKCE,
             scopes: decoded.scopes,
+            sharedCallbackURL: decoded.sharedCallbackURL,
             tokenEndpoint: decoded.tokenEndpoint,
             tokenExchange: decoded.tokenExchange,
             userinfoEndpoint: decoded.userinfoEndpoint)
@@ -11214,7 +11450,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testUpdateOAuth2ClientRequestMemberwiseInitializerAssignsEveryProperty() throws {
-        let json = "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"example\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_logout_uri\": \"example\", \"backchannel_token_delivery_mode\": \"example\", \"backchannel_user_code_parameter\": true, \"browser_sso\": true, \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"jwks\": \"example\", \"jwks_uri\": \"example\", \"name\": \"example\", \"post_logout_redirect_uris\": [\"example\"], \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\"}"
+        let json = "{\"allowed_resources\": [\"example\"], \"authn_request_params\": \"ignore\", \"backchannel_authentication_request_signing_alg\": \"example\", \"backchannel_client_notification_endpoint\": \"example\", \"backchannel_logout_uri\": \"example\", \"backchannel_token_delivery_mode\": \"example\", \"backchannel_user_code_parameter\": true, \"browser_sso\": true, \"default_idp\": \"11111111-1111-4111-8111-111111111111\", \"dpop_bound_access_tokens\": true, \"dpop_require_nonce\": true, \"grant_types\": [\"example\"], \"id_token_signed_response_alg\": \"example\", \"jwks\": \"example\", \"jwks_uri\": \"example\", \"name\": \"example\", \"post_logout_redirect_uris\": [\"example\"], \"profile\": \"standard\", \"redirect_uris\": [\"example\"], \"require_par\": true, \"scopes\": [\"example\"], \"self_signed_tls_client_auth_thumbprints\": [\"example\"], \"tls_client_auth_san_dns\": \"example\", \"tls_client_auth_san_uri\": \"example\", \"tls_client_auth_subject_dn\": \"example\", \"tls_client_certificate_bound_access_tokens\": true, \"token_endpoint_auth_method\": \"client_secret_post\"}"
         let decoded = try JSONDecoder().decode(UpdateOAuth2ClientRequest.self, from: Data(json.utf8))
 
         // Every property handed straight back through the memberwise initializer. Two
@@ -11234,6 +11470,7 @@ final class ManagementGeneratedTests: XCTestCase {
             dpopBoundAccessTokens: decoded.dpopBoundAccessTokens,
             dpopRequireNonce: decoded.dpopRequireNonce,
             grantTypes: decoded.grantTypes,
+            idTokenSignedResponseAlg: decoded.idTokenSignedResponseAlg,
             jwks: decoded.jwks,
             jwksURI: decoded.jwksURI,
             name: decoded.name,
@@ -11816,6 +12053,59 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertEqual(String(decoding: encoded, as: UTF8.self), "[\"username\"]")
     }
 
+    func testAuditFindingKindMapsEveryValueBothWays() throws {
+        XCTAssertEqual(AuditFindingKind.allCases.count, 8)
+        XCTAssertEqual(AuditFindingKind.rowChanged.rawValue, "row_changed")
+        XCTAssertEqual(AuditFindingKind(rawValue: "row_changed"), AuditFindingKind.rowChanged)
+        XCTAssertEqual(AuditFindingKind.rowDeleted.rawValue, "row_deleted")
+        XCTAssertEqual(AuditFindingKind(rawValue: "row_deleted"), AuditFindingKind.rowDeleted)
+        XCTAssertEqual(AuditFindingKind.rowInserted.rawValue, "row_inserted")
+        XCTAssertEqual(AuditFindingKind(rawValue: "row_inserted"), AuditFindingKind.rowInserted)
+        XCTAssertEqual(AuditFindingKind.batchInvalid.rawValue, "batch_invalid")
+        XCTAssertEqual(AuditFindingKind(rawValue: "batch_invalid"), AuditFindingKind.batchInvalid)
+        XCTAssertEqual(AuditFindingKind.batchUnknownKey.rawValue, "batch_unknown_key")
+        XCTAssertEqual(AuditFindingKind(rawValue: "batch_unknown_key"), AuditFindingKind.batchUnknownKey)
+        XCTAssertEqual(AuditFindingKind.batchMissing.rawValue, "batch_missing")
+        XCTAssertEqual(AuditFindingKind(rawValue: "batch_missing"), AuditFindingKind.batchMissing)
+        XCTAssertEqual(AuditFindingKind.batchChainBroken.rawValue, "batch_chain_broken")
+        XCTAssertEqual(AuditFindingKind(rawValue: "batch_chain_broken"), AuditFindingKind.batchChainBroken)
+
+        // The raw-value initializer stays STRICT: an unrecognised value is nil, never whichever
+        // case happens to be first. Code that parses a raw string keeps its check.
+        XCTAssertNil(AuditFindingKind(rawValue: "__not_a_audit_finding_kind__"))
+
+        // DECODING is the lenient direction, and only it (§27.11 rule 1). Throwing here would
+        // fail the whole response the value arrived in, so one field of one record would take
+        // down the page it was on. `.unknown` is a case of its own and is never one of the
+        // known ones.
+        let stranger = try JSONDecoder().decode(
+            [AuditFindingKind].self,
+            from: Data("[\"__not_a_audit_finding_kind__\"]".utf8))
+        XCTAssertEqual(stranger, [AuditFindingKind.unknown])
+        XCTAssertNotEqual(AuditFindingKind.unknown, AuditFindingKind.rowChanged)
+        XCTAssertNotEqual(AuditFindingKind.unknown, AuditFindingKind.rowDeleted)
+        XCTAssertNotEqual(AuditFindingKind.unknown, AuditFindingKind.rowInserted)
+        XCTAssertNotEqual(AuditFindingKind.unknown, AuditFindingKind.batchInvalid)
+        XCTAssertNotEqual(AuditFindingKind.unknown, AuditFindingKind.batchUnknownKey)
+        XCTAssertNotEqual(AuditFindingKind.unknown, AuditFindingKind.batchMissing)
+        XCTAssertNotEqual(AuditFindingKind.unknown, AuditFindingKind.batchChainBroken)
+        XCTAssertEqual(AuditFindingKind.unknown.rawValue, "")
+
+        // ENCODING is the strict direction (contract 1.60 A4, §34.2 P12.2): `.unknown` is never
+        // written -- not as `""`, and not left to the server to refuse. It is refused before a
+        // byte is produced, as the validation failure.
+        XCTAssertThrowsError(try JSONEncoder().encode([AuditFindingKind.unknown])) { error in
+            guard case AxiamError.network(let refusal) = error else {
+                return XCTFail("a local refusal is the validation failure")
+            }
+            XCTAssertTrue(refusal.isValidation)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let encoded = try encoder.encode([AuditFindingKind.rowChanged])
+        XCTAssertEqual(String(decoding: encoded, as: UTF8.self), "[\"row_changed\"]")
+    }
+
     func testAuditOutcomeMapsEveryValueBothWays() throws {
         XCTAssertEqual(AuditOutcome.allCases.count, 4)
         XCTAssertEqual(AuditOutcome.success.rawValue, "Success")
@@ -12069,13 +12359,15 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testCibaRequestSigningAlgMapsEveryValueBothWays() throws {
-        XCTAssertEqual(CibaRequestSigningAlg.allCases.count, 4)
+        XCTAssertEqual(CibaRequestSigningAlg.allCases.count, 5)
         XCTAssertEqual(CibaRequestSigningAlg.ps256.rawValue, "PS256")
         XCTAssertEqual(CibaRequestSigningAlg(rawValue: "PS256"), CibaRequestSigningAlg.ps256)
         XCTAssertEqual(CibaRequestSigningAlg.es256.rawValue, "ES256")
         XCTAssertEqual(CibaRequestSigningAlg(rawValue: "ES256"), CibaRequestSigningAlg.es256)
         XCTAssertEqual(CibaRequestSigningAlg.edDSA.rawValue, "EdDSA")
         XCTAssertEqual(CibaRequestSigningAlg(rawValue: "EdDSA"), CibaRequestSigningAlg.edDSA)
+        XCTAssertEqual(CibaRequestSigningAlg.es384.rawValue, "ES384")
+        XCTAssertEqual(CibaRequestSigningAlg(rawValue: "ES384"), CibaRequestSigningAlg.es384)
 
         // The raw-value initializer stays STRICT: an unrecognised value is nil, never whichever
         // case happens to be first. Code that parses a raw string keeps its check.
@@ -12092,6 +12384,7 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertNotEqual(CibaRequestSigningAlg.unknown, CibaRequestSigningAlg.ps256)
         XCTAssertNotEqual(CibaRequestSigningAlg.unknown, CibaRequestSigningAlg.es256)
         XCTAssertNotEqual(CibaRequestSigningAlg.unknown, CibaRequestSigningAlg.edDSA)
+        XCTAssertNotEqual(CibaRequestSigningAlg.unknown, CibaRequestSigningAlg.es384)
         XCTAssertEqual(CibaRequestSigningAlg.unknown.rawValue, "")
 
         // ENCODING is the strict direction (contract 1.60 A4, §34.2 P12.2): `.unknown` is never
@@ -12514,7 +12807,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testNotificationEventTypeMapsEveryValueBothWays() throws {
-        XCTAssertEqual(NotificationEventType.allCases.count, 19)
+        XCTAssertEqual(NotificationEventType.allCases.count, 20)
         XCTAssertEqual(NotificationEventType.loginFailure.rawValue, "login_failure")
         XCTAssertEqual(NotificationEventType(rawValue: "login_failure"), NotificationEventType.loginFailure)
         XCTAssertEqual(NotificationEventType.accountLocked.rawValue, "account_locked")
@@ -12551,6 +12844,8 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertEqual(NotificationEventType(rawValue: "service_account_deleted"), NotificationEventType.serviceAccountDeleted)
         XCTAssertEqual(NotificationEventType.scimDeliveryFailed.rawValue, "scim_delivery_failed")
         XCTAssertEqual(NotificationEventType(rawValue: "scim_delivery_failed"), NotificationEventType.scimDeliveryFailed)
+        XCTAssertEqual(NotificationEventType.auditSigningFailed.rawValue, "audit_signing_failed")
+        XCTAssertEqual(NotificationEventType(rawValue: "audit_signing_failed"), NotificationEventType.auditSigningFailed)
 
         // The raw-value initializer stays STRICT: an unrecognised value is nil, never whichever
         // case happens to be first. Code that parses a raw string keeps its check.
@@ -12582,6 +12877,7 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertNotEqual(NotificationEventType.unknown, NotificationEventType.serviceAccountCreated)
         XCTAssertNotEqual(NotificationEventType.unknown, NotificationEventType.serviceAccountDeleted)
         XCTAssertNotEqual(NotificationEventType.unknown, NotificationEventType.scimDeliveryFailed)
+        XCTAssertNotEqual(NotificationEventType.unknown, NotificationEventType.auditSigningFailed)
         XCTAssertEqual(NotificationEventType.unknown.rawValue, "")
 
         // ENCODING is the strict direction (contract 1.60 A4, §34.2 P12.2): `.unknown` is never
@@ -13288,7 +13584,7 @@ final class ManagementGeneratedTests: XCTestCase {
     }
 
     func testTemplateKindMapsEveryValueBothWays() throws {
-        XCTAssertEqual(TemplateKind.allCases.count, 13)
+        XCTAssertEqual(TemplateKind.allCases.count, 14)
         XCTAssertEqual(TemplateKind.activation.rawValue, "activation")
         XCTAssertEqual(TemplateKind(rawValue: "activation"), TemplateKind.activation)
         XCTAssertEqual(TemplateKind.passwordReset.rawValue, "password_reset")
@@ -13313,6 +13609,8 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertEqual(TemplateKind(rawValue: "federation_unlinked"), TemplateKind.federationUnlinked)
         XCTAssertEqual(TemplateKind.passwordChanged.rawValue, "password_changed")
         XCTAssertEqual(TemplateKind(rawValue: "password_changed"), TemplateKind.passwordChanged)
+        XCTAssertEqual(TemplateKind.signInFactorChanged.rawValue, "sign_in_factor_changed")
+        XCTAssertEqual(TemplateKind(rawValue: "sign_in_factor_changed"), TemplateKind.signInFactorChanged)
 
         // The raw-value initializer stays STRICT: an unrecognised value is nil, never whichever
         // case happens to be first. Code that parses a raw string keeps its check.
@@ -13338,6 +13636,7 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertNotEqual(TemplateKind.unknown, TemplateKind.federationLinkInvitation)
         XCTAssertNotEqual(TemplateKind.unknown, TemplateKind.federationUnlinked)
         XCTAssertNotEqual(TemplateKind.unknown, TemplateKind.passwordChanged)
+        XCTAssertNotEqual(TemplateKind.unknown, TemplateKind.signInFactorChanged)
         XCTAssertEqual(TemplateKind.unknown.rawValue, "")
 
         // ENCODING is the strict direction (contract 1.60 A4, §34.2 P12.2): `.unknown` is never
@@ -13470,6 +13769,44 @@ final class ManagementGeneratedTests: XCTestCase {
         encoder.outputFormatting = [.withoutEscapingSlashes]
         let encoded = try encoder.encode([TenantStatus.active])
         XCTAssertEqual(String(decoding: encoded, as: UTF8.self), "[\"Active\"]")
+    }
+
+    func testTokenSigningAlgMapsEveryValueBothWays() throws {
+        XCTAssertEqual(TokenSigningAlg.allCases.count, 3)
+        XCTAssertEqual(TokenSigningAlg.edDSA.rawValue, "EdDSA")
+        XCTAssertEqual(TokenSigningAlg(rawValue: "EdDSA"), TokenSigningAlg.edDSA)
+        XCTAssertEqual(TokenSigningAlg.es384.rawValue, "ES384")
+        XCTAssertEqual(TokenSigningAlg(rawValue: "ES384"), TokenSigningAlg.es384)
+
+        // The raw-value initializer stays STRICT: an unrecognised value is nil, never whichever
+        // case happens to be first. Code that parses a raw string keeps its check.
+        XCTAssertNil(TokenSigningAlg(rawValue: "__not_a_token_signing_alg__"))
+
+        // DECODING is the lenient direction, and only it (§27.11 rule 1). Throwing here would
+        // fail the whole response the value arrived in, so one field of one record would take
+        // down the page it was on. `.unknown` is a case of its own and is never one of the
+        // known ones.
+        let stranger = try JSONDecoder().decode(
+            [TokenSigningAlg].self,
+            from: Data("[\"__not_a_token_signing_alg__\"]".utf8))
+        XCTAssertEqual(stranger, [TokenSigningAlg.unknown])
+        XCTAssertNotEqual(TokenSigningAlg.unknown, TokenSigningAlg.edDSA)
+        XCTAssertNotEqual(TokenSigningAlg.unknown, TokenSigningAlg.es384)
+        XCTAssertEqual(TokenSigningAlg.unknown.rawValue, "")
+
+        // ENCODING is the strict direction (contract 1.60 A4, §34.2 P12.2): `.unknown` is never
+        // written -- not as `""`, and not left to the server to refuse. It is refused before a
+        // byte is produced, as the validation failure.
+        XCTAssertThrowsError(try JSONEncoder().encode([TokenSigningAlg.unknown])) { error in
+            guard case AxiamError.network(let refusal) = error else {
+                return XCTFail("a local refusal is the validation failure")
+            }
+            XCTAssertTrue(refusal.isValidation)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        let encoded = try encoder.encode([TokenSigningAlg.edDSA])
+        XCTAssertEqual(String(decoding: encoded, as: UTF8.self), "[\"EdDSA\"]")
     }
 
     func testUnknownAaguidActionMapsEveryValueBothWays() throws {
@@ -13674,8 +14011,8 @@ final class ManagementGeneratedTests: XCTestCase {
         XCTAssertEqual(String(decoding: encoded, as: UTF8.self), "[\"Active\"]")
     }
 
-    // §27.9: this file covers 216 operations, 175 models (175 of them also through their
-    // memberwise initializer) and 49 enums.
+    // §27.9: this file covers 218 operations, 179 models (179 of them also through their
+    // memberwise initializer) and 51 enums.
     //
     // The counts above are literals THIS generator wrote, so comparing them to each other would
     // be a tautology a bad regeneration still satisfies. They are compared against the vendored
@@ -13696,7 +14033,7 @@ final class ManagementGeneratedTests: XCTestCase {
         let declared = namespaces.values.reduce(into: 0) { total, namespace in
             total += (namespace["operations"] as? [String: Any])?.count ?? 0
         }
-        XCTAssertEqual(declared, 216,
+        XCTAssertEqual(declared, 218,
                        "the registry declares a different number of operations than this file covers — regenerate with Scripts/gen_management.py")
         XCTAssertEqual(namespaces.count, 30)
     }

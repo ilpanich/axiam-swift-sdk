@@ -216,6 +216,59 @@ public enum AttributeSource: String, Codable, Sendable, CaseIterable {
     }
 }
 
+/// What is wrong with the signed evidence over the audit log (TA-25).
+///
+/// An **open** enum. A value this SDK's copy of the spec does not list decodes to `.unknown`
+/// rather than failing the response it arrived in (CONTRACT.md §27.11 rule 1). Throwing there
+/// fails the WHOLE response, so one field of one record would take down the page it was on,
+/// including the records the caller did ask for.
+///
+/// It is never read as one of the KNOWN cases: reading a new value as whichever case happens to
+/// be first turns a new server state into a wrong one, and on this surface these values gate
+/// access. `.unknown`'s own raw value is the empty string, which no server value is, so
+/// `.unknown` is never written: `encode(to:)` refuses it locally, before any request, as a
+/// validation failure (CONTRACT.md §34.2 P12.2, contract 1.60 A4) — never as `""`, never left
+/// to the server to refuse. A `switch` over these cases needs an `.unknown` arm.
+public enum AuditFindingKind: String, Codable, Sendable, CaseIterable {
+    case rowChanged = "row_changed"
+    case rowDeleted = "row_deleted"
+    case rowInserted = "row_inserted"
+    case batchInvalid = "batch_invalid"
+    case batchUnknownKey = "batch_unknown_key"
+    case batchMissing = "batch_missing"
+    case batchChainBroken = "batch_chain_broken"
+    /// A value this SDK's copy of the spec does not list; see the type's summary.
+    case unknown = ""
+
+    /// Decodes an unrecognised value to `.unknown` instead of throwing.
+    ///
+    /// The synthesised `RawRepresentable` initializer stays strict — `init(rawValue:)` is still
+    /// `nil` for a value that is not a case — so code that deliberately parses a raw string
+    /// keeps its check. Only DECODING, where the alternative is failing a whole response, is
+    /// lenient.
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = AuditFindingKind(rawValue: raw) ?? .unknown
+    }
+
+    /// Refuses `.unknown`: a value this SDK could not name is never sent.
+    ///
+    /// Decoding is lenient so one unrecognised value does not fail a whole response; writing is
+    /// not, because the only spelling `.unknown` has is the empty string. A read-modify-write
+    /// of a record that carries one raises before any request (CONTRACT.md §34.2 P12.2,
+    /// contract 1.60 A4).
+    public func encode(to encoder: any Encoder) throws {
+        guard self != .unknown else {
+            throw AxiamError.network(NetworkError(
+                "AuditFindingKind: a value this SDK does not know is never sent "
+                    + "(CONTRACT.md §34.2 P12.2)",
+                statusCode: 400, isValidation: true))
+        }
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
 /// The `AuditOutcome` enumeration, as the server spells it.
 ///
 /// An **open** enum. A value this SDK's copy of the spec does not list decodes to `.unknown`
@@ -528,10 +581,10 @@ public enum CibaDeliveryMode: String, Codable, Sendable, CaseIterable {
 }
 
 /// The JWS algorithm a CIBA client signs its authentication requests with (CIBA Core §4
-/// `backchannel_authentication_request_signing_alg`, §7.1.1). Exactly the three algorithms
-/// AXIAM verifies on any client-signed JWT (`axiam_oauth2::jose::PERMITTED_ALGORITHMS`): FAPI
-/// 2.0 §5.3.1.1's list. A registration naming anything else — `RS256`, `HS256`, `none` — is
-/// refused rather than stored, so no row can hold an algorithm the verifier would not honour
+/// `backchannel_authentication_request_signing_alg`, §7.1.1). Exactly the algorithms AXIAM
+/// verifies on any client-signed JWT (`axiam_oauth2::jose::PERMITTED_ALGORITHMS`): FAPI 2.0
+/// §5.3.1.1's list and ES384. A registration naming anything else — `RS256`, `HS256`, `none` —
+/// is refused rather than stored, so no row can hold an algorithm the verifier would not honour
 /// (D-61).
 ///
 /// An **open** enum. A value this SDK's copy of the spec does not list decodes to `.unknown`
@@ -549,6 +602,7 @@ public enum CibaRequestSigningAlg: String, Codable, Sendable, CaseIterable {
     case ps256 = "PS256"
     case es256 = "ES256"
     case edDSA = "EdDSA"
+    case es384 = "ES384"
     /// A value this SDK's copy of the spec does not list; see the type's summary.
     case unknown = ""
 
@@ -1143,6 +1197,7 @@ public enum NotificationEventType: String, Codable, Sendable, CaseIterable {
     case serviceAccountCreated = "service_account_created"
     case serviceAccountDeleted = "service_account_deleted"
     case scimDeliveryFailed = "scim_delivery_failed"
+    case auditSigningFailed = "audit_signing_failed"
     /// A value this SDK's copy of the spec does not list; see the type's summary.
     case unknown = ""
 
@@ -2097,6 +2152,7 @@ public enum TemplateKind: String, Codable, Sendable, CaseIterable {
     case federationLinkInvitation = "federation_link_invitation"
     case federationUnlinked = "federation_unlinked"
     case passwordChanged = "password_changed"
+    case signInFactorChanged = "sign_in_factor_changed"
     /// A value this SDK's copy of the spec does not list; see the type's summary.
     case unknown = ""
 
@@ -2271,6 +2327,56 @@ public enum TenantStatus: String, Codable, Sendable, CaseIterable {
         guard self != .unknown else {
             throw AxiamError.network(NetworkError(
                 "TenantStatus: a value this SDK does not know is never sent "
+                    + "(CONTRACT.md §34.2 P12.2)",
+                statusCode: 400, isValidation: true))
+        }
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+/// A JWS algorithm AXIAM can sign its own tokens with (#1109). What a client may register as
+/// `id_token_signed_response_alg`, and what a key of the deployment signs: Ed25519 keys sign
+/// [`Self::EdDsa`], P-384 keys [`Self::Es384`], and neither the other.
+///
+/// An **open** enum. A value this SDK's copy of the spec does not list decodes to `.unknown`
+/// rather than failing the response it arrived in (CONTRACT.md §27.11 rule 1). Throwing there
+/// fails the WHOLE response, so one field of one record would take down the page it was on,
+/// including the records the caller did ask for.
+///
+/// It is never read as one of the KNOWN cases: reading a new value as whichever case happens to
+/// be first turns a new server state into a wrong one, and on this surface these values gate
+/// access. `.unknown`'s own raw value is the empty string, which no server value is, so
+/// `.unknown` is never written: `encode(to:)` refuses it locally, before any request, as a
+/// validation failure (CONTRACT.md §34.2 P12.2, contract 1.60 A4) — never as `""`, never left
+/// to the server to refuse. A `switch` over these cases needs an `.unknown` arm.
+public enum TokenSigningAlg: String, Codable, Sendable, CaseIterable {
+    case edDSA = "EdDSA"
+    case es384 = "ES384"
+    /// A value this SDK's copy of the spec does not list; see the type's summary.
+    case unknown = ""
+
+    /// Decodes an unrecognised value to `.unknown` instead of throwing.
+    ///
+    /// The synthesised `RawRepresentable` initializer stays strict — `init(rawValue:)` is still
+    /// `nil` for a value that is not a case — so code that deliberately parses a raw string
+    /// keeps its check. Only DECODING, where the alternative is failing a whole response, is
+    /// lenient.
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = TokenSigningAlg(rawValue: raw) ?? .unknown
+    }
+
+    /// Refuses `.unknown`: a value this SDK could not name is never sent.
+    ///
+    /// Decoding is lenient so one unrecognised value does not fail a whole response; writing is
+    /// not, because the only spelling `.unknown` has is the empty string. A read-modify-write
+    /// of a record that carries one raises before any request (CONTRACT.md §34.2 P12.2,
+    /// contract 1.60 A4).
+    public func encode(to encoder: any Encoder) throws {
+        guard self != .unknown else {
+            throw AxiamError.network(NetworkError(
+                "TokenSigningAlg: a value this SDK does not know is never sent "
                     + "(CONTRACT.md §34.2 P12.2)",
                 statusCode: 400, isValidation: true))
         }
@@ -3159,6 +3265,100 @@ public struct AttributeMapping: Codable, Sendable {
     }
 }
 
+/// The newest signed batch. To notice that the newest batches were removed, compare it with an
+/// earlier answer or with the server's log.
+public struct AuditChainHead: Codable, Sendable {
+    /// Its SHA-256 digest, in hexadecimal.
+    public let digest: String?
+
+    /// Its number, counted from 0.
+    public let sequence: Int?
+
+    /// When it was signed.
+    public let signedAt: String?
+
+    public init(
+        digest: String? = nil,
+        sequence: Int? = nil,
+        signedAt: String? = nil
+    ) {
+        self.digest = digest
+        self.sequence = sequence
+        self.signedAt = signedAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case digest = "digest"
+        case sequence = "sequence"
+        case signedAt = "signed_at"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.digest = try container.decodeIfPresent(String.self, forKey: .digest)
+        self.sequence = try container.decodeIfPresent(Int.self, forKey: .sequence)
+        self.signedAt = try container.decodeIfPresent(String.self, forKey: .signedAt)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(digest, forKey: .digest)
+        try container.encodeIfPresent(sequence, forKey: .sequence)
+        try container.encodeIfPresent(signedAt, forKey: .signedAt)
+    }
+}
+
+/// One discrepancy. It names rows and batches by id and number only.
+public struct AuditFinding: Codable, Sendable {
+    /// What is wrong.
+    public let kind: AuditFindingKind?
+
+    /// The audit row, for a finding about a row.
+    public let rowID: String?
+
+    /// The number of the batch in its chain: the one that signed the row, or the one the
+    /// finding is about.
+    public let sequence: Int?
+
+    /// The time of the row, or of the batch.
+    public let timestamp: String?
+
+    public init(
+        kind: AuditFindingKind? = nil,
+        rowID: String? = nil,
+        sequence: Int? = nil,
+        timestamp: String? = nil
+    ) {
+        self.kind = kind
+        self.rowID = rowID
+        self.sequence = sequence
+        self.timestamp = timestamp
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case rowID = "row_id"
+        case sequence = "sequence"
+        case timestamp = "timestamp"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.kind = try container.decodeIfPresent(AuditFindingKind.self, forKey: .kind)
+        self.rowID = try container.decodeIfPresent(String.self, forKey: .rowID)
+        self.sequence = try container.decodeIfPresent(Int.self, forKey: .sequence)
+        self.timestamp = try container.decodeIfPresent(String.self, forKey: .timestamp)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(kind, forKey: .kind)
+        try container.encodeIfPresent(rowID, forKey: .rowID)
+        try container.encodeIfPresent(sequence, forKey: .sequence)
+        try container.encodeIfPresent(timestamp, forKey: .timestamp)
+    }
+}
+
 /// The `AuditLogEntry` schema.
 public struct AuditLogEntry: Codable, Sendable {
     /// The server's `action` field.
@@ -3269,6 +3469,97 @@ public struct AuditLogEntry: Codable, Sendable {
         try container.encodeIfPresent(resourceID, forKey: .resourceID)
         try container.encode(tenantID, forKey: .tenantID)
         try container.encode(timestamp, forKey: .timestamp)
+    }
+}
+
+/// The result of comparing a part of the audit log with its signatures (TA-25).
+/// `axiam_core::audit_evidence` says what it proves and what not.
+public struct AuditVerification: Codable, Sendable {
+    /// Batches whose signature was checked and fits.
+    public let batchesVerified: Int?
+
+    /// What is wrong. Empty: nothing, in the part that was looked at.
+    public let findings: [AuditFinding]?
+
+    /// The server's `head` field.
+    public let head: AuditChainHead?
+
+    /// Where to go on: pass it as `cursor`, with the same range. Absent when the range is done.
+    public let nextCursor: String?
+
+    /// The time of the oldest of them.
+    public let oldestPendingAt: String?
+
+    /// Signed rows that retention deleted.
+    public let rowsAgedOut: Int?
+
+    /// Rows not signed yet.
+    public let rowsPending: Int?
+
+    /// Rows that are what was signed.
+    public let rowsVerified: Int?
+
+    /// Whether this server has a key and signs new rows.
+    public let signingEnabled: Bool?
+
+    public init(
+        batchesVerified: Int? = nil,
+        findings: [AuditFinding]? = nil,
+        head: AuditChainHead? = nil,
+        nextCursor: String? = nil,
+        oldestPendingAt: String? = nil,
+        rowsAgedOut: Int? = nil,
+        rowsPending: Int? = nil,
+        rowsVerified: Int? = nil,
+        signingEnabled: Bool? = nil
+    ) {
+        self.batchesVerified = batchesVerified
+        self.findings = findings
+        self.head = head
+        self.nextCursor = nextCursor
+        self.oldestPendingAt = oldestPendingAt
+        self.rowsAgedOut = rowsAgedOut
+        self.rowsPending = rowsPending
+        self.rowsVerified = rowsVerified
+        self.signingEnabled = signingEnabled
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case batchesVerified = "batches_verified"
+        case findings = "findings"
+        case head = "head"
+        case nextCursor = "next_cursor"
+        case oldestPendingAt = "oldest_pending_at"
+        case rowsAgedOut = "rows_aged_out"
+        case rowsPending = "rows_pending"
+        case rowsVerified = "rows_verified"
+        case signingEnabled = "signing_enabled"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.batchesVerified = try container.decodeIfPresent(Int.self, forKey: .batchesVerified)
+        self.findings = try container.decodeIfPresent([AuditFinding].self, forKey: .findings)
+        self.head = try container.decodeIfPresent(AuditChainHead.self, forKey: .head)
+        self.nextCursor = try container.decodeIfPresent(String.self, forKey: .nextCursor)
+        self.oldestPendingAt = try container.decodeIfPresent(String.self, forKey: .oldestPendingAt)
+        self.rowsAgedOut = try container.decodeIfPresent(Int.self, forKey: .rowsAgedOut)
+        self.rowsPending = try container.decodeIfPresent(Int.self, forKey: .rowsPending)
+        self.rowsVerified = try container.decodeIfPresent(Int.self, forKey: .rowsVerified)
+        self.signingEnabled = try container.decodeIfPresent(Bool.self, forKey: .signingEnabled)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(batchesVerified, forKey: .batchesVerified)
+        try container.encodeIfPresent(findings, forKey: .findings)
+        try container.encodeIfPresent(head, forKey: .head)
+        try container.encodeIfPresent(nextCursor, forKey: .nextCursor)
+        try container.encodeIfPresent(oldestPendingAt, forKey: .oldestPendingAt)
+        try container.encodeIfPresent(rowsAgedOut, forKey: .rowsAgedOut)
+        try container.encodeIfPresent(rowsPending, forKey: .rowsPending)
+        try container.encodeIfPresent(rowsVerified, forKey: .rowsVerified)
+        try container.encodeIfPresent(signingEnabled, forKey: .signingEnabled)
     }
 }
 
@@ -3635,10 +3926,11 @@ public struct Certificate: Codable, Sendable {
 
 /// Certificate issuance constraints.
 public struct CertificatePolicy: Codable, Sendable {
-    /// The server's `default_cert_validity_days` field.
+    /// Validity of a certificate whose request names none, held to the cap.
     public let defaultCertValidityDays: Int
 
-    /// The server's `max_cert_validity_days` field.
+    /// The longest validity an issued certificate may have; it only lowers the deployment's
+    /// ceiling.
     public let maxCertValidityDays: Int
 
     /// The names a `Server` certificate may be issued for (S-7, DF-001): DNS suffixes
@@ -4099,8 +4391,9 @@ public struct CreateCertificateRequest: Codable, Sendable {
     /// The server's `issuer_ca_id` field.
     public let issuerCAID: String
 
-    /// The server's `key_algorithm` field.
-    public let keyAlgorithm: KeyAlgorithm
+    /// `EcdsaP384` when omitted. `Ed25519` can still be chosen, but NIST disallows it for new
+    /// signatures after 2027-12-31.
+    public let keyAlgorithm: KeyAlgorithm?
 
     /// The server's `metadata` field.
     public let metadata: ManagementJSON?
@@ -4126,18 +4419,19 @@ public struct CreateCertificateRequest: Codable, Sendable {
     /// linking, deletion, erasure — matches on it.
     public let userID: String?
 
-    /// Validity duration in days.
-    public let validityDays: Int
+    /// Validity duration in days, at most the tenant's cap. Without it the tenant's
+    /// `default_cert_validity_days` applies, held to that cap.
+    public let validityDays: Int?
 
     public init(
         certType: CertificateType,
         issuerCAID: String,
-        keyAlgorithm: KeyAlgorithm,
+        keyAlgorithm: KeyAlgorithm? = nil,
         metadata: ManagementJSON? = nil,
         subject: String,
         subjectAltNames: [SubjectAltName]? = nil,
         userID: String? = nil,
-        validityDays: Int
+        validityDays: Int? = nil
     ) {
         self.certType = certType
         self.issuerCAID = issuerCAID
@@ -4164,24 +4458,24 @@ public struct CreateCertificateRequest: Codable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.certType = try container.decode(CertificateType.self, forKey: .certType)
         self.issuerCAID = try container.decode(String.self, forKey: .issuerCAID)
-        self.keyAlgorithm = try container.decode(KeyAlgorithm.self, forKey: .keyAlgorithm)
+        self.keyAlgorithm = try container.decodeIfPresent(KeyAlgorithm.self, forKey: .keyAlgorithm)
         self.metadata = try container.decodeIfPresent(ManagementJSON.self, forKey: .metadata)
         self.subject = try container.decode(String.self, forKey: .subject)
         self.subjectAltNames = try container.decodeIfPresent([SubjectAltName].self, forKey: .subjectAltNames)
         self.userID = try container.decodeIfPresent(String.self, forKey: .userID)
-        self.validityDays = try container.decode(Int.self, forKey: .validityDays)
+        self.validityDays = try container.decodeIfPresent(Int.self, forKey: .validityDays)
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(certType, forKey: .certType)
         try container.encode(issuerCAID, forKey: .issuerCAID)
-        try container.encode(keyAlgorithm, forKey: .keyAlgorithm)
+        try container.encodeIfPresent(keyAlgorithm, forKey: .keyAlgorithm)
         try container.encodeIfPresent(metadata, forKey: .metadata)
         try container.encode(subject, forKey: .subject)
         try container.encodeIfPresent(subjectAltNames, forKey: .subjectAltNames)
         try container.encodeIfPresent(userID, forKey: .userID)
-        try container.encode(validityDays, forKey: .validityDays)
+        try container.encodeIfPresent(validityDays, forKey: .validityDays)
     }
 }
 
@@ -4231,6 +4525,15 @@ public struct CreateFederationConfigRequest: Codable, Sendable {
 
     /// OAuth2 client secret registered with the external IdP.
     public let clientSecret: Sensitive<String>
+
+    /// SAML only: Assertion Consumer Service URLs outside AXIAM that the signed-in link
+    /// (`/api/v1/federation/saml/authn-request`) may use, compared exactly. The server's own
+    /// ACS URL needs no entry.
+    public let extraAcsUrls: [String]?
+
+    /// SAML only: the IdP's entity ID, which the `Issuer` of its responses has to equal.
+    /// Omitted, it is taken from the metadata at the first sign-in.
+    public let idpEntityID: String?
 
     /// SAML only: the PEM certificate the IdP signs its metadata document with (#530). When
     /// set, the metadata must carry one SHA-2 signature on its `EntityDescriptor` root that
@@ -4299,6 +4602,8 @@ public struct CreateFederationConfigRequest: Codable, Sendable {
         buttonIcon: String? = nil,
         clientID: String,
         clientSecret: Sensitive<String>,
+        extraAcsUrls: [String]? = nil,
+        idpEntityID: String? = nil,
         idpMetadataSigningCertPEM: String? = nil,
         idpSigningCertPEM: String? = nil,
         managesAccounts: Bool? = nil,
@@ -4325,6 +4630,8 @@ public struct CreateFederationConfigRequest: Codable, Sendable {
         self.buttonIcon = buttonIcon
         self.clientID = clientID
         self.clientSecret = clientSecret
+        self.extraAcsUrls = extraAcsUrls
+        self.idpEntityID = idpEntityID
         self.idpMetadataSigningCertPEM = idpMetadataSigningCertPEM
         self.idpSigningCertPEM = idpSigningCertPEM
         self.managesAccounts = managesAccounts
@@ -4353,6 +4660,8 @@ public struct CreateFederationConfigRequest: Codable, Sendable {
         case buttonIcon = "button_icon"
         case clientID = "client_id"
         case clientSecret = "client_secret"
+        case extraAcsUrls = "extra_acs_urls"
+        case idpEntityID = "idp_entity_id"
         case idpMetadataSigningCertPEM = "idp_metadata_signing_cert_pem"
         case idpSigningCertPEM = "idp_signing_cert_pem"
         case managesAccounts = "manages_accounts"
@@ -4382,6 +4691,8 @@ public struct CreateFederationConfigRequest: Codable, Sendable {
         self.buttonIcon = try container.decodeIfPresent(String.self, forKey: .buttonIcon)
         self.clientID = try container.decode(String.self, forKey: .clientID)
         self.clientSecret = Sensitive(try container.decode(String.self, forKey: .clientSecret))
+        self.extraAcsUrls = try container.decodeIfPresent([String].self, forKey: .extraAcsUrls)
+        self.idpEntityID = try container.decodeIfPresent(String.self, forKey: .idpEntityID)
         self.idpMetadataSigningCertPEM = try container.decodeIfPresent(String.self, forKey: .idpMetadataSigningCertPEM)
         self.idpSigningCertPEM = try container.decodeIfPresent(String.self, forKey: .idpSigningCertPEM)
         self.managesAccounts = try container.decodeIfPresent(Bool.self, forKey: .managesAccounts)
@@ -4411,6 +4722,8 @@ public struct CreateFederationConfigRequest: Codable, Sendable {
         try container.encodeIfPresent(buttonIcon, forKey: .buttonIcon)
         try container.encode(clientID, forKey: .clientID)
         try container.encode(clientSecret.expose(), forKey: .clientSecret)
+        try container.encodeIfPresent(extraAcsUrls, forKey: .extraAcsUrls)
+        try container.encodeIfPresent(idpEntityID, forKey: .idpEntityID)
         try container.encodeIfPresent(idpMetadataSigningCertPEM, forKey: .idpMetadataSigningCertPEM)
         try container.encodeIfPresent(idpSigningCertPEM, forKey: .idpSigningCertPEM)
         try container.encodeIfPresent(managesAccounts, forKey: .managesAccounts)
@@ -4750,7 +5063,7 @@ public struct CreateOAuth2ClientRequest: Codable, Sendable {
     /// about what a request from this client means.
     public let authnRequestParams: AuthnRequestParamsMode?
 
-    /// G-7 — CIBA Core §4: `PS256`, `ES256` or `EdDSA`. When set, every backchannel
+    /// G-7 — CIBA Core §4: `PS256`, `ES256`, `EdDSA` or `ES384`. When set, every backchannel
     /// authentication request must be a signed `request` JWT under this algorithm, verified
     /// against `jwks` or `jwks_uri` (exactly one is required; an inline `jwks` must hold a key
     /// of the algorithm). Required for a `fapi2` client holding the CIBA grant.
@@ -4809,6 +5122,13 @@ public struct CreateOAuth2ClientRequest: Codable, Sendable {
 
     /// Grant types this client is authorized to use.
     public let grantTypes: [String]
+
+    /// #1109 — OIDC Dynamic Client Registration §2: the algorithm of this client's ID and
+    /// logout tokens, `EdDSA` or `ES384`. `400` unless a key of this deployment signs it
+    /// (`id_token_signing_alg_values_supported`). Omit for the deployment's own choice. When
+    /// the deployment later stops signing it, the client's grants are refused with
+    /// `unauthorized_client`.
+    public let idTokenSignedResponseAlg: String?
 
     /// RFC 7591 §2 — the client's public key set, inline, for `private_key_jwt`. Exactly one of
     /// `jwks` and `jwks_uri` may be set.
@@ -4888,6 +5208,7 @@ public struct CreateOAuth2ClientRequest: Codable, Sendable {
         dpopBoundAccessTokens: Bool? = nil,
         dpopRequireNonce: Bool? = nil,
         grantTypes: [String],
+        idTokenSignedResponseAlg: String? = nil,
         jwks: String? = nil,
         jwksURI: String? = nil,
         name: String,
@@ -4915,6 +5236,7 @@ public struct CreateOAuth2ClientRequest: Codable, Sendable {
         self.dpopBoundAccessTokens = dpopBoundAccessTokens
         self.dpopRequireNonce = dpopRequireNonce
         self.grantTypes = grantTypes
+        self.idTokenSignedResponseAlg = idTokenSignedResponseAlg
         self.jwks = jwks
         self.jwksURI = jwksURI
         self.name = name
@@ -4944,6 +5266,7 @@ public struct CreateOAuth2ClientRequest: Codable, Sendable {
         case dpopBoundAccessTokens = "dpop_bound_access_tokens"
         case dpopRequireNonce = "dpop_require_nonce"
         case grantTypes = "grant_types"
+        case idTokenSignedResponseAlg = "id_token_signed_response_alg"
         case jwks = "jwks"
         case jwksURI = "jwks_uri"
         case name = "name"
@@ -4974,6 +5297,7 @@ public struct CreateOAuth2ClientRequest: Codable, Sendable {
         self.dpopBoundAccessTokens = try container.decodeIfPresent(Bool.self, forKey: .dpopBoundAccessTokens)
         self.dpopRequireNonce = try container.decodeIfPresent(Bool.self, forKey: .dpopRequireNonce)
         self.grantTypes = try container.decode([String].self, forKey: .grantTypes)
+        self.idTokenSignedResponseAlg = try container.decodeIfPresent(String.self, forKey: .idTokenSignedResponseAlg)
         self.jwks = try container.decodeIfPresent(String.self, forKey: .jwks)
         self.jwksURI = try container.decodeIfPresent(String.self, forKey: .jwksURI)
         self.name = try container.decode(String.self, forKey: .name)
@@ -5004,6 +5328,7 @@ public struct CreateOAuth2ClientRequest: Codable, Sendable {
         try container.encodeIfPresent(dpopBoundAccessTokens, forKey: .dpopBoundAccessTokens)
         try container.encodeIfPresent(dpopRequireNonce, forKey: .dpopRequireNonce)
         try container.encode(grantTypes, forKey: .grantTypes)
+        try container.encodeIfPresent(idTokenSignedResponseAlg, forKey: .idTokenSignedResponseAlg)
         try container.encodeIfPresent(jwks, forKey: .jwks)
         try container.encodeIfPresent(jwksURI, forKey: .jwksURI)
         try container.encode(name, forKey: .name)
@@ -5023,7 +5348,7 @@ public struct CreateOAuth2ClientRequest: Codable, Sendable {
 
 /// The `CreatePermissionRequest` schema.
 public struct CreatePermissionRequest: Codable, Sendable {
-    /// The server's `action` field.
+    /// At most 256 bytes of UTF-8.
     public let action: String
 
     /// The server's `description` field.
@@ -5057,8 +5382,9 @@ public struct CreatePermissionRequest: Codable, Sendable {
 
 /// The `CreatePgpKeyRequest` schema.
 public struct CreatePgpKeyRequest: Codable, Sendable {
-    /// The server's `algorithm` field.
-    public let algorithm: PgpKeyAlgorithm
+    /// `Rsa4096` when omitted. `Ed25519` can still be chosen, but NIST disallows it for new
+    /// signatures after 2027-12-31.
+    public let algorithm: PgpKeyAlgorithm?
 
     /// Email for the OpenPGP User ID.
     public let email: String
@@ -5070,7 +5396,7 @@ public struct CreatePgpKeyRequest: Codable, Sendable {
     public let purpose: PgpKeyPurpose
 
     public init(
-        algorithm: PgpKeyAlgorithm,
+        algorithm: PgpKeyAlgorithm? = nil,
         email: String,
         name: String,
         purpose: PgpKeyPurpose
@@ -5090,7 +5416,7 @@ public struct CreatePgpKeyRequest: Codable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.algorithm = try container.decode(PgpKeyAlgorithm.self, forKey: .algorithm)
+        self.algorithm = try container.decodeIfPresent(PgpKeyAlgorithm.self, forKey: .algorithm)
         self.email = try container.decode(String.self, forKey: .email)
         self.name = try container.decode(String.self, forKey: .name)
         self.purpose = try container.decode(PgpKeyPurpose.self, forKey: .purpose)
@@ -5098,7 +5424,7 @@ public struct CreatePgpKeyRequest: Codable, Sendable {
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(algorithm, forKey: .algorithm)
+        try container.encodeIfPresent(algorithm, forKey: .algorithm)
         try container.encode(email, forKey: .email)
         try container.encode(name, forKey: .name)
         try container.encode(purpose, forKey: .purpose)
@@ -5313,7 +5639,9 @@ public struct CreateRoleRequest: Codable, Sendable {
     /// The server's `description` field.
     public let description: String
 
-    /// The server's `is_global` field.
+    /// A global role applies to every resource, whatever resource its assignment names: in the
+    /// tenant it is assigned in and, assigned in the organization scope, in every tenant of the
+    /// organization that the assignment's `tenant_scope` admits.
     public let isGlobal: Bool
 
     /// The server's `name` field.
@@ -5505,7 +5833,7 @@ public struct CreateScopeRequest: Codable, Sendable {
     /// The server's `description` field.
     public let description: String
 
-    /// The server's `name` field.
+    /// At most 256 bytes of UTF-8.
     public let name: String
 
     public init(
@@ -6315,13 +6643,11 @@ public struct EmailTestResult: Codable, Sendable {
 
 /// Email verification requirements.
 public struct EmailVerificationPolicy: Codable, Sendable {
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
+    /// Hours an unverified account may still sign in with a password, never above the
+    /// deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`.
     public let emailVerificationGracePeriodHours: Int
 
-    /// Stored and returned by the settings API, but not read by the server: password sign-in
-    /// refuses an unverified account after the deployment's
-    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
+    /// Whether password sign-in refuses an unverified account once the grace period has passed.
     public let emailVerificationRequired: Bool
 
     public init(
@@ -6410,6 +6736,58 @@ public struct EncryptedExport: Codable, Sendable {
     }
 }
 
+/// Proof of a second factor the account already has: either `totp_code`, or `state_token` and
+/// `response`.
+public struct FactorProof: Codable, Sendable {
+    /// The authenticator's answer to that challenge.
+    public let response: ManagementJSON?
+
+    /// The `state_token` of `POST /api/v1/auth/webauthn/step-up/start`.
+    public let stateToken: Sensitive<String>?
+
+    /// A code of the account's authenticator app. Each works once, so the one used to sign in
+    /// does not.
+    public let totpCode: Sensitive<String>?
+
+    public init(
+        response: ManagementJSON? = nil,
+        stateToken: Sensitive<String>? = nil,
+        totpCode: Sensitive<String>? = nil
+    ) {
+        self.response = response
+        self.stateToken = stateToken
+        self.totpCode = totpCode
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case response = "response"
+        case stateToken = "state_token"
+        case totpCode = "totp_code"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.response = try container.decodeIfPresent(ManagementJSON.self, forKey: .response)
+        if let raw = try container.decodeIfPresent(String.self, forKey: .stateToken) {
+            self.stateToken = Sensitive(raw)
+        } else {
+            self.stateToken = nil
+        }
+        if let raw = try container.decodeIfPresent(String.self, forKey: .totpCode) {
+            self.totpCode = Sensitive(raw)
+        } else {
+            self.totpCode = nil
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(response, forKey: .response)
+        try container.encodeIfPresent(stateToken?.expose(), forKey: .stateToken)
+        try container.encodeIfPresent(totpCode?.expose(), forKey: .totpCode)
+    }
+}
+
 /// Federation config response -- omits client_secret.
 public struct FederationConfigResponse: Codable, Sendable {
     /// SAML only: whether IdP responses signed with SHA-1 are accepted (default `false`; #531).
@@ -6453,6 +6831,13 @@ public struct FederationConfigResponse: Codable, Sendable {
     /// The server's `enabled` field.
     public let enabled: Bool
 
+    /// SAML only: whether a response with another issuer is refused. `false` for a provider
+    /// from before 1.10.0 until it is turned on.
+    public let enforceIdpIssuer: Bool
+
+    /// SAML only: the ACS URLs outside AXIAM the signed-in link may use.
+    public let extraAcsUrls: [String]
+
     /// Whether AXIAM ships this provider's own mark. When true the button uses it and
     /// `button_icon` is refused; when false the button reads "Sign in with <provider>" and may
     /// carry a custom icon.
@@ -6460,6 +6845,9 @@ public struct FederationConfigResponse: Codable, Sendable {
 
     /// The server's `id` field.
     public let id: String
+
+    /// SAML only: the IdP's entity ID; `null` until the metadata was fetched.
+    public let idpEntityID: String?
 
     /// SAML only: the certificate the IdP's metadata must be signed with (#530); `null` when
     /// the metadata is not signature-checked.
@@ -6499,6 +6887,13 @@ public struct FederationConfigResponse: Codable, Sendable {
     /// Scopes as stored. Empty means "use the per-kind default"; see `effective_scopes`.
     public let scopes: [String]
 
+    /// Whether the provider returns the browser to the callback URL that providers from before
+    /// 1.10.0 share, instead of to its own.
+    public let sharedCallbackURL: Bool
+
+    /// Whether `shared_callback_url` may be turned on.
+    public let sharedCallbackURLAvailable: Bool
+
     /// The server's `tenant_id` field.
     public let tenantID: String
 
@@ -6528,8 +6923,11 @@ public struct FederationConfigResponse: Codable, Sendable {
         createdAt: String,
         effectiveScopes: [String],
         enabled: Bool,
+        enforceIdpIssuer: Bool,
+        extraAcsUrls: [String],
         hasBundledMark: Bool,
         id: String,
+        idpEntityID: String? = nil,
         idpMetadataSigningCertPEM: String? = nil,
         managesAccounts: Bool,
         metadataURL: String? = nil,
@@ -6541,6 +6939,8 @@ public struct FederationConfigResponse: Codable, Sendable {
         providerKind: String,
         providerSlug: String? = nil,
         scopes: [String],
+        sharedCallbackURL: Bool,
+        sharedCallbackURLAvailable: Bool,
         tenantID: String,
         tokenEndpoint: String? = nil,
         tokenExchange: TokenExchangeTrustResponse,
@@ -6560,8 +6960,11 @@ public struct FederationConfigResponse: Codable, Sendable {
         self.createdAt = createdAt
         self.effectiveScopes = effectiveScopes
         self.enabled = enabled
+        self.enforceIdpIssuer = enforceIdpIssuer
+        self.extraAcsUrls = extraAcsUrls
         self.hasBundledMark = hasBundledMark
         self.id = id
+        self.idpEntityID = idpEntityID
         self.idpMetadataSigningCertPEM = idpMetadataSigningCertPEM
         self.managesAccounts = managesAccounts
         self.metadataURL = metadataURL
@@ -6573,6 +6976,8 @@ public struct FederationConfigResponse: Codable, Sendable {
         self.providerKind = providerKind
         self.providerSlug = providerSlug
         self.scopes = scopes
+        self.sharedCallbackURL = sharedCallbackURL
+        self.sharedCallbackURLAvailable = sharedCallbackURLAvailable
         self.tenantID = tenantID
         self.tokenEndpoint = tokenEndpoint
         self.tokenExchange = tokenExchange
@@ -6594,8 +6999,11 @@ public struct FederationConfigResponse: Codable, Sendable {
         case createdAt = "created_at"
         case effectiveScopes = "effective_scopes"
         case enabled = "enabled"
+        case enforceIdpIssuer = "enforce_idp_issuer"
+        case extraAcsUrls = "extra_acs_urls"
         case hasBundledMark = "has_bundled_mark"
         case id = "id"
+        case idpEntityID = "idp_entity_id"
         case idpMetadataSigningCertPEM = "idp_metadata_signing_cert_pem"
         case managesAccounts = "manages_accounts"
         case metadataURL = "metadata_url"
@@ -6607,6 +7015,8 @@ public struct FederationConfigResponse: Codable, Sendable {
         case providerKind = "provider_kind"
         case providerSlug = "provider_slug"
         case scopes = "scopes"
+        case sharedCallbackURL = "shared_callback_url"
+        case sharedCallbackURLAvailable = "shared_callback_url_available"
         case tenantID = "tenant_id"
         case tokenEndpoint = "token_endpoint"
         case tokenExchange = "token_exchange"
@@ -6629,8 +7039,11 @@ public struct FederationConfigResponse: Codable, Sendable {
         self.createdAt = try container.decode(String.self, forKey: .createdAt)
         self.effectiveScopes = try container.decode([String].self, forKey: .effectiveScopes)
         self.enabled = try container.decode(Bool.self, forKey: .enabled)
+        self.enforceIdpIssuer = try container.decodeIfPresent(Bool.self, forKey: .enforceIdpIssuer) ?? false
+        self.extraAcsUrls = try container.decodeIfPresent([String].self, forKey: .extraAcsUrls) ?? []
         self.hasBundledMark = try container.decode(Bool.self, forKey: .hasBundledMark)
         self.id = try container.decode(String.self, forKey: .id)
+        self.idpEntityID = try container.decodeIfPresent(String.self, forKey: .idpEntityID)
         self.idpMetadataSigningCertPEM = try container.decodeIfPresent(String.self, forKey: .idpMetadataSigningCertPEM)
         self.managesAccounts = try container.decodeIfPresent(Bool.self, forKey: .managesAccounts) ?? false
         self.metadataURL = try container.decodeIfPresent(String.self, forKey: .metadataURL)
@@ -6642,6 +7055,8 @@ public struct FederationConfigResponse: Codable, Sendable {
         self.providerKind = try container.decode(String.self, forKey: .providerKind)
         self.providerSlug = try container.decodeIfPresent(String.self, forKey: .providerSlug)
         self.scopes = try container.decode([String].self, forKey: .scopes)
+        self.sharedCallbackURL = try container.decodeIfPresent(Bool.self, forKey: .sharedCallbackURL) ?? false
+        self.sharedCallbackURLAvailable = try container.decodeIfPresent(Bool.self, forKey: .sharedCallbackURLAvailable) ?? false
         self.tenantID = try container.decode(String.self, forKey: .tenantID)
         self.tokenEndpoint = try container.decodeIfPresent(String.self, forKey: .tokenEndpoint)
         self.tokenExchange = try container.decode(TokenExchangeTrustResponse.self, forKey: .tokenExchange)
@@ -6664,8 +7079,11 @@ public struct FederationConfigResponse: Codable, Sendable {
         try container.encode(createdAt, forKey: .createdAt)
         try container.encode(effectiveScopes, forKey: .effectiveScopes)
         try container.encode(enabled, forKey: .enabled)
+        try container.encode(enforceIdpIssuer, forKey: .enforceIdpIssuer)
+        try container.encode(extraAcsUrls, forKey: .extraAcsUrls)
         try container.encode(hasBundledMark, forKey: .hasBundledMark)
         try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(idpEntityID, forKey: .idpEntityID)
         try container.encodeIfPresent(idpMetadataSigningCertPEM, forKey: .idpMetadataSigningCertPEM)
         try container.encode(managesAccounts, forKey: .managesAccounts)
         try container.encodeIfPresent(metadataURL, forKey: .metadataURL)
@@ -6677,6 +7095,8 @@ public struct FederationConfigResponse: Codable, Sendable {
         try container.encode(providerKind, forKey: .providerKind)
         try container.encodeIfPresent(providerSlug, forKey: .providerSlug)
         try container.encode(scopes, forKey: .scopes)
+        try container.encode(sharedCallbackURL, forKey: .sharedCallbackURL)
+        try container.encode(sharedCallbackURLAvailable, forKey: .sharedCallbackURLAvailable)
         try container.encode(tenantID, forKey: .tenantID)
         try container.encodeIfPresent(tokenEndpoint, forKey: .tokenEndpoint)
         try container.encode(tokenExchange, forKey: .tokenExchange)
@@ -7343,32 +7763,41 @@ public struct GrantScopeConsent: Codable, Sendable {
     /// The relying party the claims would be released to.
     public let clientID: String
 
+    /// The RFC 8707 `resource` of the authorization request, if it names one. Recorded for a
+    /// self-registered client only, whose consent covers that target and no other.
+    public let resource: String?
+
     /// The sensitive scopes being consented to. Order does not matter; the record is written in
     /// the canonical order so that the same consent has one name.
     public let scopes: [String]
 
     public init(
         clientID: String,
+        resource: String? = nil,
         scopes: [String]
     ) {
         self.clientID = clientID
+        self.resource = resource
         self.scopes = scopes
     }
 
     enum CodingKeys: String, CodingKey {
         case clientID = "client_id"
+        case resource = "resource"
         case scopes = "scopes"
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.clientID = try container.decode(String.self, forKey: .clientID)
+        self.resource = try container.decodeIfPresent(String.self, forKey: .resource)
         self.scopes = try container.decode([String].self, forKey: .scopes)
     }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(clientID, forKey: .clientID)
+        try container.encodeIfPresent(resource, forKey: .resource)
         try container.encode(scopes, forKey: .scopes)
     }
 }
@@ -7632,7 +8061,8 @@ public struct IssueSamlIdpCredential: Codable, Sendable {
     /// The slot to fill; it must be empty.
     public let slot: SamlIdpSlot
 
-    /// 1 to 730, default 365; never beyond the CA's own expiry.
+    /// 1 to 730, default 365, both lowered by the tenant's certificate settings; never beyond
+    /// the CA's own expiry.
     public let validityDays: Int?
 
     public init(
@@ -7908,8 +8338,8 @@ public struct MfaMethodResponse: Codable, Sendable {
 
 /// Multi-factor authentication policy.
 public struct MfaPolicy: Codable, Sendable {
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
+    /// Lifetime of MFA and WebAuthn challenges, at least 60 seconds and never above the
+    /// deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS`.
     public let mfaChallengeLifetimeSecs: Int
 
     /// The server's `mfa_enforced` field.
@@ -8552,8 +8982,7 @@ public struct NetworkSegmentResponse: Codable, Sendable {
 
 /// Admin notification preferences.
 public struct NotificationPolicy: Codable, Sendable {
-    /// Stored and returned by the settings API, but not read by the server: the tenant's
-    /// notification rules decide what is mailed.
+    /// Whether the tenant's notification rules send mail.
     public let adminNotificationsEnabled: Bool
 
     public init(
@@ -8829,6 +9258,9 @@ public struct OAuth2ClientResponse: Codable, Sendable {
     /// The server's `id` field.
     public let id: String
 
+    /// The server's `id_token_signed_response_alg` field.
+    public let idTokenSignedResponseAlg: TokenSigningAlg?
+
     /// X5.1 — echoed so an operator can confirm which key source is registered. The document
     /// itself is public key material, so returning it leaks nothing; a `jwks_uri` is likewise
     /// public by construction.
@@ -8908,6 +9340,7 @@ public struct OAuth2ClientResponse: Codable, Sendable {
         dpopRequireNonce: Bool,
         grantTypes: [String],
         id: String,
+        idTokenSignedResponseAlg: TokenSigningAlg? = nil,
         jwks: String? = nil,
         jwksURI: String? = nil,
         lastAuthorizedAt: String? = nil,
@@ -8939,6 +9372,7 @@ public struct OAuth2ClientResponse: Codable, Sendable {
         self.dpopRequireNonce = dpopRequireNonce
         self.grantTypes = grantTypes
         self.id = id
+        self.idTokenSignedResponseAlg = idTokenSignedResponseAlg
         self.jwks = jwks
         self.jwksURI = jwksURI
         self.lastAuthorizedAt = lastAuthorizedAt
@@ -8972,6 +9406,7 @@ public struct OAuth2ClientResponse: Codable, Sendable {
         case dpopRequireNonce = "dpop_require_nonce"
         case grantTypes = "grant_types"
         case id = "id"
+        case idTokenSignedResponseAlg = "id_token_signed_response_alg"
         case jwks = "jwks"
         case jwksURI = "jwks_uri"
         case lastAuthorizedAt = "last_authorized_at"
@@ -9006,6 +9441,7 @@ public struct OAuth2ClientResponse: Codable, Sendable {
         self.dpopRequireNonce = try container.decode(Bool.self, forKey: .dpopRequireNonce)
         self.grantTypes = try container.decode([String].self, forKey: .grantTypes)
         self.id = try container.decode(String.self, forKey: .id)
+        self.idTokenSignedResponseAlg = try container.decodeIfPresent(TokenSigningAlg.self, forKey: .idTokenSignedResponseAlg)
         self.jwks = try container.decodeIfPresent(String.self, forKey: .jwks)
         self.jwksURI = try container.decodeIfPresent(String.self, forKey: .jwksURI)
         self.lastAuthorizedAt = try container.decodeIfPresent(String.self, forKey: .lastAuthorizedAt)
@@ -9040,6 +9476,7 @@ public struct OAuth2ClientResponse: Codable, Sendable {
         try container.encode(dpopRequireNonce, forKey: .dpopRequireNonce)
         try container.encode(grantTypes, forKey: .grantTypes)
         try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(idTokenSignedResponseAlg, forKey: .idTokenSignedResponseAlg)
         try container.encodeIfPresent(jwks, forKey: .jwks)
         try container.encodeIfPresent(jwksURI, forKey: .jwksURI)
         try container.encodeIfPresent(lastAuthorizedAt, forKey: .lastAuthorizedAt)
@@ -9100,6 +9537,9 @@ public struct OidcAuthorizeRequest: Codable, Sendable {
     /// to sign in to the caller's account.
     public let currentPassword: Sensitive<String>?
 
+    /// The server's `factor_proof` field.
+    public let factorProof: FactorProof?
+
     /// Nonce for replay protection (generated by the caller). Ignored: the server generates and
     /// keeps its own.
     public let nonce: String
@@ -9117,12 +9557,14 @@ public struct OidcAuthorizeRequest: Codable, Sendable {
     public init(
         configID: String,
         currentPassword: Sensitive<String>? = nil,
+        factorProof: FactorProof? = nil,
         nonce: String,
         redirectURI: String,
         state: String? = nil
     ) {
         self.configID = configID
         self.currentPassword = currentPassword
+        self.factorProof = factorProof
         self.nonce = nonce
         self.redirectURI = redirectURI
         self.state = state
@@ -9131,6 +9573,7 @@ public struct OidcAuthorizeRequest: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case configID = "config_id"
         case currentPassword = "current_password"
+        case factorProof = "factor_proof"
         case nonce = "nonce"
         case redirectURI = "redirect_uri"
         case state = "state"
@@ -9144,6 +9587,7 @@ public struct OidcAuthorizeRequest: Codable, Sendable {
         } else {
             self.currentPassword = nil
         }
+        self.factorProof = try container.decodeIfPresent(FactorProof.self, forKey: .factorProof)
         self.nonce = try container.decode(String.self, forKey: .nonce)
         self.redirectURI = try container.decode(String.self, forKey: .redirectURI)
         self.state = try container.decodeIfPresent(String.self, forKey: .state)
@@ -9153,6 +9597,7 @@ public struct OidcAuthorizeRequest: Codable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(configID, forKey: .configID)
         try container.encodeIfPresent(currentPassword?.expose(), forKey: .currentPassword)
+        try container.encodeIfPresent(factorProof, forKey: .factorProof)
         try container.encode(nonce, forKey: .nonce)
         try container.encode(redirectURI, forKey: .redirectURI)
         try container.encodeIfPresent(state, forKey: .state)
@@ -9196,11 +9641,19 @@ public struct OidcAuthorizeResponse: Codable, Sendable {
 
 /// The `OidcCallbackRequest` schema.
 public struct OidcCallbackRequest: Codable, Sendable {
+    /// The provider id at the end of the callback path the browser came back to (T-65).
+    /// Required when the provider has a callback URL of its own.
+    public let callbackConfigID: String?
+
     /// Authorization code returned by the external IdP.
     public let code: String
 
     /// ID of the federation config used in the authorization request.
     public let configID: String
+
+    /// The `iss` parameter of the provider's answer (RFC 9207), as received. Required when the
+    /// provider announces that it sends it.
+    public let iss: String?
 
     /// Client-supplied nonce (SECHRD-07/D-04: retained for backward compatibility with older
     /// callers, but IGNORED for verification — `expected_nonce` always comes from the
@@ -9216,22 +9669,28 @@ public struct OidcCallbackRequest: Codable, Sendable {
     public let state: String
 
     public init(
+        callbackConfigID: String? = nil,
         code: String,
         configID: String,
+        iss: String? = nil,
         nonce: String,
         redirectURI: String,
         state: String
     ) {
+        self.callbackConfigID = callbackConfigID
         self.code = code
         self.configID = configID
+        self.iss = iss
         self.nonce = nonce
         self.redirectURI = redirectURI
         self.state = state
     }
 
     enum CodingKeys: String, CodingKey {
+        case callbackConfigID = "callback_config_id"
         case code = "code"
         case configID = "config_id"
+        case iss = "iss"
         case nonce = "nonce"
         case redirectURI = "redirect_uri"
         case state = "state"
@@ -9239,8 +9698,10 @@ public struct OidcCallbackRequest: Codable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.callbackConfigID = try container.decodeIfPresent(String.self, forKey: .callbackConfigID)
         self.code = try container.decode(String.self, forKey: .code)
         self.configID = try container.decode(String.self, forKey: .configID)
+        self.iss = try container.decodeIfPresent(String.self, forKey: .iss)
         self.nonce = try container.decode(String.self, forKey: .nonce)
         self.redirectURI = try container.decode(String.self, forKey: .redirectURI)
         self.state = try container.decode(String.self, forKey: .state)
@@ -9248,8 +9709,10 @@ public struct OidcCallbackRequest: Codable, Sendable {
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(callbackConfigID, forKey: .callbackConfigID)
         try container.encode(code, forKey: .code)
         try container.encode(configID, forKey: .configID)
+        try container.encodeIfPresent(iss, forKey: .iss)
         try container.encode(nonce, forKey: .nonce)
         try container.encode(redirectURI, forKey: .redirectURI)
         try container.encode(state, forKey: .state)
@@ -10788,7 +11251,9 @@ public struct Role: Codable, Sendable {
     /// The server's `id` field.
     public let id: String
 
-    /// Global roles grant permissions across all resources.
+    /// A global role applies to every resource, whatever resource its assignment names: in the
+    /// tenant it is assigned in and, assigned in the organization scope, in every tenant of the
+    /// organization that the assignment's `tenant_scope` admits.
     public let isGlobal: Bool
 
     /// The server's `name` field.
@@ -13136,12 +13601,11 @@ public struct SetOrgEmailConfig: Codable, Sendable {
 
 /// Input for setting organization-level security settings.
 public struct SetOrgSettings: Codable, Sendable {
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
+    /// Lifetime of new access tokens, at least 60 seconds and never above the deployment's
+    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS`.
     public let accessTokenLifetimeSecs: Int
 
-    /// Stored and returned by the settings API, but not read by the server: the tenant's
-    /// notification rules decide what is mailed.
+    /// Whether the tenant's notification rules send mail.
     public let adminNotificationsEnabled: Bool
 
     /// T21.5 — defaulted, so an API client written before this task lands on `enabled: false`,
@@ -13172,13 +13636,11 @@ public struct SetOrgSettings: Codable, Sendable {
     /// The server's `dynamic_registration` field.
     public let dynamicRegistration: String?
 
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
+    /// Hours an unverified account may still sign in with a password, never above the
+    /// deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`.
     public let emailVerificationGracePeriodHours: Int
 
-    /// Stored and returned by the settings API, but not read by the server: password sign-in
-    /// refuses an unverified account after the deployment's
-    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
+    /// Whether password sign-in refuses an unverified account once the grace period has passed.
     public let emailVerificationRequired: Bool
 
     /// The server's `external_client_allowed_resources` field.
@@ -13202,8 +13664,8 @@ public struct SetOrgSettings: Codable, Sendable {
     /// The server's `max_lockout_duration_secs` field.
     public let maxLockoutDurationSecs: Int
 
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
+    /// Lifetime of MFA and WebAuthn challenges, at least 60 seconds and never above the
+    /// deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS`.
     public let mfaChallengeLifetimeSecs: Int
 
     /// The server's `mfa_enforced` field.
@@ -13230,8 +13692,8 @@ public struct SetOrgSettings: Codable, Sendable {
     /// organization on `refuse` back to `revoke_session` — the stricter direction (F4-W1-06).
     public let refreshReuseResponse: RefreshReuseResponse?
 
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
+    /// Lifetime of new refresh tokens and sessions, at least 60 seconds and never above the
+    /// deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS`.
     public let refreshTokenLifetimeSecs: Int
 
     /// The server's `require_digits` field.
@@ -13526,8 +13988,8 @@ public struct SignCertificateCsrRequest: Codable, Sendable {
     /// See [`CreateCertificateRequest::user_id`].
     public let userID: String?
 
-    /// Validity duration in days.
-    public let validityDays: Int
+    /// See [`CreateCertificateRequest::validity_days`].
+    public let validityDays: Int?
 
     public init(
         certType: CertificateType,
@@ -13536,7 +13998,7 @@ public struct SignCertificateCsrRequest: Codable, Sendable {
         metadata: ManagementJSON? = nil,
         subjectAltNames: [SubjectAltName]? = nil,
         userID: String? = nil,
-        validityDays: Int
+        validityDays: Int? = nil
     ) {
         self.certType = certType
         self.csrPEM = csrPEM
@@ -13565,7 +14027,7 @@ public struct SignCertificateCsrRequest: Codable, Sendable {
         self.metadata = try container.decodeIfPresent(ManagementJSON.self, forKey: .metadata)
         self.subjectAltNames = try container.decodeIfPresent([SubjectAltName].self, forKey: .subjectAltNames)
         self.userID = try container.decodeIfPresent(String.self, forKey: .userID)
-        self.validityDays = try container.decode(Int.self, forKey: .validityDays)
+        self.validityDays = try container.decodeIfPresent(Int.self, forKey: .validityDays)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -13576,7 +14038,7 @@ public struct SignCertificateCsrRequest: Codable, Sendable {
         try container.encodeIfPresent(metadata, forKey: .metadata)
         try container.encodeIfPresent(subjectAltNames, forKey: .subjectAltNames)
         try container.encodeIfPresent(userID, forKey: .userID)
-        try container.encode(validityDays, forKey: .validityDays)
+        try container.encodeIfPresent(validityDays, forKey: .validityDays)
     }
 }
 
@@ -14161,12 +14623,11 @@ public struct Tenant: Codable, Sendable {
 
 /// Partial tenant overrides. `None` = inherit from org baseline.
 public struct TenantSettingsOverride: Codable, Sendable {
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
+    /// Lifetime of new access tokens, at least 60 seconds and never above the deployment's
+    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS`.
     public let accessTokenLifetimeSecs: Int?
 
-    /// Stored and returned by the settings API, but not read by the server: the tenant's
-    /// notification rules decide what is mailed.
+    /// Whether the tenant's notification rules send mail.
     public let adminNotificationsEnabled: Bool?
 
     /// The server's `cimd` field.
@@ -14197,13 +14658,11 @@ public struct TenantSettingsOverride: Codable, Sendable {
     /// The server's `dynamic_registration` field.
     public let dynamicRegistration: String?
 
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS` applies.
+    /// Hours an unverified account may still sign in with a password, never above the
+    /// deployment's `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`.
     public let emailVerificationGracePeriodHours: Int?
 
-    /// Stored and returned by the settings API, but not read by the server: password sign-in
-    /// refuses an unverified account after the deployment's
-    /// `AXIAM__AUTH__EMAIL_VERIFICATION_GRACE_PERIOD_HOURS`, whatever this says.
+    /// Whether password sign-in refuses an unverified account once the grace period has passed.
     public let emailVerificationRequired: Bool?
 
     /// The server's `external_client_allowed_resources` field.
@@ -14227,8 +14686,8 @@ public struct TenantSettingsOverride: Codable, Sendable {
     /// The server's `max_lockout_duration_secs` field.
     public let maxLockoutDurationSecs: Int?
 
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS` applies.
+    /// Lifetime of MFA and WebAuthn challenges, at least 60 seconds and never above the
+    /// deployment's `AXIAM__AUTH__MFA_CHALLENGE_LIFETIME_SECS`.
     public let mfaChallengeLifetimeSecs: Int?
 
     /// The server's `mfa_enforced` field.
@@ -14252,8 +14711,8 @@ public struct TenantSettingsOverride: Codable, Sendable {
     /// The server's `refresh_reuse_response` field.
     public let refreshReuseResponse: RefreshReuseResponse?
 
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
+    /// Lifetime of new refresh tokens and sessions, at least 60 seconds and never above the
+    /// deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS`.
     public let refreshTokenLifetimeSecs: Int?
 
     /// The server's `require_digits` field.
@@ -14670,12 +15129,12 @@ public struct TokenExchangeTrustResponse: Codable, Sendable {
 
 /// Token lifetime configuration.
 public struct TokenPolicy: Codable, Sendable {
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS` applies.
+    /// Lifetime of new access tokens, at least 60 seconds and never above the deployment's
+    /// `AXIAM__AUTH__ACCESS_TOKEN_LIFETIME_SECS`.
     public let accessTokenLifetimeSecs: Int
 
-    /// Stored and returned by the settings API, but not read by the server: the deployment's
-    /// `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS` applies.
+    /// Lifetime of new refresh tokens and sessions, at least 60 seconds and never above the
+    /// deployment's `AXIAM__AUTH__REFRESH_TOKEN_LIFETIME_SECS`.
     public let refreshTokenLifetimeSecs: Int
 
     public init(
@@ -15025,6 +15484,18 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
     /// The server's `enabled` field.
     public let enabled: Bool?
 
+    /// SAML only: `true` refuses responses with another issuer than `idp_entity_id`, for a
+    /// provider from before 1.10.0. It cannot be turned off again.
+    public let enforceIdpIssuer: Bool?
+
+    /// SAML only: replaces the extra ACS URLs; see the create request.
+    public let extraAcsUrls: [String]?
+
+    /// SAML only: the IdP's entity ID. Explicit `null` clears it, and the next fetch of the
+    /// metadata fills it again; omitted leaves it. A change is audited
+    /// (`federation.identity_source_changed`).
+    public let idpEntityID: String?
+
     /// SAML only: the IdP metadata signing certificate (#530). Explicit `null` clears it;
     /// omitted leaves it. Clearing it is audited (`federation.metadata_signing_cert_cleared`),
     /// and so is replacing it with a different certificate
@@ -15056,6 +15527,12 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
     /// Scopes to request. Replaced wholesale; empty restores the per-kind default.
     public let scopes: [String]?
 
+    /// Migration flag for a provider from before 1.10.0: `true` keeps the callback URL such
+    /// providers share, `false` moves this one to its own, which has to be registered at the
+    /// provider first. `true` is refused for a provider created since. A change is audited
+    /// (`federation.shared_callback_url_changed`).
+    public let sharedCallbackURL: Bool?
+
     /// OAuth2-variant token endpoint. Explicit `null` clears it.
     public let tokenEndpoint: String??
 
@@ -15078,6 +15555,9 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
         clientID: String? = nil,
         clientSecret: Sensitive<String>? = nil,
         enabled: Bool? = nil,
+        enforceIdpIssuer: Bool? = nil,
+        extraAcsUrls: [String]? = nil,
+        idpEntityID: String? = nil,
         idpMetadataSigningCertPEM: String?? = nil,
         idpSigningCertPEM: String?? = nil,
         managesAccounts: Bool? = nil,
@@ -15087,6 +15567,7 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
         providerSlug: String?? = nil,
         requirePKCE: Bool? = nil,
         scopes: [String]? = nil,
+        sharedCallbackURL: Bool? = nil,
         tokenEndpoint: String?? = nil,
         tokenExchange: TokenExchangeTrustRequest? = nil,
         userinfoEndpoint: String?? = nil
@@ -15103,6 +15584,9 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
         self.clientID = clientID
         self.clientSecret = clientSecret
         self.enabled = enabled
+        self.enforceIdpIssuer = enforceIdpIssuer
+        self.extraAcsUrls = extraAcsUrls
+        self.idpEntityID = idpEntityID
         self.idpMetadataSigningCertPEM = idpMetadataSigningCertPEM
         self.idpSigningCertPEM = idpSigningCertPEM
         self.managesAccounts = managesAccounts
@@ -15112,6 +15596,7 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
         self.providerSlug = providerSlug
         self.requirePKCE = requirePKCE
         self.scopes = scopes
+        self.sharedCallbackURL = sharedCallbackURL
         self.tokenEndpoint = tokenEndpoint
         self.tokenExchange = tokenExchange
         self.userinfoEndpoint = userinfoEndpoint
@@ -15130,6 +15615,9 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
         case clientID = "client_id"
         case clientSecret = "client_secret"
         case enabled = "enabled"
+        case enforceIdpIssuer = "enforce_idp_issuer"
+        case extraAcsUrls = "extra_acs_urls"
+        case idpEntityID = "idp_entity_id"
         case idpMetadataSigningCertPEM = "idp_metadata_signing_cert_pem"
         case idpSigningCertPEM = "idp_signing_cert_pem"
         case managesAccounts = "manages_accounts"
@@ -15139,6 +15627,7 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
         case providerSlug = "provider_slug"
         case requirePKCE = "require_pkce"
         case scopes = "scopes"
+        case sharedCallbackURL = "shared_callback_url"
         case tokenEndpoint = "token_endpoint"
         case tokenExchange = "token_exchange"
         case userinfoEndpoint = "userinfo_endpoint"
@@ -15194,6 +15683,9 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
             self.clientSecret = nil
         }
         self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled)
+        self.enforceIdpIssuer = try container.decodeIfPresent(Bool.self, forKey: .enforceIdpIssuer)
+        self.extraAcsUrls = try container.decodeIfPresent([String].self, forKey: .extraAcsUrls)
+        self.idpEntityID = try container.decodeIfPresent(String.self, forKey: .idpEntityID)
         if container.contains(.idpMetadataSigningCertPEM) {
             if try container.decodeNil(forKey: .idpMetadataSigningCertPEM) {
                 self.idpMetadataSigningCertPEM = .some(nil)
@@ -15235,6 +15727,7 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
         }
         self.requirePKCE = try container.decodeIfPresent(Bool.self, forKey: .requirePKCE)
         self.scopes = try container.decodeIfPresent([String].self, forKey: .scopes)
+        self.sharedCallbackURL = try container.decodeIfPresent(Bool.self, forKey: .sharedCallbackURL)
         if container.contains(.tokenEndpoint) {
             if try container.decodeNil(forKey: .tokenEndpoint) {
                 self.tokenEndpoint = .some(nil)
@@ -15294,6 +15787,9 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
         try container.encodeIfPresent(clientID, forKey: .clientID)
         try container.encodeIfPresent(clientSecret?.expose(), forKey: .clientSecret)
         try container.encodeIfPresent(enabled, forKey: .enabled)
+        try container.encodeIfPresent(enforceIdpIssuer, forKey: .enforceIdpIssuer)
+        try container.encodeIfPresent(extraAcsUrls, forKey: .extraAcsUrls)
+        try container.encodeIfPresent(idpEntityID, forKey: .idpEntityID)
         if let idpMetadataSigningCertPEMMember = idpMetadataSigningCertPEM {
             if let idpMetadataSigningCertPEMValue = idpMetadataSigningCertPEMMember {
                 try container.encode(idpMetadataSigningCertPEMValue, forKey: .idpMetadataSigningCertPEM)
@@ -15327,6 +15823,7 @@ public struct UpdateFederationConfigRequest: Codable, Sendable {
         }
         try container.encodeIfPresent(requirePKCE, forKey: .requirePKCE)
         try container.encodeIfPresent(scopes, forKey: .scopes)
+        try container.encodeIfPresent(sharedCallbackURL, forKey: .sharedCallbackURL)
         if let tokenEndpointMember = tokenEndpoint {
             if let tokenEndpointValue = tokenEndpointMember {
                 try container.encode(tokenEndpointValue, forKey: .tokenEndpoint)
@@ -15496,6 +15993,9 @@ public struct UpdateOAuth2ClientRequest: Codable, Sendable {
     /// The server's `grant_types` field.
     public let grantTypes: [String]?
 
+    /// #1109 — see the create DTO. `""` clears.
+    public let idTokenSignedResponseAlg: String?
+
     /// X5.1 — see the create DTO. `Some("")` clears, so a client can be migrated from an inline
     /// key set to a published one.
     public let jwks: String?
@@ -15554,6 +16054,7 @@ public struct UpdateOAuth2ClientRequest: Codable, Sendable {
         dpopBoundAccessTokens: Bool? = nil,
         dpopRequireNonce: Bool? = nil,
         grantTypes: [String]? = nil,
+        idTokenSignedResponseAlg: String? = nil,
         jwks: String? = nil,
         jwksURI: String? = nil,
         name: String? = nil,
@@ -15581,6 +16082,7 @@ public struct UpdateOAuth2ClientRequest: Codable, Sendable {
         self.dpopBoundAccessTokens = dpopBoundAccessTokens
         self.dpopRequireNonce = dpopRequireNonce
         self.grantTypes = grantTypes
+        self.idTokenSignedResponseAlg = idTokenSignedResponseAlg
         self.jwks = jwks
         self.jwksURI = jwksURI
         self.name = name
@@ -15610,6 +16112,7 @@ public struct UpdateOAuth2ClientRequest: Codable, Sendable {
         case dpopBoundAccessTokens = "dpop_bound_access_tokens"
         case dpopRequireNonce = "dpop_require_nonce"
         case grantTypes = "grant_types"
+        case idTokenSignedResponseAlg = "id_token_signed_response_alg"
         case jwks = "jwks"
         case jwksURI = "jwks_uri"
         case name = "name"
@@ -15640,6 +16143,7 @@ public struct UpdateOAuth2ClientRequest: Codable, Sendable {
         self.dpopBoundAccessTokens = try container.decodeIfPresent(Bool.self, forKey: .dpopBoundAccessTokens)
         self.dpopRequireNonce = try container.decodeIfPresent(Bool.self, forKey: .dpopRequireNonce)
         self.grantTypes = try container.decodeIfPresent([String].self, forKey: .grantTypes)
+        self.idTokenSignedResponseAlg = try container.decodeIfPresent(String.self, forKey: .idTokenSignedResponseAlg)
         self.jwks = try container.decodeIfPresent(String.self, forKey: .jwks)
         self.jwksURI = try container.decodeIfPresent(String.self, forKey: .jwksURI)
         self.name = try container.decodeIfPresent(String.self, forKey: .name)
@@ -15670,6 +16174,7 @@ public struct UpdateOAuth2ClientRequest: Codable, Sendable {
         try container.encodeIfPresent(dpopBoundAccessTokens, forKey: .dpopBoundAccessTokens)
         try container.encodeIfPresent(dpopRequireNonce, forKey: .dpopRequireNonce)
         try container.encodeIfPresent(grantTypes, forKey: .grantTypes)
+        try container.encodeIfPresent(idTokenSignedResponseAlg, forKey: .idTokenSignedResponseAlg)
         try container.encodeIfPresent(jwks, forKey: .jwks)
         try container.encodeIfPresent(jwksURI, forKey: .jwksURI)
         try container.encodeIfPresent(name, forKey: .name)
@@ -15731,7 +16236,7 @@ public struct UpdateOrganizationRequest: Codable, Sendable {
 
 /// The `UpdatePermissionRequest` schema.
 public struct UpdatePermissionRequest: Codable, Sendable {
-    /// The server's `action` field.
+    /// At most 256 bytes of UTF-8.
     public let action: String?
 
     /// The server's `description` field.
@@ -15900,7 +16405,8 @@ public struct UpdateRole: Codable, Sendable {
     /// The server's `description` field.
     public let description: String?
 
-    /// The server's `is_global` field.
+    /// Whether the role is global: see [`Role::is_global`]. It reaches every tenant of the
+    /// organization when assigned in the organization scope.
     public let isGlobal: Bool?
 
     /// The server's `name` field.
@@ -15942,7 +16448,7 @@ public struct UpdateScopeRequest: Codable, Sendable {
     /// The server's `description` field.
     public let description: String?
 
-    /// The server's `name` field.
+    /// At most 256 bytes of UTF-8.
     public let name: String?
 
     public init(

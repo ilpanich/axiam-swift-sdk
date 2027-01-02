@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed: contract 1.77 is vendored and the management surface regenerated
+
+- 218 operations in 30 namespaces; new: the audit verification, new federation, OAuth2 client and key
+  members, and `factorProof` on the request bodies that accept it. The members of `FactorProof` are
+  `Sensitive`. Response members that an older server omits are optional or read as their default.
+
 ### Security
 
 - `SECURITY.md` states how to report a vulnerability and which releases are supported.

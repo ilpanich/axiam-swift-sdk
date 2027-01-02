@@ -124,6 +124,23 @@ DEFAULT_WHEN_ABSENT: dict[tuple[str, str], str] = {
     ("FederationConfigResponse", "manages_accounts"): "false",
     ("TokenExchangeTrustResponse", "allowed_client_ids"): "[]",
     ("TokenExchangeTrustResponse", "single_use"): "false",
+    # Contract 1.77 §27.19 (b): a server before 1.10.0 omits these.
+    ("FederationConfigResponse", "enforce_idp_issuer"): "false",
+    ("FederationConfigResponse", "extra_acs_urls"): "[]",
+    ("FederationConfigResponse", "shared_callback_url"): "false",
+    ("FederationConfigResponse", "shared_callback_url_available"): "false",
+    ("FederationCallbackUrlsResponse", "provider_spa_callback_urls"): "[]",
+}
+
+# Required response members generated as optionals (§27.19): no value stands for an absent one.
+# A missing `findings` or `signing_enabled` must never read as a clean verification.
+OPTIONAL_TO_DECODER: set[tuple[str, str]] = {
+    ("RequestAuditHealth", "anonymous_dropped"),
+    ("AuditFinding", "kind"),
+    *(("AuditChainHead", w) for w in ("digest", "sequence", "signed_at")),
+    *(("AuditVerification", w) for w in (
+        "batches_verified", "findings", "rows_aged_out", "rows_pending", "rows_verified",
+        "signing_enabled")),
 }
 
 # Optional response arrays where an absent member means the same as an empty one (contract 1.76
@@ -598,6 +615,9 @@ def sensitive_map() -> dict[str, set[str]]:
             if op["response"]["schema"] and op["sensitive_response_fields"]:
                 key = op["response"]["schema"].lstrip("[]")
                 out.setdefault(key, set()).update(op["sensitive_response_fields"])
+    # §5.2 rule 4: `FactorProof` is nested inside request bodies, so the registry's
+    # per-operation lists, which name top-level fields only, do not reach it.
+    out.setdefault("FactorProof", set()).update({"totp_code", "state_token"})
     return out
 
 
@@ -968,7 +988,8 @@ def fields_of(schema_name: str, secrets: set[str]) -> tuple[list[dict[str, Any]]
             default = "[]"
         out.append({
             "wire": wire, "name": field(wire), "decl": info["decl"], "kind": info["kind"],
-            "ref": info["ref"], "required": False if is_inherit else (wire in required or absent_is_empty),
+            "ref": info["ref"], "required": False if is_inherit or (schema_name, wire) in OPTIONAL_TO_DECODER
+            else (wire in required or absent_is_empty),
             "init_default": "[]" if absent_is_empty else None,
             "schema": sub, "secret": wire in secrets, "explicit_null": explicit_null,
             "default": default,

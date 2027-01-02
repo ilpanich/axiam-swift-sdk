@@ -4,7 +4,7 @@
 
 import Foundation
 
-// CONTRACT.md §27 namespace handles — 216 operations across 30 of them.
+// CONTRACT.md §27 namespace handles — 218 operations across 30 of them.
 //
 // §27.2 rule 1: a handle is cheap and stateless. It holds the client and a scope of two
 // optional strings, acquiring one performs no I/O, and every accessor below builds a fresh one
@@ -5829,6 +5829,74 @@ public struct AuditApi: Sendable {
         ManagementPager(start: page) { request in
             try await self.listSystem(page: request, actorID: actorID, action: action, outcome: outcome, resourceID: resourceID, from: from, to: to)
         }
+    }
+
+    /// `GET /api/v1/audit-logs/verify`
+    ///
+    /// - Parameter from: The optional `from` query parameter.
+    /// - Parameter to: The optional `to` query parameter.
+    /// - Parameter cursor: The optional `cursor` query parameter.
+    public func verify(
+        from: String? = nil,
+        to: String? = nil,
+        cursor: String? = nil
+    ) async throws -> AuditVerification {
+        let pathParameters: [String: String] = [:]
+        var query: [(String, String)] = []
+        if let from = from {
+            query.append(("from", from))
+        }
+        if let to = to {
+            query.append(("to", to))
+        }
+        if let cursor = cursor {
+            query.append(("cursor", cursor))
+        }
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "audit.verify",
+            method: .get,
+            template: "/api/v1/audit-logs/verify",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        return try ManagementCodec.decode(AuditVerification.self, from: data)
+    }
+
+    /// `GET /api/v1/audit-logs/system/verify`
+    ///
+    /// - Parameter from: The optional `from` query parameter.
+    /// - Parameter to: The optional `to` query parameter.
+    /// - Parameter cursor: The optional `cursor` query parameter.
+    public func verifySystem(
+        from: String? = nil,
+        to: String? = nil,
+        cursor: String? = nil
+    ) async throws -> AuditVerification {
+        let pathParameters: [String: String] = [:]
+        var query: [(String, String)] = []
+        if let from = from {
+            query.append(("from", from))
+        }
+        if let to = to {
+            query.append(("to", to))
+        }
+        if let cursor = cursor {
+            query.append(("cursor", cursor))
+        }
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "audit.verify_system",
+            method: .get,
+            template: "/api/v1/audit-logs/system/verify",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        return try ManagementCodec.decode(AuditVerification.self, from: data)
     }
 
 }
