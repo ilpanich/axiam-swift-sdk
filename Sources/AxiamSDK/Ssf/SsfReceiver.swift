@@ -352,6 +352,7 @@ public actor SsfReceiver {
     /// The last fetch the once-a-minute limit counts: every unknown-`kid` refetch, and every
     /// failed fetch (§34.2 P6).
     private var lastCountedFetch: Date?
+    private var keyFlight: Task<[Jwk], Error>?
 
     /// Build a receiver over `client`.
     ///
@@ -691,35 +692,56 @@ public actor SsfReceiver {
             keysFetchedAt = nil
         }
         if keys == nil {
-            if let last = lastCountedFetch,
+            if keyFlight == nil, let last = lastCountedFetch,
                (0..<Self.forcedRefetchInterval).contains(current.timeIntervalSince(last)) {
                 throw AxiamError.network(NetworkError(
                     "the SSF transmitter's JWKS fetch failed less than a minute ago; no fetch "
                         + "was made and the SET is not judged (CONTRACT.md §34.2 P6)"))
             }
-            do {
-                keys = try await fetchKeys()
-                keysFetchedAt = current
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                lastCountedFetch = current
-                throw error
-            }
+            _ = try await sharedFetch(counted: false)
         }
         // Another kind of key may share the `kid`: only one that can verify EdDSA answers.
         if let found = keys?.first(where: { $0.kid == kid && $0.verifiesEdDSA }) {
             return found
         }
-        if let last = lastCountedFetch,
+        if keyFlight == nil, let last = lastCountedFetch,
            (0..<Self.forcedRefetchInterval).contains(current.timeIntervalSince(last)) {
             return nil
         }
-        lastCountedFetch = current
-        let refetched = try await fetchKeys()
-        keys = refetched
-        keysFetchedAt = current
+        let refetched = try await sharedFetch(counted: true)
         return refetched.first(where: { $0.kid == kid && $0.verifiesEdDSA })
+    }
+
+    /// One fetch for everyone who needs the keys at the same time (§32.7). It runs in a task
+    /// of its own, so a caller that is cancelled neither stops it nor counts as a failure; that
+    /// caller raises its cancellation when the fetch ends.
+    ///
+    /// - Parameter counted: a forced refetch, which opens the once-a-minute limit whatever its
+    ///   outcome. A fill of the cache opens it only when it fails.
+    private func sharedFetch(counted: Bool) async throws -> [Jwk] {
+        let flight: Task<[Jwk], Error>
+        if let running = keyFlight {
+            flight = running
+        } else {
+            let started = now()
+            if counted { lastCountedFetch = started }
+            flight = Task {
+                defer { self.keyFlight = nil }
+                do {
+                    let fetched = try await self.fetchKeys()
+                    self.keys = fetched
+                    self.keysFetchedAt = started
+                    return fetched
+                } catch {
+                    self.lastCountedFetch = started
+                    throw error
+                }
+            }
+            keyFlight = flight
+        }
+        let fetched = try await flight.value
+        try Task.checkCancellation()
+        return fetched
     }
 
     private func fetchKeys() async throws -> [Jwk] {

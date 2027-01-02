@@ -83,4 +83,36 @@ final class ConformanceVectorsTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - §10.4 rule 3
+
+    func testRevocationFeed() async {
+        let group = ConformanceVectors.group("revocation_feed")
+        let held = group["held_sid"] as! String
+        let first = #"{"alg":"SHA-256","ttl":900,"revoked":["\#(RevocationFeed.entry(for: held))"]}"#
+        for item in ConformanceVectors.cases("revocation_feed") {
+            let name = item["name"] as! String
+            guard ["replaced", "kept"].contains(item["set"] as? String ?? "") else {
+                XCTFail("unknown expectation in \(name)")
+                continue
+            }
+            let transport = GateTransport()
+            transport.answer("/revocations", .body(200, first, []))
+            let feed = RevocationFeed(
+                transport: transport, baseURL: URL(string: "https://iam.example.test")!)
+            await feed.refresh()
+            transport.answer(
+                "/revocations",
+                .body((item["status"] as! NSNumber).intValue, item["body"] as! String, []))
+            await feed.refresh()
+            for sid in item["revoked"] as! [String] {
+                let revoked = await feed.isRevoked(sid)
+                XCTAssertTrue(revoked, "\(name): \(sid) was admitted")
+            }
+            for sid in item["admitted"] as! [String] {
+                let revoked = await feed.isRevoked(sid)
+                XCTAssertFalse(revoked, "\(name): \(sid) was rejected")
+            }
+        }
+    }
 }

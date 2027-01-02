@@ -158,7 +158,8 @@ public actor AxiamClient {
                 transport: transport,
                 baseURL: config.baseURL,
                 pollInterval: config.revocationPollInterval,
-                requestTimeout: config.requestTimeout
+                requestTimeout: config.requestTimeout,
+                warning: config.warningHook
             )
             : nil
         self.telemetry = TelemetryDispatcher(config.telemetryHook)

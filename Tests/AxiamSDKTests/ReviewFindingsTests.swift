@@ -38,6 +38,10 @@ final class ReviewFindingsTests: XCTestCase {
         _ = await feed.isRevoked("s")
         clock.value = Date(timeIntervalSince1970: 1_000)
         _ = await feed.isRevoked("s")
+        // §10.4 rule 2 (contract 1.77): that poll runs in the background.
+        for _ in 0..<500 where transport.count("/revocations") < 2 {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
         XCTAssertEqual(transport.count("/revocations"), 2)
     }
 

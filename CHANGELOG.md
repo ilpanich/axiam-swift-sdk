@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Revocation feed (contract 1.77, §10.4).** Polls run in the background, one at a time, and a guard is
+  answered from the held set; only before the first attempt ends do guards wait, together. The fetch has
+  its own timeout of at most 5 s, a held set ages out after the document's `ttl`, and three failures in a
+  row (and the next success) are told to the new `AxiamConfig.warningHook` (standard error by default).
+- **SSF receiver (§32.7).** SETs that need the keys at the same time share one JWKS fetch, and a cancelled
+  caller neither stops it nor opens the once-a-minute limit.
 - **Breaking.** **Reactor (contract 1.77, §22.2, §22.3).** An event of more than 1 MiB or 128 levels is
   refused; the MAC is checked over the bytes as received, which must end with
   `,"hmac_signature":"<64 hex>"}`, before anything is decoded; a top-level name that occurs twice and a

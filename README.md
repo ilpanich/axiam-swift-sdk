@@ -714,8 +714,8 @@ Five properties, each of which is a test in `Tests/AxiamSDKTests/RevocationFeedT
 | Rule | What it means here |
 |---|---|
 | **Default off** | `revocationFeedEnabled` defaults to `false`, and when it is `false` **no poller is constructed at all** — there is nothing to call, not a poller that declines to fetch. Asserted by counting requests on the wire. |
-| **Never on the request path** | `authenticate` answers from the cached set and refreshes at most once per interval. A revoked session is rejected *after one poll and not before*. |
-| **Never fails closed** | Unreachable, non-`200`, unparseable, unknown `alg`, or more than `maxEntries` entries — every one behaves exactly as no feed at all, and specifically **not** as an empty list, which would assert that nothing has been revoked. A failed poll leaves the last good set in place. |
+| **Never on the request path** | `authenticate` answers from the held set. A poll that is due starts in the background, one at a time; only before the first attempt has ended do guards wait for it, together. The fetch has its own timeout of at most 5 s. |
+| **Never fails closed** | Unreachable, non-`200`, unparseable, unknown `alg`, or more than `maxEntries` entries — every one behaves exactly as no feed at all, and specifically **not** as an empty list, which would assert that nothing has been revoked. A failed poll leaves the last good set in place until the document's `ttl`, counted from the last good fetch. Three failures in a row, and the next success, are told to `AxiamConfig.warningHook` (standard error by default). |
 | **Only ever rejects** | Every §10.1 rule runs first and still decides. A token that fails one is rejected whatever the feed says, and the feed is not consulted — nor fetched — for it. |
 | **No `sid`, never matched** | A client-credentials token, an RPT or a token exchange has no session behind it. There is no `jti` fallback: hashing `jti` would match nothing while looking like it worked. |
 

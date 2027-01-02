@@ -163,6 +163,11 @@ public struct AxiamConfig: Sendable {
     /// unreachable or unusable document behaves exactly as no feed at all.
     public let revocationFeedEnabled: Bool
 
+    /// Told about trouble the SDK works around by itself, such as a revocation feed that keeps
+    /// failing (§10.4 rule 2). One line of text that holds no token. Writes to standard error
+    /// by default.
+    public let warningHook: @Sendable (String) -> Void
+
     /// How long a fetched revocation set is served before a refetch is attempted.
     ///
     /// `nil` means ``RevocationFeed/defaultPollInterval`` (30 s). Clamped **up** to
@@ -202,7 +207,8 @@ public struct AxiamConfig: Sendable {
         oidcDiscoveryTTL: TimeInterval = 300,
         oidcClockSkew: TimeInterval = 60,
         revocationFeedEnabled: Bool = false,
-        revocationPollInterval: TimeInterval? = nil
+        revocationPollInterval: TimeInterval? = nil,
+        warningHook: (@Sendable (String) -> Void)? = nil
     ) throws {
         // §5: a tenant identifier is non-optional and cannot be deferred.
         let hasTenant = (tenantID?.isBlank == false) || (tenantSlug?.isBlank == false)
@@ -314,6 +320,9 @@ public struct AxiamConfig: Sendable {
         // NaN passes through `min`/`max` and would make every time comparison false.
         self.oidcClockSkew = oidcClockSkew.isNaN ? 60 : min(max(oidcClockSkew, 0), 60)
         self.revocationFeedEnabled = revocationFeedEnabled
+        self.warningHook = warningHook ?? {
+            FileHandle.standardError.write(Data("axiam: \($0)\n".utf8))
+        }
         self.revocationPollInterval = revocationPollInterval
     }
 
