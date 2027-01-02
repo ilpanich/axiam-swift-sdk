@@ -489,6 +489,23 @@ final class ConformanceVectorsTests: XCTestCase {
         }
     }
 
+    // MARK: - Every group
+
+    func testEveryGroupIsRunOrSaidNotToBind() {
+        let run: Set = [
+            "jws", "dpop_algorithms", "url_policy", "authz_limits", "reactor_events",
+            "management_ids", "second_factor", "introspection", "revocation_feed", "guard_input",
+        ]
+        let notBinding = [
+            "manifest_grants": "the manifest declares no grants (§27.6.1 item 5)",
+            "possession": "no gRPC transport and no possession helper (§10.3 rule 5)",
+            "mailed_links": "no helper that parses a mailed link (§25.4 rule 4)",
+        ]
+        XCTAssertEqual(
+            Set(ConformanceVectors.groups.keys), run.union(notBinding.keys),
+            "a group of conformance-vectors.json is neither run nor said not to bind")
+    }
+
     func testADiscoveryDocumentIsHeldToHttpsAndToAConfiguredIssuer() async throws {
         func client(expectedIssuer: String?) throws -> (AxiamClient, GateTransport) {
             let transport = GateTransport()

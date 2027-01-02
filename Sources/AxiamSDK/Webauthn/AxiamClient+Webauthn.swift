@@ -53,8 +53,8 @@ extension AxiamClient {
     ///     chances to corrupt it in service of nothing.
     ///   - currentPassword: the signed-in user's current password (CONTRACT.md §5.2 rule 4,
     ///     contract 1.74). The server requires it to register **any** passkey or security key,
-    ///     the first included, so a session alone cannot plant one; only an account whose
-    ///     password a directory holds registers its first factor without it. Sent as
+    ///     the first included, so a session alone cannot plant one; a directory account
+    ///     sends its directory password. Sent as
     ///     `current_password` when given, omitted when `nil`; never cached or replayed. A
     ///     missing one the server needs is `400` (``AxiamError/network(_:)``), a wrong one `401`
     ///     (``AxiamError/auth(_:)``), counted against the lockout policy and never re-sent.

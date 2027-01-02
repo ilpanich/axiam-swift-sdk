@@ -12,7 +12,7 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 
 **Platform documentation:** <https://ilpanich.github.io/axiam/> — getting started, the authorization model, the OAuth2/OIDC surface, and the operations guides. This README covers the SDK; the site covers the server it talks to.
 
-> **This SDK conforms to contract 1.76: §1–§7 (with §6.2 and §6.3 on REST), §9–§13, §14,
+> **This SDK conforms to contract 1.77: §1–§7 (with §6.2 and §6.3 on REST), §9–§13, §14,
 > §15, §17, §19, §20, §21, §22, §23, §24, §25, §26, §27, §28, §28.12, §29, §30, §31, §32, §33,
 > §36, §37 and §38 (rows 1, 2 and 3), with §32.7 and §33.2 signed
 > (including §6.1 mTLS —
@@ -24,8 +24,21 @@ The official Swift SDK for **AXIAM** (Access eXtended Identity and Authorization
 > so the route is a documented `AsyncMiddleware` wiring; §28.5 rule 8's gRPC/AMQP challenge
 > form does not apply, as this SDK's guard covers neither transport).**
 >
+> **Contract 1.77 (§34.21).** `CONTRACT.md`, `openapi.json`, `management-registry.json`,
+> `proto/` and the conformance vectors are those of contract 1.77 (218 operations in 30
+> namespaces). See [What contract 1.77 changes](#what-contract-177-changes). In short:
+>
+> | Posture | This SDK |
+> |---|---|
+> | §6 `https` only, loopback `http` excepted | yes, with no opt-out |
+> | §6 a custom CA | adds to the system roots |
+> | §10.4.1 revocation feed | polled in the background, one request at a time, over the client's TLS settings |
+> | §11.2 rule 15 `batchCheck` over 100 items | split into requests of 100; all or nothing |
+> | §11.2 type-level guards | none: every guard is a value (`AxiamGuards`) |
+> | §27.10 manifest grant drift | not applicable: grants only order the apply |
+>
 > **Contract 1.76 (§34.20).** `CONTRACT.md`, `openapi.json`, `management-registry.json` and
-> `proto/` are those of contract 1.76 (216 operations in 30 namespaces). The `emailTemplates`
+> `proto/` of that contract had 216 operations in 30 namespaces. The `emailTemplates`
 > namespace and `privacy.getOIDCConsentClient` need **AXIAM 1.9.0** or later. See
 > [What contract 1.76 changes](#what-contract-176-changes).
 >
@@ -265,7 +278,7 @@ mutual TLS work on **Linux** as well as Apple platforms) and
 | §24 WebAuthn / passkeys | ✅ implemented (contract 1.45) — the eight relying-party operations (register, authenticate, discoverable, and the setup-token pair added at 1.45 for forced first-login enrolment) and §24.6a's JSON bridge on **every** target, plus §24.6b's linked-API ceremony helpers on iOS 16+ and macOS 13+, including the setup-token composed helper. The Linux build keeps the RP layer and the bridge; `webauthnCeremonySupported` answers `false` there rather than throwing |
 | §25 account lifecycle & MFA enrolment | ✅ implemented (contract 1.45) — voluntary and forced TOTP enrolment, a passkey or security key as the first factor at forced enrolment (contract 1.45), email verification, and the password-reset triple |
 | §26 Pushed Authorization Requests (RFC 9126) | ✅ implemented (contract 1.28) — required for a FAPI 2.0 client, which cannot authorize any other way (§21.1) |
-| §27 management API | ✅ implemented — 216 operations across 30 namespaces (contract 1.76; contract 1.62 adds `network`, §36), generated from the vendored `management-registry.json` (every paginated list with its auto-paging `…All(page:)` form, contract 1.59), plus the §27.6/§27.7 declarative manifest with a `@resultBuilder` DSL, and `network` as a manifest namespace (§27.6.2, contract 1.62). §27.6.1's three additions (contract 1.51) — `resources[].metadata`, resource-scoped role bindings with `inherit`, and `service_accounts` (with role bindings) — are implemented at the **flat-entity tier**: no `users`, no `scopes` (§27.10, unchanged tier gap) |
+| §27 management API | ✅ implemented — 218 operations across 30 namespaces (contract 1.77; contract 1.62 adds `network`, §36), generated from the vendored `management-registry.json` (every paginated list with its auto-paging `…All(page:)` form, contract 1.59), plus the §27.6/§27.7 declarative manifest with a `@resultBuilder` DSL, and `network` as a manifest namespace (§27.6.2, contract 1.62). §27.6.1's three additions (contract 1.51) — `resources[].metadata`, resource-scoped role bindings with `inherit`, and `service_accounts` (with role bindings) — are implemented at the **flat-entity tier**: no `users`, no `scopes` (§27.10, unchanged tier gap) |
 | §28.12 RFC 7592 client configuration | ✅ implemented (contract 1.53) — `readClientRegistration` / `updateClientRegistration` / `deleteClientRegistration`, origin-pinned, bearer-only, no SDK session, writes never retried |
 | §29 `saml`, §30 `directory`, §31 `scim_targets`, §32 `ssf` | ✅ implemented (contracts 1.54–1.57) — generated namespaces plus explicit-null members, call-site notes, `ParseSamlSpMetadata.fromURL`/`.fromXML` and the `init(copying:)` read-modify-write helpers |
 | §32.7 SSF receiver helper | ✅ implemented (contract 1.56, MAY for Swift) — `SsfReceiver.verifySet` / `poll`; at contract 1.59 `poll` returns what it judged and lists the rest in `unjudged` (§34.2 P1) and the replay store fails closed by throwing (P4); at contract 1.60 the key cache expires after five minutes, a failed key fetch counts toward the once-a-minute limit (P6), and `poll` emits `ssfUnjudged` (§19.1) |
@@ -2454,6 +2467,31 @@ including a transport skeleton: [`Examples/Reactor`](Examples/Reactor/main.swift
 
 ## Management API (§27)
 
+### What contract 1.77 changes
+
+- **`https` only** and an added, not replacing, custom CA: see [TLS & mutual TLS](#tls--mutual-tls).
+- **Ids in paths are UUIDs** (`8-4-4-4-12`); anything else is refused before a request. The three
+  text parameters (`withdrawScopeConsent(clientID:)`, `deleteMFAMethod(methodID:)`, the export
+  download token) are sent as given.
+- **Second factor.** A change of the account's own factors or provider links on an account with a
+  second factor needs `factorProof:` (`SecondFactorProof.totp` or `.webauthn`, from
+  `webauthnStepUpStart()`); without it the error is an `AuthzError` with `secondFactorRequired`,
+  and the session is as it was. An account without a password sends `stepUpToken:` instead of
+  `currentPassword:`.
+- **`introspect`** reports `cnf` and `permissions`. A token with a `cnf` is not a bearer token.
+- **Tokens and proofs.** ES384 is verified beside EdDSA; DPoP proofs are EdDSA, ES256, ES384 or
+  PS256, with a `jti` of at most 256 bytes.
+- **Mailed links** (§25.4 rule 4). A reset or verification link is
+  `…?tenant_id=<uuid>#token=<token>`; older servers sent `?token=`. The SDK has no helper that
+  parses one: a page of your own reads the fragment first, then the query, and removes both
+  from the address bar.
+- **Reactors** are bounded to 1 MiB and 128 levels, verified over the received bytes, and every
+  delivery is settled (`ReactorTransport.settle`).
+- **Revocation feed.** Polled in the background; set `AxiamConfig(warningHook:)` to hear when it
+  cannot be fetched.
+- Not in this SDK: `validate_token` and its possession helper (gRPC), and a guard that reads a
+  resource id from the request.
+
 ### What contract 1.76 changes
 
 **The two exports return their content** (§27.8), as `Data`, byte for byte. Before, it was dropped.
@@ -2492,7 +2530,7 @@ the mail.
   the first.
 - **Guards:** answer a refused request with a fixed body. An error's message is for your log.
 
-216 operations across 30 namespaces, reached through namespace handles that sit directly on
+218 operations across 30 namespaces, reached through namespace handles that sit directly on
 the client — the form §27.3's Swift row specifies (property, camelCase, `async`):
 
 ```swift

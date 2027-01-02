@@ -42,6 +42,9 @@ helpers, §13 webhook signature verification, and org-wide EdDSA and ES384 JWKS 
 Out of scope for this Swift v1 (documented follow-ups): gRPC transport and §8 AMQP HMAC
 consumption — the contract does not list AMQP for Swift.
 
+Every address is `https` (loopback `http` excepted), and a custom CA is trusted beside the system
+roots. The conformance statement (contract 1.77) is in the README.
+
 ## Topics
 
 ### Client
