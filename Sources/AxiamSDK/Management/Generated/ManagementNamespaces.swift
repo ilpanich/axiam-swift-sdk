@@ -4,7 +4,7 @@
 
 import Foundation
 
-// CONTRACT.md §27 namespace handles — 216 operations across 30 of them.
+// CONTRACT.md §27 namespace handles — 218 operations across 30 of them.
 //
 // §27.2 rule 1: a handle is cheap and stateless. It holds the client and a scope of two
 // optional strings, acquiring one performs no I/O, and every accessor below builds a fresh one
@@ -477,16 +477,24 @@ public struct UsersApi: Sendable {
     /// the target is the caller's OWN account (CONTRACT.md §5.2 rule 4, §27.16 (d)). Given, the
     /// body is exactly `{"current_password": …}`; `nil` sends no body at all, which is what an
     /// administrator acting on another user sends.
+    /// - Parameter stepUpToken: Instead of the password, for an account without one: the token
+    /// of a new sign-in at a linked provider.
+    /// - Parameter factorProof: On the own account with a second factor, its proof, beside the
+    /// password or token (contract 1.77).
     public func deleteMFAMethod(
         userID: String,
         methodID: String,
-        currentPassword: Sensitive<String>? = nil
+        currentPassword: Sensitive<String>? = nil,
+        stepUpToken: Sensitive<String>? = nil,
+        factorProof: SecondFactorProof? = nil
     ) async throws {
         let pathParameters = ["user_id": userID, "method_id": methodID]
         let query: [(String, String)] = []
-        // §27.16 (d): exactly one member when given, and no body at all — so no `Content-Type`
-        // either — when not.
-        let payload = try ManagementCodec.stepUpBody(currentPassword)
+        try client.ensureOpen()
+        // §27.16 (d): the members given, and no body at all — so no `Content-Type` either —
+        // when not.
+        let payload = try ManagementCodec.stepUpBody(
+            currentPassword, stepUpToken: stepUpToken, factorProof: factorProof)
         let data = try await client.managementSend(
             operation: "users.delete_mfa_method",
             method: .delete,
@@ -496,7 +504,7 @@ public struct UsersApi: Sendable {
             body: payload,
             scope: scope,
             implicitTenant: false,
-            carriesPassword: currentPassword != nil)
+            carriesPassword: currentPassword != nil || stepUpToken != nil || factorProof != nil)
         // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
         // server that started sending one does not silently change what this returns.
         _ = data
@@ -512,12 +520,23 @@ public struct UsersApi: Sendable {
     /// the target is the caller's OWN account (CONTRACT.md §5.2 rule 4, §27.16 (d)). Given, the
     /// body is exactly `{"current_password": …}`; `nil` sends no body at all, which is what an
     /// administrator acting on another user sends.
-    public func resetMFA(userID: String, currentPassword: Sensitive<String>? = nil) async throws {
+    /// - Parameter stepUpToken: Instead of the password, for an account without one: the token
+    /// of a new sign-in at a linked provider.
+    /// - Parameter factorProof: On the own account with a second factor, its proof, beside the
+    /// password or token (contract 1.77).
+    public func resetMFA(
+        userID: String,
+        currentPassword: Sensitive<String>? = nil,
+        stepUpToken: Sensitive<String>? = nil,
+        factorProof: SecondFactorProof? = nil
+    ) async throws {
         let pathParameters = ["user_id": userID]
         let query: [(String, String)] = []
-        // §27.16 (d): exactly one member when given, and no body at all — so no `Content-Type`
-        // either — when not.
-        let payload = try ManagementCodec.stepUpBody(currentPassword)
+        try client.ensureOpen()
+        // §27.16 (d): the members given, and no body at all — so no `Content-Type` either —
+        // when not.
+        let payload = try ManagementCodec.stepUpBody(
+            currentPassword, stepUpToken: stepUpToken, factorProof: factorProof)
         let data = try await client.managementSend(
             operation: "users.reset_mfa",
             method: .post,
@@ -527,7 +546,7 @@ public struct UsersApi: Sendable {
             body: payload,
             scope: scope,
             implicitTenant: false,
-            carriesPassword: currentPassword != nil)
+            carriesPassword: currentPassword != nil || stepUpToken != nil || factorProof != nil)
         // A 204 carries no body. The bytes are read and dropped rather than ignored, so a
         // server that started sending one does not silently change what this returns.
         _ = data
@@ -1225,6 +1244,7 @@ public struct RolesApi: Sendable {
     public func assignToUser(roleID: String, body: AssignRoleToUserRequest) async throws {
         let pathParameters = ["role_id": roleID]
         let query: [(String, String)] = []
+        try client.ensureOpen()
         // A local check, before any I/O (PRECHECKS).
         try ManagementChecks.tenantScopeNotEmpty(body)
         let payload = try ManagementCodec.encode(body)
@@ -1298,6 +1318,7 @@ public struct RolesApi: Sendable {
     public func assignToGroup(roleID: String, body: AssignRoleToGroupRequest) async throws {
         let pathParameters = ["role_id": roleID]
         let query: [(String, String)] = []
+        try client.ensureOpen()
         // A local check, before any I/O (PRECHECKS).
         try ManagementChecks.tenantScopeNotEmpty(body)
         let payload = try ManagementCodec.encode(body)
@@ -1437,6 +1458,7 @@ public struct RolesApi: Sendable {
     ) async throws {
         let pathParameters = ["role_id": roleID]
         let query: [(String, String)] = []
+        try client.ensureOpen()
         // A local check, before any I/O (PRECHECKS).
         try ManagementChecks.tenantScopeNotEmpty(body)
         let payload = try ManagementCodec.encode(body)
@@ -4324,6 +4346,7 @@ public struct SamlApi: Sendable {
     public func parseSpMetadata(body: ParseSamlSpMetadata) async throws -> SamlSpMetadataDraft {
         let pathParameters: [String: String] = [:]
         let query: [(String, String)] = []
+        try client.ensureOpen()
         // A local check, before any I/O (PRECHECKS).
         try ManagementChecks.parseSpMetadataExactlyOne(body)
         let payload = try ManagementCodec.encode(body)
@@ -5829,6 +5852,74 @@ public struct AuditApi: Sendable {
         ManagementPager(start: page) { request in
             try await self.listSystem(page: request, actorID: actorID, action: action, outcome: outcome, resourceID: resourceID, from: from, to: to)
         }
+    }
+
+    /// `GET /api/v1/audit-logs/verify`
+    ///
+    /// - Parameter from: The optional `from` query parameter.
+    /// - Parameter to: The optional `to` query parameter.
+    /// - Parameter cursor: The optional `cursor` query parameter.
+    public func verify(
+        from: String? = nil,
+        to: String? = nil,
+        cursor: String? = nil
+    ) async throws -> AuditVerification {
+        let pathParameters: [String: String] = [:]
+        var query: [(String, String)] = []
+        if let from = from {
+            query.append(("from", from))
+        }
+        if let to = to {
+            query.append(("to", to))
+        }
+        if let cursor = cursor {
+            query.append(("cursor", cursor))
+        }
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "audit.verify",
+            method: .get,
+            template: "/api/v1/audit-logs/verify",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        return try ManagementCodec.decode(AuditVerification.self, from: data)
+    }
+
+    /// `GET /api/v1/audit-logs/system/verify`
+    ///
+    /// - Parameter from: The optional `from` query parameter.
+    /// - Parameter to: The optional `to` query parameter.
+    /// - Parameter cursor: The optional `cursor` query parameter.
+    public func verifySystem(
+        from: String? = nil,
+        to: String? = nil,
+        cursor: String? = nil
+    ) async throws -> AuditVerification {
+        let pathParameters: [String: String] = [:]
+        var query: [(String, String)] = []
+        if let from = from {
+            query.append(("from", from))
+        }
+        if let to = to {
+            query.append(("to", to))
+        }
+        if let cursor = cursor {
+            query.append(("cursor", cursor))
+        }
+        let payload: Data? = nil
+        let data = try await client.managementSend(
+            operation: "audit.verify_system",
+            method: .get,
+            template: "/api/v1/audit-logs/system/verify",
+            pathParameters: pathParameters,
+            query: query,
+            body: payload,
+            scope: scope,
+            implicitTenant: false)
+        return try ManagementCodec.decode(AuditVerification.self, from: data)
     }
 
 }

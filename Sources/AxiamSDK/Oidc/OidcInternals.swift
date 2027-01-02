@@ -118,12 +118,26 @@ extension AxiamClient {
         _ pick: (MtlsEndpointAliases) -> String?,
         _ topLevel: String?
     ) throws -> String? {
+        try assertConfiguredIssuer(document.issuer)
         if presentsClientCertificate, let aliases = document.mtlsEndpointAliases,
            let alias = pick(aliases), !alias.isEmpty {
             try Self.assertUsableMtlsAlias(alias, replaces: topLevel)
             return alias
         }
         return topLevel
+    }
+
+    /// §12.3 rule 6 (contract 1.77): where the application configured the expected issuer, a
+    /// document that names another one is refused before any of its endpoints is used. The
+    /// base URL is never the comparand.
+    nonisolated func assertConfiguredIssuer(_ issuer: String) throws {
+        guard let expected = config.expectedIssuer else { return }
+        guard issuer.utf8.elementsEqual(expected.utf8) else {
+            throw AxiamError.network(NetworkError(
+                "the discovery document names another issuer than the configured expectedIssuer; "
+                    + "none of its endpoints was used (CONTRACT.md §12.3 rule 6)",
+                statusCode: 400, isValidation: true))
+        }
     }
 
     /// ``preferredEndpoint(_:_:_:)`` for an always-advertised endpoint.
@@ -203,11 +217,12 @@ extension AxiamClient {
     /// unasked-for identity on the request.
     func oidcFormPost(
         _ endpoint: String,
+        member: String,
         form: [String: String],
         tenantID: String?
     ) async throws -> HTTPResponseData {
         try ensureOpen()
-        let url = try oidcTenantScopedURL(endpoint, tenantID: tenantID)
+        let url = try oidcTenantScopedURL(endpoint, member: member, tenantID: tenantID)
         return try await umaSendAbsolute(
             method: .post,
             url: url,
@@ -225,7 +240,8 @@ extension AxiamClient {
         tenantID: String?
     ) async throws -> TokenResponseWire {
         let endpoint = try preferredEndpoint(document, { $0.tokenEndpoint }, required: document.tokenEndpoint)
-        let response = try await oidcFormPost(endpoint, form: form, tenantID: tenantID)
+        let response = try await oidcFormPost(
+            endpoint, member: "token_endpoint", form: form, tenantID: tenantID)
         guard (200..<300).contains(response.status) else { throw oidcMapGrantError(response) }
         return try oidcDecode(TokenResponseWire.self, response.body, "token response")
     }
@@ -250,8 +266,9 @@ extension AxiamClient {
     /// A slug-only client that passes no explicit `tenantID` therefore fails **client-side,
     /// with no wire call** — the request could not have succeeded, and sending it would leak a
     /// slug into a field the server reads as a UUID.
-    func oidcTenantScopedURL(_ endpoint: String, tenantID: String?) throws -> URL {
+    func oidcTenantScopedURL(_ endpoint: String, member: String, tenantID: String?) throws -> URL {
         let candidate = try requireOidcTenantUUID(tenantID)
+        _ = try TransportURLPolicy.require(endpoint, name: member)
         guard var components = URLComponents(string: endpoint) else {
             throw AxiamError.network(NetworkError("invalid endpoint in the discovery document"))
         }

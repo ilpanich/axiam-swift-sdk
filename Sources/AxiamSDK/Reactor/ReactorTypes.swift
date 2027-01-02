@@ -199,8 +199,15 @@ public struct ReactorDelivery: Sendable {
     public let replyTo: String?
     /// The `correlation_id` basic property.
     public let correlationID: String?
+    /// The broker's delivery tag, or whatever else the transport needs to settle this
+    /// delivery in ``ReactorTransport/settle(_:_:)``. The runtime only hands it back.
+    public let deliveryTag: UInt64?
 
-    public init(body: Data, replyTo: String? = nil, correlationID: String? = nil) {
+    public init(
+        body: Data, replyTo: String? = nil, correlationID: String? = nil,
+        deliveryTag: UInt64? = nil
+    ) {
+        self.deliveryTag = deliveryTag
         self.body = body
         self.replyTo = replyTo
         self.correlationID = correlationID
@@ -216,6 +223,23 @@ public protocol ReactorTransport: Sendable {
     func nextDelivery() async throws -> ReactorDelivery?
     /// Publish a signed reply. `destination` is the delivery's `replyTo`.
     func publishReply(destination: String, correlationID: String, body: Data) async throws
+    /// Settle a delivery (§22.3): called exactly once for each one ``nextDelivery()``
+    /// returned. A transport that consumes with manual acknowledgement implements this;
+    /// for ``ReactorSettlement/reject`` it nacks or rejects with `requeue = false`. The
+    /// default does nothing, which suits only a transport that acknowledges on delivery.
+    func settle(_ delivery: ReactorDelivery, _ settlement: ReactorSettlement) async throws
+}
+
+extension ReactorTransport {
+    public func settle(_ delivery: ReactorDelivery, _ settlement: ReactorSettlement) async throws {}
+}
+
+/// How a delivery ends (``ReactorTransport/settle(_:_:)``).
+public enum ReactorSettlement: Sendable, Equatable {
+    /// Done: it was answered, or the handler abstained.
+    case acknowledge
+    /// Refused or failed: drop it, never requeue it.
+    case reject
 }
 
 // MARK: - §22.3 verification outcomes

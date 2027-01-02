@@ -77,6 +77,7 @@ let package = Package(
             resources: [
                 .copy("Support/reactor_v2_reference_vectors.json"),
                 .copy("Support/webhook-signature-vectors.json"),
+                .copy("Support/conformance-vectors.json"),
             ],
             // Every target in this manifest is in Swift 6 language mode, this one
             // included. The test target was the last holdout — 48 strict-concurrency

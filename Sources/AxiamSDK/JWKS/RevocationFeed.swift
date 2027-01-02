@@ -25,8 +25,10 @@ import Crypto
 /// It is NOT a control, and every rule below follows from that:
 ///
 /// - **Default off.** Nothing polls unless a caller constructs one and attaches it.
-/// - **Never on the request path.** ``isRevoked(_:)`` answers from the cached set and, at
-///   most, refreshes a set the *next* caller sees.
+/// - **Never on the request path.** ``isRevoked(_:)`` answers from the held set and, when a
+///   poll is due, starts one in the background (one at a time). Only before the first attempt
+///   has ended do callers wait, all on that one fetch, no longer than its timeout.
+/// - **A held set ages out** after the document's `ttl`, counted from the last good fetch.
 /// - **Never fail closed.** An unreachable feed, a non-`200`, a body that does not parse, an
 ///   `alg` this build does not know — every one of them behaves exactly as no feed at all.
 ///   Not as an empty list: an empty list asserts that nothing has been revoked, which is a
@@ -83,7 +85,17 @@ public actor RevocationFeed {
     private struct FeedDocument: Decodable {
         let alg: String?
         let revoked: [String]?
+        let ttl: Double?
     }
+
+    /// Why a poll gave nothing, as the warning names it.
+    private struct Unusable: Error {
+        let reason: String
+    }
+
+    /// The fetch's own timeout (§10.4 rule 2: recommended 5 s, at most 10 s).
+    static let fetchTimeout: TimeInterval = 5
+    private static let failuresBeforeReport = 3
 
     private let transport: HTTPTransport
     private let url: URL
@@ -95,6 +107,11 @@ public actor RevocationFeed {
     private var entries: Set<String>?
 
     private var lastAttempt: Date?
+    private var firstAttemptEnded = false
+    /// When the held set ends, from its document's `ttl`.
+    private var entriesExpireAt: Date?
+    private var failures = 0
+    private let warning: @Sendable (String) -> Void
 
     /// The fetch under way, which every caller that needs one shares.
     private var flight: Task<Void, Never>?
@@ -114,13 +131,16 @@ public actor RevocationFeed {
     ///   - pollInterval: how long a fetched set is served before a refetch is attempted.
     ///     Clamped **up** to ``minPollInterval`` rather than refused; `nil` means
     ///     ``defaultPollInterval``.
-    ///   - requestTimeout: the per-fetch timeout.
+    ///   - requestTimeout: the per-fetch timeout, held to ``fetchTimeout``.
+    ///   - warning: told once after three failed polls in a row, and once on the next success.
     init(
         transport: HTTPTransport,
         baseURL: URL,
         pollInterval: TimeInterval? = nil,
-        requestTimeout: TimeInterval = 30
+        requestTimeout: TimeInterval = 5,
+        warning: @escaping @Sendable (String) -> Void = { _ in }
     ) {
+        self.warning = warning
         self.transport = transport
         // `feedPath` carries the leading slash the contract and every other SDK spell it
         // with; `appendingPathComponent` wants a bare component, and would otherwise produce
@@ -130,7 +150,7 @@ public actor RevocationFeed {
         )
         let requested = pollInterval ?? Self.defaultPollInterval
         self.pollInterval = Swift.max(requested, Self.minPollInterval)
-        self.requestTimeout = requestTimeout
+        self.requestTimeout = Swift.min(requestTimeout, Self.fetchTimeout)
     }
 
     /// The feed document's URL, for diagnostics.
@@ -168,75 +188,88 @@ public actor RevocationFeed {
     ///   which is never matched (§10.4 rule 6).
     public func isRevoked(_ sid: String?) async -> Bool {
         guard let sid, !sid.isEmpty else { return false }
-        await refreshIfStale()
+        startIfDue()
+        // The one wait: until a first attempt has ended there is nothing to answer from.
+        if !firstAttemptEnded, let flight { await flight.value }
+        if let entriesExpireAt, currentDate() >= entriesExpireAt {
+            entries = nil
+            self.entriesExpireAt = nil
+        }
         guard let entries else { return false }
         return entries.contains(Self.entry(for: sid))
     }
 
-    /// Fetches now, whatever the interval says. For tests, and for a caller that wants the
-    /// first poll to have happened before it starts serving.
+    /// Fetches now, whatever the interval says, and waits for it. For tests, and for a caller
+    /// that wants the first poll to have happened before it starts serving. Joins a poll that
+    /// is already running.
     public func refresh() async {
-        if let flight { return await flight.value }
-        // Recorded before the fetch: whoever arrives while it runs does not start another.
-        lastAttempt = currentDate()
-        let task = Task { await self.fetchAndStore() }
-        flight = task
-        await task.value
+        await (flight ?? start()).value
     }
 
-    private func fetchAndStore() async {
-        let fetched = await fetch()
-        flight = nil
-        if let fetched {
-            entries = fetched
+    /// The flight belongs to the feed: a caller that is cancelled stops neither it nor the
+    /// others who wait for it.
+    private func start() -> Task<Void, Never> {
+        // Recorded before the fetch: whoever arrives while it runs does not start another.
+        let started = currentDate()
+        lastAttempt = started
+        let task = Task { await self.fetchAndStore(startedAt: started) }
+        flight = task
+        return task
+    }
+
+    private func fetchAndStore(startedAt: Date) async {
+        do {
+            let fetched = try await fetch()
+            entries = fetched.entries
+            entriesExpireAt = fetched.ttl.map { startedAt.addingTimeInterval($0) }
+            if failures >= Self.failuresBeforeReport {
+                warning("revocation feed: loading again after \(failures) failed polls")
+            }
+            failures = 0
+        } catch {
+            // The previous set stays until its `ttl`: a blip must not un-revoke a session
+            // the guard already knows about.
+            failures += 1
+            if failures == Self.failuresBeforeReport {
+                let reason = (error as? Unusable)?.reason ?? "the request failed"
+                warning("revocation feed: \(failures) failed polls in a row (\(reason))")
+            }
         }
-        // On failure the previous set is deliberately left in place: a blip must not
-        // un-revoke a session the guard already knows about.
+        firstAttemptEnded = true
+        flight = nil
     }
 
     private func currentDate() -> Date { now?() ?? Date() }
 
-    /// Refetches if the poll interval has elapsed since the last **attempt**.
+    /// Starts a poll if the interval has elapsed since the last **attempt** and none runs.
     ///
     /// Attempt, not success: a feed that is down must not be retried on every request, which
     /// would put the request path back on the network — the cost §10.4 exists to avoid.
-    private func refreshIfStale() async {
-        if let flight { return await flight.value }
+    private func startIfDue() {
+        guard flight == nil else { return }
         // A negative age (the clock was stepped back) is not fresh.
         if let lastAttempt, (0..<pollInterval).contains(currentDate().timeIntervalSince(lastAttempt)) {
             return
         }
-        await refresh()
+        _ = start()
     }
 
-    /// Performs one fetch. `nil` for every kind of failure, which the caller treats
-    /// identically — see the type's documentation on why "unusable" must not collapse into
-    /// "empty".
-    private func fetch() async -> Set<String>? {
-        let response: HTTPResponseData
-        do {
-            response = try await transport.execute(
-                HTTPRequestSpec(method: .get, url: url, headers: [], body: nil),
-                timeout: requestTimeout
-            )
-        } catch {
-            return nil
-        }
+    /// Performs one fetch. Every kind of failure is thrown, and the caller treats them all
+    /// alike — see the type's documentation on why "unusable" must not collapse into "empty".
+    private func fetch() async throws -> (entries: Set<String>, ttl: Double?) {
+        let response = try await transport.execute(
+            HTTPRequestSpec(method: .get, url: url, headers: [], body: nil),
+            timeout: requestTimeout, maxBodyBytes: Self.maxBodyBytes)
 
-        guard response.status == 200 else { return nil }
-        guard response.body.count <= Self.maxBodyBytes else { return nil }
+        guard response.status == 200 else { throw Unusable(reason: "HTTP \(response.status)") }
+        guard response.body.count <= Self.maxBodyBytes,
+              let document = try? JSONDecoder().decode(FeedDocument.self, from: response.body),
+              document.alg == Self.supportedAlg,
+              let revoked = document.revoked,
+              // The WHOLE set, not a truncation — see `maxEntries`.
+              revoked.count <= Self.maxEntries
+        else { throw Unusable(reason: "not a usable feed document") }
 
-        guard let document = try? JSONDecoder().decode(FeedDocument.self, from: response.body)
-        else { return nil }
-
-        guard let alg = document.alg, alg == Self.supportedAlg else { return nil }
-        guard let revoked = document.revoked else { return nil }
-
-        guard revoked.count <= Self.maxEntries else {
-            // The WHOLE set, not a truncation — see `maxEntries`.
-            return nil
-        }
-
-        return Set(revoked.filter { !$0.isEmpty })
+        return (Set(revoked.filter { !$0.isEmpty }), document.ttl)
     }
 }

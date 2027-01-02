@@ -113,11 +113,13 @@ extension AxiamClient {
         federationConfigID: String,
         redirectURI: String,
         currentPassword: Sensitive<String>,
-        invitationToken: Sensitive<String>? = nil
+        invitationToken: Sensitive<String>? = nil,
+        factorProof: SecondFactorProof? = nil
     ) async throws -> ProviderLinkStart {
         try await startLink(
             "startProviderLink", federationConfigID: federationConfigID, redirectURI: redirectURI,
-            proof: .password(currentPassword), invitationToken: invitationToken)
+            proof: .password(currentPassword), invitationToken: invitationToken,
+            factorProof: factorProof)
     }
 
     /// ``startProviderLink(federationConfigID:redirectURI:currentPassword:invitationToken:)`` with
@@ -127,11 +129,13 @@ extension AxiamClient {
         federationConfigID: String,
         redirectURI: String,
         proof: LinkProof,
-        invitationToken: Sensitive<String>? = nil
+        invitationToken: Sensitive<String>? = nil,
+        factorProof: SecondFactorProof? = nil
     ) async throws -> ProviderLinkStart {
         try await startLink(
             "startProviderLinkWithProof", federationConfigID: federationConfigID,
-            redirectURI: redirectURI, proof: proof, invitationToken: invitationToken)
+            redirectURI: redirectURI, proof: proof, invitationToken: invitationToken,
+            factorProof: factorProof)
     }
 
     private func startLink(
@@ -139,16 +143,20 @@ extension AxiamClient {
         federationConfigID: String,
         redirectURI: String,
         proof: LinkProof,
-        invitationToken: Sensitive<String>?
+        invitationToken: Sensitive<String>?,
+        factorProof: SecondFactorProof?
     ) async throws -> ProviderLinkStart {
         try ensureOpen()
         try requireLinkSession(operation)
-        let body = try federationLinkEncode(StartFederationLinkBody(
-            federation_config_id: federationConfigID,
-            redirect_uri: redirectURI,
-            current_password: proof.currentPassword?.wrapped,
-            step_up_token: proof.stepUpToken?.wrapped,
-            invitation_token: invitationToken?.wrapped))
+        let body = try StepUpMembers.adding(
+            factorProof: factorProof,
+            to: try federationLinkEncode(StartFederationLinkBody(
+                federation_config_id: federationConfigID,
+                redirect_uri: redirectURI,
+                current_password: proof.currentPassword?.wrapped,
+                step_up_token: proof.stepUpToken?.wrapped,
+                invitation_token: invitationToken?.wrapped)),
+            operation: operation)
         let http = try await federationLinkSend(.post, FederationLinkPath.start, body: body)
         guard http.status == 200 else { throw federationLinkError(http, operation) }
         return try federationLinkDecode(StartFederationLinkWire.self, http, operation).value
@@ -172,13 +180,15 @@ extension AxiamClient {
     ///   turned into an unlink and re-link). Exactly one request, never retried.
     public func completeProviderLink(
         state: String,
-        code: Sensitive<String>
+        code: Sensitive<String>,
+        callbackConfigID: String? = nil,
+        iss: String? = nil
     ) async throws -> ProviderLinkResult {
         let operation = "completeProviderLink"
         try ensureOpen()
         try requireLinkSession(operation)
         let body = try federationLinkEncode(CompleteFederationLinkBody(
-            state: state, code: code.wrapped))
+            state: state, code: code.wrapped, callback_config_id: callbackConfigID, iss: iss))
         let http = try await federationLinkSend(.post, FederationLinkPath.complete, body: body)
         guard http.status == 200 else { throw federationLinkError(http, operation) }
         return try federationLinkDecode(FederationLinkResultWire.self, http, operation).value
@@ -201,25 +211,37 @@ extension AxiamClient {
     ///   ``ManagementFailure/conflict``: it is the account's last way in — set a password, add a
     ///   passkey or link another provider first). Exactly one request, never retried. The
     ///   account holder is mailed on success.
-    public func unlinkProvider(linkID: String, currentPassword: Sensitive<String>) async throws {
-        try await unlink("unlinkProvider", linkID: linkID, proof: .password(currentPassword))
+    public func unlinkProvider(
+        linkID: String, currentPassword: Sensitive<String>, factorProof: SecondFactorProof? = nil
+    ) async throws {
+        try await unlink(
+            "unlinkProvider", linkID: linkID, proof: .password(currentPassword),
+            factorProof: factorProof)
     }
 
     /// ``unlinkProvider(linkID:currentPassword:)`` with a `proof` of either kind (§38.1 rule 15).
-    public func unlinkProviderWithProof(linkID: String, proof: LinkProof) async throws {
-        try await unlink("unlinkProviderWithProof", linkID: linkID, proof: proof)
+    public func unlinkProviderWithProof(
+        linkID: String, proof: LinkProof, factorProof: SecondFactorProof? = nil
+    ) async throws {
+        try await unlink(
+            "unlinkProviderWithProof", linkID: linkID, proof: proof, factorProof: factorProof)
     }
 
-    private func unlink(_ operation: String, linkID: String, proof: LinkProof) async throws {
+    private func unlink(
+        _ operation: String, linkID: String, proof: LinkProof, factorProof: SecondFactorProof?
+    ) async throws {
         try ensureOpen()
-        guard UUID(uuidString: linkID) != nil else {
+        guard UUIDText.isHyphenated(linkID) else {
             throw ManagementChecks.refusal(
                 operation, "linkID must be a link's UUID (CONTRACT.md §38); no request was sent")
         }
         try requireLinkSession(operation)
-        let body = try federationLinkEncode(UnlinkFederationLinkBody(
-            current_password: proof.currentPassword?.wrapped,
-            step_up_token: proof.stepUpToken?.wrapped))
+        let body = try StepUpMembers.adding(
+            factorProof: factorProof,
+            to: try federationLinkEncode(UnlinkFederationLinkBody(
+                current_password: proof.currentPassword?.wrapped,
+                step_up_token: proof.stepUpToken?.wrapped)),
+            operation: operation)
         let http = try await federationLinkSend(
             .delete, FederationLinkPath.link(linkID.lowercased()), body: body)
         guard http.status == 204 || http.status == 200 else {
@@ -255,11 +277,15 @@ extension AxiamClient {
     /// provider and try again; for `sign_in_time_missing`, use another linked provider or a
     /// password. Exactly one request.
     public func completeProviderLinkStepUp(
-        state: String, code: Sensitive<String>
+        state: String, code: Sensitive<String>,
+        callbackConfigID: String? = nil, iss: String? = nil
     ) async throws -> ProviderLinkStepUp {
+        var body = ["state": state, "code": code.wrapped]
+        body["callback_config_id"] = callbackConfigID
+        body["iss"] = iss
         let wire = try await linkCall(
-            "completeProviderLinkStepUp", FederationLinkPath.stepUpComplete,
-            ["state": state, "code": code.wrapped], as: LinkStepUpWire.self)
+            "completeProviderLinkStepUp", FederationLinkPath.stepUpComplete, body,
+            as: LinkStepUpWire.self)
         return ProviderLinkStepUp(
             stepUpToken: Sensitive(wire.step_up_token), expiresInSecs: wire.expires_in_secs)
     }
@@ -305,14 +331,15 @@ extension AxiamClient {
     /// proof, and the offer can still be used; so it can after `409`
     /// `signed_in_to_another_account`. `401` `link_offer_invalid` ends it. Exactly one request.
     public func acceptProviderLinkOffer(
-        _ offer: Sensitive<String>, proof: LinkProof? = nil
+        _ offer: Sensitive<String>, proof: LinkProof? = nil,
+        factorProof: SecondFactorProof? = nil
     ) async throws -> ProviderLinkResult {
         var body = ["offer": offer.wrapped]
         body["current_password"] = proof?.currentPassword?.wrapped
         body["step_up_token"] = proof?.stepUpToken?.wrapped
         return try await linkCall(
             "acceptProviderLinkOffer", FederationLinkPath.offerComplete, body,
-            as: FederationLinkResultWire.self
+            factorProof: factorProof, as: FederationLinkResultWire.self
         ).value
     }
 
@@ -321,12 +348,16 @@ extension AxiamClient {
     /// One `POST` of string members that answers `200` with a `T`.
     func linkCall<T: Decodable>(
         _ operation: String, _ path: String, _ body: [String: String], needsSession: Bool = true,
-        as type: T.Type
+        factorProof: SecondFactorProof? = nil, as type: T.Type
     ) async throws -> T {
         try ensureOpen()
         if needsSession { try requireLinkSession(operation) }
         let http = try await federationLinkSend(
-            .post, path, body: try federationLinkEncode(body), needsSession: needsSession)
+            .post, path,
+            body: try StepUpMembers.adding(
+                factorProof: factorProof, to: try federationLinkEncode(body),
+                operation: operation),
+            needsSession: needsSession)
         guard http.status == 200 else { throw federationLinkError(http, operation) }
         return try federationLinkDecode(type, http, operation)
     }
@@ -363,11 +394,11 @@ extension AxiamClient {
     func federationLinkError(_ http: HTTPResponseData, _ operation: String) -> AxiamError {
         let errBody = try? JSONDecoder().decode(ErrorBody.self, from: http.body)
         let detail = errBody?.message ?? errBody?.error ?? "HTTP \(http.status)"
-        return ErrorMapper.withLinkDetails(ErrorMapper.mapManagement(
+        return ErrorMapper.withStepUp(ErrorMapper.withLinkDetails(ErrorMapper.mapManagement(
             status: http.status,
             message: "\(operation) failed: \(detail)",
             action: errBody?.action,
-            resourceID: errBody?.resource_id), errBody)
+            resourceID: errBody?.resource_id), errBody), status: http.status, errBody)
     }
 
     func federationLinkEncode<T: Encodable>(_ value: T) throws -> Data {
@@ -409,6 +440,8 @@ struct StartFederationLinkBody: Encodable {
 struct CompleteFederationLinkBody: Encodable {
     let state: String
     let code: String
+    let callback_config_id: String?
+    let iss: String?
 }
 
 struct UnlinkFederationLinkBody: Encodable {

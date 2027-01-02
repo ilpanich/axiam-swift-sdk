@@ -248,6 +248,13 @@ public struct IntrospectionResult: Sendable, Equatable {
     public let audience: String?
     public let issuer: String?
     public let jwtID: String?
+    /// The key the token is bound to (contract 1.77). **A token with a `cnf` is not a bearer
+    /// token**: accept it only with proof of that key, and refuse one whose `cnf` names nothing
+    /// you can check (§10.1 rule 9). `nil` when the response carries none; `{}` is not `nil`.
+    public let cnf: CnfClaim?
+    /// What a UMA requesting-party token grants (contract 1.77). `nil` when the response
+    /// carries none; an empty list is not `nil`.
+    public let permissions: [UmaRptPermission]?
 }
 
 /// `POST /api/v1/auth/federation/oidc/start` (§12.1) — where to send the user agent for
@@ -345,6 +352,8 @@ struct IntrospectionWire: Decodable {
     let aud: String?
     let iss: String?
     let jti: String?
+    let cnf: CnfClaim?
+    let permissions: ManagementJSON?
 }
 
 struct SsoStartWire: Decodable {

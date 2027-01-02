@@ -157,12 +157,128 @@ public enum ReactorProtocol {
 
     // MARK: - §22.3 verification
 
-    /// Verify one delivery body against §22.3, in order: `key_version` before
-    /// anything else about the body is considered; then the MAC over the body
-    /// with `hmac_signature` set to **null**; then freshness in both directions;
-    /// then the nonce. Identity and registry membership come after the MAC —
-    /// neither is cryptography, and spending them on unauthenticated bytes tells
-    /// an unauthenticated party what this reactor accepts.
+    // MARK: - §22.3 limits and framing
+
+    /// §22.3 (contract 1.77): the largest body that is looked at.
+    static let maxBodyBytes = 1_048_576
+    /// §22.3 (contract 1.77): the event object is level 1.
+    static let maxDepth = 128
+
+    /// Whether `body` nests deeper than ``maxDepth``. A loop, not a recursion, and it runs
+    /// before anything is parsed or hashed.
+    private static func nestsTooDeeply(_ body: [UInt8]) -> Bool {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for byte in body {
+            if inString {
+                if escaped {
+                    escaped = false
+                } else if byte == UInt8(ascii: "\\") {
+                    escaped = true
+                } else if byte == UInt8(ascii: "\"") {
+                    inString = false
+                }
+                continue
+            }
+            switch byte {
+            case UInt8(ascii: "\""): inString = true
+            case UInt8(ascii: "{"), UInt8(ascii: "["):
+                depth += 1
+                if depth > maxDepth { return true }
+            case UInt8(ascii: "}"), UInt8(ascii: "]"): depth -= 1
+            default: break
+            }
+        }
+        return false
+    }
+
+    /// §22.2 (contract 1.77): whether the MAC at the end of the RECEIVED bytes is the MAC of
+    /// those bytes with its value, quotes included, replaced by `null`.
+    private static func hasValidSignature(_ body: [UInt8], key: Sensitive<Data>) -> Bool {
+        let member = Array(",\"hmac_signature\":".utf8)
+        let tail = 64 + 3  // quote, 64 hex digits, quote, brace
+        guard body.count >= member.count + tail else { return false }
+        let value = body.count - tail
+        guard body[(value - member.count)..<value].elementsEqual(member),
+              body[value] == UInt8(ascii: "\""),
+              body[body.count - 2] == UInt8(ascii: "\""),
+              body[body.count - 1] == UInt8(ascii: "}")
+        else { return false }
+        let presented = Array(body[(value + 1)..<(body.count - 2)])
+        var signed = Data(body[..<value])
+        signed.append(contentsOf: Array("null}".utf8))
+        var mac = HMAC<SHA256>(key: SymmetricKey(data: key.wrapped))
+        mac.update(data: signed)
+        let expected = Array(mac.finalize()).map { String(format: "%02x", $0) }.joined()
+        // Constant-time. Never `==` on the hex strings.
+        return ConstantTime.equals(presented, Array(expected.utf8))
+    }
+
+    /// The top-level members of a JSON object that has already parsed: where each value
+    /// stands in `body`. `nil` when a name occurs twice, which a decoder would silently
+    /// resolve to one of the two.
+    private static func topLevelMembers(_ body: [UInt8]) -> [[UInt8]: Range<Int>]? {
+        var at = 0
+        func skipSpace() {
+            while at < body.count, [0x20, 0x09, 0x0A, 0x0D].contains(body[at]) { at += 1 }
+        }
+        func skipString() {
+            at += 1
+            while at < body.count, body[at] != UInt8(ascii: "\"") {
+                at += body[at] == UInt8(ascii: "\\") ? 2 : 1
+            }
+            at += 1
+        }
+        var members: [[UInt8]: Range<Int>] = [:]
+        skipSpace()
+        guard at < body.count, body[at] == UInt8(ascii: "{") else { return nil }
+        at += 1
+        while true {
+            skipSpace()
+            guard at < body.count else { return nil }
+            if body[at] == UInt8(ascii: "}") { return members }
+            let nameStart = at
+            skipString()
+            guard at <= body.count,
+                  let name = try? JSONSerialization.jsonObject(
+                    with: Data(body[nameStart..<at]), options: [.fragmentsAllowed]) as? String
+            else { return nil }
+            skipSpace()
+            at += 1  // ':'
+            skipSpace()
+            let valueStart = at
+            var depth = 0
+            while at < body.count {
+                let byte = body[at]
+                if byte == UInt8(ascii: "\"") {
+                    skipString()
+                    continue
+                }
+                if byte == UInt8(ascii: "{") || byte == UInt8(ascii: "[") {
+                    depth += 1
+                } else if byte == UInt8(ascii: "}") || byte == UInt8(ascii: "]") {
+                    if depth == 0 { break }
+                    depth -= 1
+                } else if byte == UInt8(ascii: ","), depth == 0 {
+                    break
+                }
+                at += 1
+            }
+            guard at < body.count,
+                  members.updateValue(valueStart..<at, forKey: Array(name.utf8)) == nil
+            else { return nil }
+            if body[at] == UInt8(ascii: ",") { at += 1 }
+        }
+    }
+
+    // MARK: - §22.3 verification
+
+    /// Verify one delivery body against §22.3, in order: its size (1 MiB) and depth (128
+    /// levels); the MAC over the RECEIVED bytes, which must end with
+    /// `,"hmac_signature":"<64 lowercase hex>"}` (§22.2); one decoding into an object with no
+    /// member name twice and an object `payload`; `key_version`; the tenant; freshness in both
+    /// directions; the nonce. Nothing is decoded before the MAC has passed.
     ///
     /// - Parameter seenNonces: a set carried across deliveries. Pass `nil` to
     ///   skip replay dedup — a real reactor keeps one for its whole lifetime, and
@@ -178,70 +294,44 @@ public enum ReactorProtocol {
         seenNonces: inout [String: Date]
     ) throws -> Result<ReactorEvent, ReactorRefusal> {
         try requireSigningKey(signingKey)
-        guard let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
-            return .failure(.malformed)
-        }
+        guard body.count <= maxBodyBytes else { return .failure(.malformed) }
+        let bytes = [UInt8](body)
+        guard !nestsTooDeeply(bytes) else { return .failure(.malformed) }
+        guard hasValidSignature(bytes, key: signingKey) else { return .failure(.badSignature) }
 
-        // 1. key_version, before anything else about the body is considered.
+        guard String(bytes: bytes, encoding: .utf8) != nil,
+              let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let members = topLevelMembers(bytes),
+              root["payload"] is [String: Any],
+              let payloadRange = members[Array("payload".utf8)],
+              let payloadJSON = String(bytes: bytes[payloadRange], encoding: .utf8)
+        else { return .failure(.malformed) }
+
         guard let version = root["key_version"] as? Int, version >= keyVersion else {
             return .failure(.keyVersionTooOld)
         }
-
-        // Every field the canonical form reads has to be there before it reads
-        // them; a body missing one is malformed, not badly signed, and saying
-        // "bad signature" would send an operator looking at the wrong key.
         guard let tenantID = root["tenant_id"] as? String,
               let eventName = root["event"] as? String,
               let correlationID = root["correlation_id"] as? String,
               let nonce = root["nonce"] as? String,
               let issuedAtText = root["issued_at"] as? String,
-              let timeoutMilliseconds = root["timeout_ms"] as? Int,
-              let payload = root["payload"]
+              let timeoutMilliseconds = root["timeout_ms"] as? Int
         else { return .failure(.malformed) }
-
-        // 2. The MAC, over the body with hmac_signature set to null.
-        guard let presented = root["hmac_signature"] as? String else {
-            return .failure(.badSignature)
-        }
-        // `payload` is re-emitted with sorted keys. That is safe here and ONLY
-        // here: the server's payload map is a BTreeMap, so its keys are already
-        // in byte order. Everything else is hand-ordered because the top-level
-        // order is the server's STRUCT DECLARATION order, which no encoder will
-        // reproduce.
-        guard let payloadData = try? JSONSerialization.data(
-                withJSONObject: payload, options: [.sortedKeys, .withoutEscapingSlashes]),
-              let payloadJSON = String(data: payloadData, encoding: .utf8)
-        else { return .failure(.malformed) }
-
-        var canonical = "{"
-        canonical += "\"tenant_id\":\(quoted(tenantID)),"
-        canonical += "\"event\":\(quoted(eventName)),"
-        canonical += "\"correlation_id\":\(quoted(correlationID)),"
-        canonical += "\"payload\":\(payloadJSON),"
-        canonical += "\"timeout_ms\":\(timeoutMilliseconds),"
-        canonical += "\"key_version\":\(version),"
-        canonical += "\"nonce\":\(quoted(nonce)),"
-        canonical += "\"issued_at\":\(quoted(issuedAtText)),"
-        canonical += "\"hmac_signature\":null}"
-
-        let expected = hmacHex(key: signingKey, over: canonical)
-        // Constant-time. Never `==` on the hex strings.
-        guard ConstantTime.equals(Array(presented.utf8), Array(expected.utf8)) else {
-            return .failure(.badSignature)
+        guard tenantID.utf8.elementsEqual(expectedTenantID.utf8) else {
+            return .failure(.tenantMismatch)
         }
 
-        // 3. Freshness, in BOTH directions.
+        // Freshness, in BOTH directions.
         guard let issuedAt = ReactorTime.parse(issuedAtText) else { return .failure(.malformed) }
         let drift = now.timeIntervalSince1970 - issuedAt.timeIntervalSince1970
         guard abs(drift) <= Double(freshnessSkewSeconds) else { return .failure(.stale) }
 
-        // 4. The nonce, against the seen-set.
+        // The nonce, against the seen-set.
         // `>=`: at its expiry instant the delivery can still pass the freshness check above.
         seenNonces = seenNonces.filter { $0.value >= now }
         if seenNonces[nonce] != nil { return .failure(.replay) }
         seenNonces[nonce] = now.addingTimeInterval(Double(freshnessSkewSeconds) * 2)
 
-        guard tenantID == expectedTenantID else { return .failure(.tenantMismatch) }
         guard let event = ReactorEventName(rawValue: eventName) else {
             // Also how §22.7's exclusion refuses: those operations are in no
             // registry, so a delivery naming one never reaches a handler.

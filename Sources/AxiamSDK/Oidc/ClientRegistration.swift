@@ -376,7 +376,7 @@ extension AxiamClient {
                 "is not at the configured AXIAM origin (scheme, host and port must match the "
                     + "client's base URL)")
         }
-        if scheme == "http", !Self.isLoopbackHost(baseHost) {
+        if scheme == "http", !TransportURLPolicy.isLoopbackHost(baseHost) {
             throw refuse("must be https unless the base URL is http on a loopback host")
         }
         return url
@@ -392,12 +392,6 @@ extension AxiamClient {
         }
     }
 
-    /// `localhost`, `127.0.0.1` or `::1` — the hosts on which plain `http` is a development
-    /// deployment rather than a downgrade.
-    static func isLoopbackHost(_ host: String) -> Bool {
-        let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
-        return bare == "localhost" || bare == "127.0.0.1" || bare == "::1"
-    }
 
     private func decodeRegistration(
         _ response: HTTPResponseData,

@@ -140,6 +140,40 @@ final class UmaTests: XCTestCase {
         XCTAssertNil(headers["cookie"])
     }
 
+    /// §20.2 rule 1: with a session in the jar, the server still sees the PAT and nothing of it.
+    func testASignedInClientSendsThePATOnly() async throws {
+        let transport = GateTransport()
+        let login = #"""
+            {"user": {"id": "u1", "username": "a", "email": "a@b.c", "tenant_id": "t1"},
+            "session_id": "s1", "expires_in": 900}
+            """#
+        transport.answer(
+            "/auth/login",
+            .body(200, login, [("Set-Cookie", "axiam_access=a; Path=/"), ("X-CSRF-Token", "x")]))
+        transport.answer(
+            "/.well-known/uma2-configuration",
+            .body(200, #"""
+                {"issuer": "https://api.test",
+                "token_endpoint": "https://api.test/oauth2/token",
+                "resource_registration_endpoint": "https://api.test/uma2/rreg/resource_set",
+                "permission_endpoint": "https://api.test/uma2/perm"}
+                """#, []))
+        transport.answer("/uma2/rreg/resource_set", .body(200, "[]", []))
+        let client = AxiamClient(
+            config: try AxiamConfig(
+                baseURL: URL(string: "https://api.test")!, tenantID: Self.tenantUUID,
+                orgSlug: "acme"),
+            transport: transport)
+        _ = try await client.login(email: "a@b.c", password: "p")
+
+        _ = try await client.umaListResources(pat: Sensitive(Self.pat))
+
+        let path = "/uma2/rreg/resource_set"
+        XCTAssertEqual(transport.header("Authorization", last: path), "Bearer \(Self.pat)")
+        XCTAssertNil(transport.header("Cookie", last: path))
+        XCTAssertNil(transport.header("X-CSRF-Token", last: path))
+    }
+
     func testAnEmptyPATIsRefusedClientSideWithNoWireCall() async throws {
         let transport = UmaTransport()
         let client = try makeClient(transport)

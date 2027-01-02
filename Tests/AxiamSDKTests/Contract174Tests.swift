@@ -201,7 +201,7 @@ final class Contract174Tests: XCTestCase {
 
     func testResolveLockReportSendsTheOutcomeAndDecodesOpenly() async throws {
         let report = """
-            {"id":"r1","tenant_id":"t1","user_id":"u1","change_id":"c1",
+            {"id":"eeeeeeee-0000-4000-8000-000000000001","tenant_id":"t1","user_id":"u1","change_id":"c1",
              "old_email":"old@example.com","new_email":"new@example.com",
              "changed_at":"2026-12-21T00:00:00Z","reported_at":"2026-12-21T00:00:00Z",
              "status":"escalated","previous_address_restored":true,"lock_incomplete":false,
@@ -211,12 +211,12 @@ final class Contract174Tests: XCTestCase {
             (status: 200, body: #"{"report":\#(report),"account_status":"Active","password_reset_sent":true}"#),
         ])
         let response = try await client.users.resolveLockReport(
-            reportID: "r1",
+            reportID: "eeeeeeee-0000-4000-8000-000000000001",
             body: UnlockRequest(outcome: .restorePrevious, resolutionNote: "called the user"))
 
         let sent = try XCTUnwrap(transport.last)
         XCTAssertEqual(sent.method, "POST")
-        XCTAssertTrue(sent.path.hasSuffix("/api/v1/account-lock-reports/r1/unlock"))
+        XCTAssertTrue(sent.path.hasSuffix("/api/v1/account-lock-reports/eeeeeeee-0000-4000-8000-000000000001/unlock"))
         XCTAssertEqual(sent.jsonBody?["outcome"] as? String, "restore_previous")
         XCTAssertEqual(sent.jsonBody?["resolution_note"] as? String, "called the user")
         XCTAssertTrue(response.passwordResetSent)

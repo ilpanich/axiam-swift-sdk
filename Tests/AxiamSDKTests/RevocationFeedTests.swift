@@ -1,4 +1,5 @@
 import Foundation
+import NIOSSL
 import XCTest
 
 @testable import AxiamSDK
@@ -265,7 +266,14 @@ final class RevocationFeedTests: XCTestCase {
                 XCTFail("a failed poll must not un-revoke a known session")
             } catch is AuthError {}
 
-            XCTAssertEqual(server.state.count("feed"), 2)
+            // §10.4 rule 2 (contract 1.77): that verification started the second poll and did
+            // not wait for it. `refresh` joins it.
+            await client.revocationFeed?.refresh()
+            XCTAssertGreaterThanOrEqual(server.state.count("feed"), 2)
+            do {
+                _ = try await self.authenticate(client, jwt)
+                XCTFail("a failed poll must not un-revoke a known session")
+            } catch is AuthError {}
         }
     }
 
@@ -285,6 +293,106 @@ final class RevocationFeedTests: XCTestCase {
             let jwt = self.signer.makeJWT(claims: self.claims(sid: Self.pinnedSid))
             _ = try await self.authenticate(client, jwt)
         }
+    }
+
+    // MARK: - Contract 1.77: in the background, in one flight
+
+    private static func document(_ sids: [String], ttl: Int = 900) -> String {
+        let entries = sids.map { "\"\(RevocationFeed.entry(for: $0))\"" }.joined(separator: ",")
+        return "{\"alg\":\"SHA-256\",\"ttl\":\(ttl),\"revoked\":[\(entries)]}"
+    }
+
+    private func gatedFeed(
+        _ body: String, warnings: ProbeBox<[String]> = ProbeBox([])
+    ) -> (GateTransport, RevocationFeed) {
+        let transport = GateTransport()
+        transport.answer("/revocations", .body(200, body, []))
+        let feed = RevocationFeed(
+            transport: transport, baseURL: URL(string: "https://iam.example.com")!,
+            warning: { warnings.value.append($0) })
+        return (transport, feed)
+    }
+
+    func testGuardsOnAStaleSetAreAnsweredWithoutWaitingAndMakeOneRequest() async {
+        let (transport, feed) = gatedFeed(Self.document(["s"]))
+        await feed.refresh()
+        let gate = transport.hold("/revocations")
+        await feed.setClock { Date().addingTimeInterval(60) }
+        // The poll these start is held; all of them answer all the same.
+        await withTaskGroup(of: Bool.self) { group in
+            for _ in 0..<20 { group.addTask { await feed.isRevoked("s") } }
+            for await revoked in group { XCTAssertTrue(revoked) }
+        }
+        await gate.arrived.wait()
+        XCTAssertEqual(transport.count("/revocations"), 2)
+        gate.release.signal()
+    }
+
+    func testGuardsBeforeTheFirstAnswerShareOneFetchThatACancelledCallerDoesNotStop() async {
+        let (transport, feed) = gatedFeed(Self.document(["s"]))
+        let gate = transport.hold("/revocations")
+        let starter = Task { await feed.isRevoked("s") }
+        await gate.arrived.wait()
+        let others = (0..<20).map { _ in Task { await feed.isRevoked("s") } }
+        starter.cancel()
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        gate.release.signal()
+        for other in others {
+            let revoked = await other.value
+            XCTAssertTrue(revoked)
+        }
+        _ = await starter.value
+        XCTAssertEqual(transport.count("/revocations"), 1)
+    }
+
+    func testTheHeldSetAgesOutAfterItsTtl() async {
+        let (transport, feed) = gatedFeed(Self.document(["s"], ttl: 120))
+        await feed.refresh()
+        transport.answer("/revocations", .status(500))
+        await feed.setClock { Date().addingTimeInterval(60) }
+        var revoked = await feed.isRevoked("s")
+        XCTAssertTrue(revoked)
+        await feed.refresh()
+        await feed.setClock { Date().addingTimeInterval(121) }
+        revoked = await feed.isRevoked("s")
+        XCTAssertFalse(revoked)
+    }
+
+    func testThreeFailuresInARowAreReportedOnceAndSoIsTheNextSuccess() async {
+        let warnings = ProbeBox<[String]>([])
+        let (transport, feed) = gatedFeed(Self.document([]), warnings: warnings)
+        transport.answer("/revocations", .status(500))
+        for _ in 0..<5 { await feed.refresh() }
+        XCTAssertEqual(warnings.value.count, 1)
+        XCTAssertTrue(warnings.value[0].contains("HTTP 500"))
+        transport.answer("/revocations", .body(200, Self.document([]), []))
+        await feed.refresh()
+        await feed.refresh()
+        XCTAssertEqual(warnings.value.count, 2)
+    }
+
+    func testAFeedThatAnswersNothingHoldsNoGuardLongerThanTheTimeout() async throws {
+        let port = ProbeBox(0)
+        try await withClient(
+            makeConfig: {
+                port.value = $0
+                return try TestKit.makeConfig(port: $0, tenantSlug: nil, tenantID: Self.tenantUUID)
+            },
+            router: { _, _ in
+                Thread.sleep(forTimeInterval: 3)
+                return .json(200, [:])
+            },
+            body: { _, _ in
+                let transport = AsyncHTTPClientTransport(tls: .makeClientConfiguration())
+                let feed = RevocationFeed(
+                    transport: transport, baseURL: URL(string: "http://127.0.0.1:\(port.value)")!,
+                    requestTimeout: 0.5)
+                let started = Date()
+                let revoked = await feed.isRevoked("s")
+                XCTAssertFalse(revoked)
+                XCTAssertLessThan(Date().timeIntervalSince(started), 2.5)
+                try await transport.shutdown()
+            })
     }
 
     // MARK: - It only ever rejects

@@ -7,6 +7,89 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **A sign-in that a logout, a close or a later sign-in overtakes sends nothing more (contract 1.77, §9
+  rule 8).** `loginOpaque` still sent `login/finish`, which opened a session at the server that nobody
+  held. The composed passkey sign-ins (`webauthnLogin`, `webauthnDiscoverableLogin`,
+  `webauthnSetupRegister`) take their place in the order before their first request, so one overtaken
+  during the ceremony no longer signs in.
+- **A closed client sends nothing (§18.1 rule 4).** A call of several requests (a UMA ticket exchange, the
+  key fetch of a code exchange) went on after `close()`. Every throwing call on a closed client now fails
+  first with the `NetworkError` that says so: `oidcBegin`, `logoutURL` and `cibaHandlePing` used to
+  succeed, and `deviceLogin`, `cibaAwait`, `tokenExchange`, `opaqueEnrollmentForSelf`, `makeAuthenticator`,
+  `makeGuards`, `SsfReceiver`, the manifest and some management calls reported something else.
+- When the session's own running refresh fails, `logout()` sends the access token held also when its `exp`
+  has passed by the local clock (§9 rule 9); an access cookie that has expired is still not held.
+- Documentation: a directory account sends its directory password to enrol its first factor; the comments on
+  `mfaConfirm` and `webauthnRegisterFinish` said it omits it.
+- `callbackConfigID:` and `iss:` on `ssoComplete`, `ssoCompleteOauth2`, `completeProviderLink` and
+  `completeProviderLinkStepUp` (contract 1.77, §12.1 rule 12e).
+- `IntrospectionResult` gains `cnf` and `permissions` (contract 1.77): a sender-constrained token was
+  reported with nothing to say so.
+- Check limits (contract 1.77, §11.2 rule 15): `batchCheck` splits a list into requests of 100 and fails as
+  a whole, an `action` or `scope` over 256 UTF-8 bytes is refused before a request, and an answer with
+  another number of results than checks is an error.
+- A second factor on the account's own changes (contract 1.77): `SecondFactorProof` (`factorProof:`) and
+  `stepUpToken:` on `mfaConfirm`, `webauthnRegisterFinish`, `users.deleteMFAMethod` and `users.resetMFA`,
+  `factorProof:` on the provider link operations, the new `webauthnStepUpStart()`, and
+  `AuthzError.secondFactorRequired`. A request with them is not re-sent after a `401`.
+- **Breaking.** An id that is a path parameter must be a UUID in the `8-4-4-4-12` form (contract 1.77,
+  §27.4 rule 2), a federation `linkID` and a UMA resource id included; anything else is refused before a
+  request. `clientID` of `privacy.withdrawScopeConsent`, `methodID` of `users.deleteMFAMethod` and the
+  export download `token` stay text.
+- Tenant, issuer, audience, role, scope and permission names and DPoP `htm`/`htu` are compared byte for
+  byte, not under Unicode canonical equivalence.
+- `isProtectedResourceMetadataRequest` exempts only a `/.well-known/oauth-protected-resource` path (or one
+  below it); a `resourceMetadataUrl` with another path is still announced and no longer opens that path.
+- The in-memory DPoP replay store no longer scans all its records on every claim.
+- A manifest may use one key in two kinds (a role and a group both `admins`); it was refused or resolved to
+  the wrong id.
+- **Breaking.** **`https` only (contract 1.77, §6).** `http` is accepted for loopback hosts only (exactly
+  `localhost`, `127.0.0.0/8`, `[::1]`). A base URL with another scheme or with no host is refused at
+  construction (a loopback host used to pass with any scheme), and so are the SSF receiver's `jwksURI` and
+  `discoveryURL`; endpoints of a discovery document are refused before their first use.
+- **Breaking.** `customCA` is now **added** to the system roots; it used to replace them.
+- A discovery document that names another issuer than a configured `expectedIssuer` is refused (§12.3
+  rule 6).
+- **`ES384` beside `EdDSA` (contract 1.77, §12.4).** Access, ID and logout tokens and SETs signed with
+  `ES384` verify. The algorithm is the key's (its `alg`, or what its type implies) and the header must
+  name it.
+- **Breaking.** **DPoP proofs (§21.7.2).** Only `PS256`, `ES256`, `ES384` and `EdDSA` are accepted, each for
+  its one key type and named in the header (`ES384` is new). A `jti` over 256 bytes is refused, and the
+  replay record now outlives the acceptance window by 5 s.
+- **Revocation feed (contract 1.77, §10.4).** Polls run in the background, one at a time, and a guard is
+  answered from the held set; only before the first attempt ends do guards wait, together. The fetch has
+  its own timeout of at most 5 s, a held set ages out after the document's `ttl`, and three failures in a
+  row (and the next success) are told to the new `AxiamConfig.warningHook` (standard error by default).
+- **SSF receiver (§32.7).** SETs that need the keys at the same time share one JWKS fetch, and a cancelled
+  caller neither stops it nor opens the once-a-minute limit.
+- **Breaking.** **Reactor (contract 1.77, §22.2, §22.3).** An event of more than 1 MiB or 128 levels is
+  refused; the MAC is checked over the bytes as received, which must end with
+  `,"hmac_signature":"<64 hex>"}`, before anything is decoded; a top-level name that occurs twice and a
+  `payload` that is no object are refused. A validly shaped delivery whose `payload` was not an object
+  ended the process before. `ReactorEvent.payloadJSON` is now the payload's received text.
+- **Reactor (§22.10 rules 5 and 6).** Every delivery is settled through the new
+  `ReactorTransport.settle(_:_:)` (the default does nothing; a transport with manual acknowledgement must
+  implement it), `ReactorDelivery.deliveryTag` carries what it needs, a handler is abandoned when
+  `timeout_ms` has passed, and `ReactorConfig.warning` is told of each delivery that gets no reply.
+- The example reactor denies a `grant.pre_assign` with an unknown `grantee_kind` (§22.5).
+
+### Changed: contract 1.77 is vendored and the management surface regenerated
+
+- 218 operations in 30 namespaces; new: the audit verification, new federation, OAuth2 client and key
+  members, and `factorProof` on the request bodies that accept it. The members of `FactorProof` are
+  `Sensitive`. Response members that an older server omits are optional or read as their default.
+
+### Security
+
+- `SECURITY.md` states how to report a vulnerability and which releases are supported.
+- CI: the SonarQube job, which holds an OIDC token, runs no script of the checkout.
+- CI: the release job no longer reads `COCOAPODS_TRUNK_TOKEN`; its step only printed the
+  command and pushed nothing.
+- README: the CocoaPods line is gone. The SDK was never published there, so the name is free for
+  anybody to register.
+
 ## [1.9.0] - 2026-12-31
 
 ### Fixed: health, readiness and the cancel link need no session (contract 1.76, §27.4)

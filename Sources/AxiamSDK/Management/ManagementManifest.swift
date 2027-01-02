@@ -665,8 +665,9 @@ public struct ManifestApi: Sendable {
     /// Validates the manifest before the first read, so an incoherent one is refused up front
     /// rather than halfway through.
     public func plan(_ manifest: Manifest) async throws -> ManagementPlan {
+        try client.ensureOpen()
         // One session and acting tenant from the first read to the last.
-        try await SessionPin.$current.withValue(SessionPin.current ?? SessionPin()) {
+        return try await SessionPin.$current.withValue(SessionPin.current ?? SessionPin()) {
             try await computePlan(manifest)
         }
     }
@@ -913,7 +914,8 @@ public struct ManifestApi: Sendable {
     /// Closing the client, signing out or signing in as somebody else ends that too, and what is
     /// left of it is refused locally: wait for this call before you close or sign out.
     public func apply(_ manifest: Manifest) async throws -> ApplyReport {
-        try await SessionPin.$current.withValue(SessionPin.current ?? SessionPin()) {
+        try client.ensureOpen()
+        return try await SessionPin.$current.withValue(SessionPin.current ?? SessionPin()) {
             try await computeAndApply(manifest)
         }
     }
@@ -923,11 +925,11 @@ public struct ManifestApi: Sendable {
         // reads as a shadowing puzzle even where the compiler accepts it.
         let computed = try await self.plan(manifest)
 
-        // Manifest key -> server id, EVERY kind. Seeded from every entity `plan` already
+        // (kind, manifest key) -> server id: a key is unique within its kind only. Seeded from every entity `plan` already
         // resolved (existing or about-to-be-updated); filled in as each `Create` lands.
         var entityIDs: [String: String] = [:]
         for change in computed.changes {
-            if let id = change.id { entityIDs[change.entity.key] = id }
+            if let id = change.id { entityIDs[Self.idKey(change.entity.kind, change.entity.key)] = id }
         }
 
         let pending = computed.pending
@@ -936,7 +938,7 @@ public struct ManifestApi: Sendable {
         for (index, change) in pending.enumerated() {
             do {
                 let outcome = try await perform(change, entityIDs: entityIDs)
-                if let id = outcome.id { entityIDs[change.entity.key] = id }
+                if let id = outcome.id { entityIDs[Self.idKey(change.entity.kind, change.entity.key)] = id }
                 applied.append(outcome)
             } catch {
                 return ApplyReport(
@@ -1055,10 +1057,8 @@ public struct ManifestApi: Sendable {
 
         // A dangling reference is invisible until apply reaches the entity that needs it, by
         // which point the objects before it are already created.
-        let byKey = Dictionary(
-            manifest.entities.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
         for entity in manifest.entities {
-            if let dependency = entity.dependsOn, byKey[dependency] == nil {
+            if let dependency = entity.dependsOn, dependencyTarget(of: entity, in: manifest) == nil {
                 throw ManifestError(
                     "\"\(entity.key)\" depends on \"\(dependency)\", which this manifest "
                     + "does not declare")
@@ -1071,13 +1071,13 @@ public struct ManifestApi: Sendable {
         for start in manifest.entities {
             var at: ManifestEntity? = start
             var steps = 0
-            while let current = at, let dependency = current.dependsOn {
+            while let current = at, current.dependsOn != nil {
                 steps += 1
                 if steps > manifest.entities.count {
                     throw ManifestError(
                         "manifest has a dependency cycle reachable from \"\(start.key)\"")
                 }
-                at = byKey[dependency]
+                at = dependencyTarget(of: current, in: manifest)
             }
         }
 
@@ -1089,13 +1089,17 @@ public struct ManifestApi: Sendable {
             for binding in entity.roleBindings {
                 // A dangling reference. Discovering this mid-apply, after the objects before
                 // it already landed, is strictly worse than refusing up front.
-                guard let role = byKey[binding.role], role.kind == .role else {
+                guard let role = manifest.entities.first(where: {
+                    $0.kind == .role && $0.key == binding.role
+                }) else {
                     throw ManifestError(
                         "\"\(entity.key)\" binds role \"\(binding.role)\", which this manifest "
                         + "does not declare as a role")
                 }
                 if let resourceKey = binding.resource {
-                    guard let resource = byKey[resourceKey], resource.kind == .resource else {
+                    guard manifest.entities.contains(where: {
+                        $0.kind == .resource && $0.key == resourceKey
+                    }) else {
                         throw ManifestError(
                             "\"\(entity.key)\"'s binding to \"\(binding.role)\" names resource "
                             + "\"\(resourceKey)\", which this manifest does not declare as a "
@@ -1124,6 +1128,18 @@ public struct ManifestApi: Sendable {
         }
     }
 
+    /// What `entity.dependsOn` names: a key is unique within its kind only, so another
+    /// entity of the same kind comes first, then one of another kind.
+    private static func dependencyTarget(
+        of entity: ManifestEntity, in manifest: Manifest
+    ) -> ManifestEntity? {
+        guard let dependency = entity.dependsOn else { return nil }
+        let named = manifest.entities.filter { $0.key == dependency }
+        return named.first { $0.kind == entity.kind && $0 != entity }
+            ?? named.first { $0.kind != entity.kind }
+            ?? named.first
+    }
+
     /// The entities in apply order: by kind, then by dependency, then by key.
     ///
     /// The final tie-break on key is what makes a plan STABLE ACROSS RUNS. Two entities of the
@@ -1132,19 +1148,18 @@ public struct ManifestApi: Sendable {
     /// declare them — making every plan diff unreadable.
     public static func ordered(_ manifest: Manifest) throws -> [ManifestEntity] {
         try validate(manifest)
-        let byKey = Dictionary(
-            manifest.entities.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-
         // Depth of an entity's dependency chain WITHIN its kind — a parent sorts before its
         // child. Across kinds the case order already decides.
         func depth(of entity: ManifestEntity) -> Int {
             var result = 0
             var at: ManifestEntity? = entity
             var guardCount = 0
-            while let current = at, let dependency = current.dependsOn,
+            while let current = at, current.dependsOn != nil,
                   guardCount <= manifest.entities.count {
                 guardCount += 1
-                guard let parent = byKey[dependency], parent.kind == current.kind else { break }
+                guard let parent = dependencyTarget(of: current, in: manifest),
+                      parent.kind == current.kind
+                else { break }
                 result += 1
                 at = parent
             }
@@ -1284,7 +1299,7 @@ public struct ManifestApi: Sendable {
                 // so a nested manifest was created FLAT. `dependsOn`, for a `.resource`
                 // entity, names its parent (rule 5's topological sort guarantees the
                 // parent was created, or already existed, before this runs).
-                let parentID = entity.dependsOn.flatMap { entityIDs[$0] }
+                let parentID = entity.dependsOn.flatMap { entityIDs[Self.idKey(.resource, $0)] }
                 let created = try await handle.create(body: CreateResourceRequest(
                     metadata: entity.metadata,
                     name: entity.name,
@@ -1354,11 +1369,11 @@ public struct ManifestApi: Sendable {
     /// the subject, the role, and (when the binding is scoped) the resource — `apply`
     /// guarantees this by running every entity change to completion before any binding.
     private func performBinding(_ change: BindingChange, entityIDs: [String: String]) async throws -> BindingOutcome {
-        guard let subjectID = entityIDs[change.subjectKey] else {
+        guard let subjectID = entityIDs[Self.idKey(change.subjectKind, change.subjectKey)] else {
             throw ManifestError(
                 "binding for \"\(change.subjectKey)\" has no resolved server id (internal error)")
         }
-        guard let roleID = entityIDs[change.binding.role] else {
+        guard let roleID = entityIDs[Self.idKey(.role, change.binding.role)] else {
             throw ManifestError(
                 "role \"\(change.binding.role)\" has no resolved server id (internal error)")
         }
@@ -1474,8 +1489,12 @@ public struct ManifestApi: Sendable {
     /// a binding's `resource`, which `Manifest.validate()` already guarantees names a
     /// declared `.resource` entity; a missing id here means that resource's OWN change
     /// has not run yet, which `apply`'s ordering (entities before bindings) rules out.
+    private static func idKey(_ kind: ManifestKind, _ key: String) -> String {
+        "\(kind.rawValue):\(key)"
+    }
+
     private func resolvedOrThrow(_ key: String, entityIDs: [String: String]) throws -> String {
-        guard let id = entityIDs[key] else {
+        guard let id = entityIDs[Self.idKey(.resource, key)] else {
             throw ManifestError("resource \"\(key)\" has no resolved server id (internal error)")
         }
         return id

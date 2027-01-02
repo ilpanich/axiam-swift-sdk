@@ -68,6 +68,7 @@ extension AxiamClient {
         tenantID: String? = nil,
         configuration: OidcConfiguration? = nil
     ) async throws -> DeviceAuthorization {
+        try ensureOpen()
         let document = try await oidcConfiguration(configuration)
         // §21.3 rule 2: prefer the mTLS alias when this call presents a client certificate.
         // `nil` at BOTH levels still means "unsupported" — never a cue to build the URL by
@@ -85,7 +86,7 @@ extension AxiamClient {
         if let secret = config.oidcClientSecret { form["client_secret"] = secret.wrapped }
         if let scope, !scope.isEmpty { form["scope"] = scope }
 
-        let response = try await oidcFormPost(endpoint, form: form, tenantID: tenantID)
+        let response = try await oidcFormPost(endpoint, member: "device_authorization_endpoint", form: form, tenantID: tenantID)
         guard (200..<300).contains(response.status) else { throw oidcMapGrantError(response) }
         let wire = try oidcDecode(DeviceAuthorizationWire.self, response.body, "device authorization")
         return DeviceAuthorization(
@@ -131,6 +132,7 @@ extension AxiamClient {
         tenantID: String? = nil,
         configuration: OidcConfiguration? = nil
     ) async throws -> OidcTokenSet {
+        try ensureOpen()
         let document = try await oidcConfiguration(configuration)
         do {
             return try await devicePollOnce(
@@ -168,7 +170,7 @@ extension AxiamClient {
             operation: "device_poll",
             pathTemplate: "/oauth2/token",
             method: .post,
-            url: try oidcTenantScopedURL(endpoint, tenantID: tenantID),
+            url: try oidcTenantScopedURL(endpoint, member: "token_endpoint", tenantID: tenantID),
             headers: [
                 ("Content-Type", "application/x-www-form-urlencoded"),
                 ("Accept", "application/json"),
@@ -244,6 +246,7 @@ extension AxiamClient {
         configuration: OidcConfiguration? = nil,
         onAuthorization: @Sendable (DeviceAuthorization) -> Void
     ) async throws -> OidcTokenSet {
+        try ensureOpen()
         let mark = sessionMark()
         let document = try await oidcConfiguration(configuration)
         try ensurePollCurrent(mark)

@@ -164,11 +164,11 @@ final class ConfigTests: XCTestCase {
     }
 
     func testLoopbackHostPredicate() {
-        for host in ["localhost", "LocalHost", "127.0.0.1", "::1", "[::1]"] {
-            XCTAssertTrue(AxiamConfig.isLoopbackHost(host), "\(host) is loopback")
+        for host in ["localhost", "LocalHost", "127.0.0.1", "127.0.0.2", "::1", "[::1]"] {
+            XCTAssertTrue(TransportURLPolicy.isLoopbackHost(host), "\(host) is loopback")
         }
-        for host in ["id.example.com", "127.0.0.2", "localhost.evil.com", "notlocalhost"] {
-            XCTAssertFalse(AxiamConfig.isLoopbackHost(host), "\(host) is not loopback")
+        for host in ["id.example.com", "128.0.0.1", "localhost.evil.com", "notlocalhost"] {
+            XCTAssertFalse(TransportURLPolicy.isLoopbackHost(host), "\(host) is not loopback")
         }
     }
 }

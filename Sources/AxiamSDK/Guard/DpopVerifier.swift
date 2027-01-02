@@ -73,6 +73,8 @@ public protocol DpopJtiStore: Sendable {
 /// (Redis, a database table) behind this same protocol.
 public final class InMemoryDpopJtiStore: DpopJtiStore, @unchecked Sendable {
     private var seen: [String: Date] = [:]
+    /// The size at which the next sweep runs, so that a claim does not scan the whole store.
+    private var sweepAt = 128
     private let lock = NSLock()
 
     /// Creates an empty store.
@@ -90,8 +92,9 @@ public final class InMemoryDpopJtiStore: DpopJtiStore, @unchecked Sendable {
 
         // Prune under the same lock as the insert. Entries only ever live for the freshness
         // window, so this stays small without a background task.
-        if seen.count > 128 {
+        if seen.count > sweepAt {
             seen = seen.filter { $0.value > now }
+            sweepAt = max(128, seen.count * 2)
         }
         if let existing = seen[jti], existing > now {
             return false
@@ -126,7 +129,9 @@ public final class InMemoryDpopJtiStore: DpopJtiStore, @unchecked Sendable {
 /// `alg: none` and RSA-public-key-as-HMAC-secret are the same bug wearing different clothes:
 /// *the token told the verifier how to check the token*. This enum dispatches on the
 /// embedded key's own `kty`/`crv`, so an HMAC path is never reachable no matter what the
-/// header says.
+/// header says. Four algorithms, each bound to one key type (contract 1.77): `PS256` to `RSA`,
+/// `ES256` to `EC` `P-256`, `ES384` to `EC` `P-384`, `EdDSA` to `OKP` `Ed25519`; the header
+/// must name the one of its key.
 public enum DpopVerifier {
 
     /// §21.7.2 check 7 — the `iat` acceptance window, applied in **both** directions.
@@ -135,6 +140,19 @@ public enum DpopVerifier {
     /// contract's RECOMMENDED value. A named constant, because a bare `60` three call frames
     /// deep is a number nobody ever revisits.
     public static let iatLeeway: TimeInterval = 60
+
+    private static let maxJtiBytes = 256
+
+    /// The one algorithm a proof key of this type may use.
+    private static func algorithm(of jwk: [String: Any]) -> String? {
+        switch (jwk["kty"] as? String, jwk["crv"] as? String) {
+        case ("OKP", "Ed25519"): return "EdDSA"
+        case ("EC", "P-256"): return "ES256"
+        case ("EC", "P-384"): return "ES384"
+        case ("RSA", _): return "PS256"
+        default: return nil
+        }
+    }
 
     /// RFC 9449 §4.3 private key material, which must never appear in a proof's embedded
     /// public `jwk`. `k` is the symmetric-key member: its presence means the "public key" is
@@ -281,6 +299,12 @@ public enum DpopVerifier {
         guard let signature = base64URLDecode(String(segments[2])) else {
             throw AuthError("DPoP proof signature is not valid base64url.")
         }
+        guard let algorithm = algorithm(of: jwk) else {
+            throw AuthError("DPoP proof jwk is of no supported key type.")
+        }
+        guard header["alg"] as? String == algorithm else {
+            throw AuthError("DPoP proof alg must be \(algorithm), the algorithm of its key.")
+        }
         guard verifySignature(jwk: jwk, signingInput: Data(signingInput.utf8), signature: signature)
         else {
             throw AuthError("DPoP proof signature is invalid.")
@@ -294,7 +318,7 @@ public enum DpopVerifier {
         }
 
         // Check 5 — htm.
-        guard let htm = claims["htm"] as? String, htm == request.httpMethod else {
+        guard let htm = claims["htm"] as? String, htm.utf8.elementsEqual(request.httpMethod.utf8) else {
             throw AuthError(
                 "DPoP proof htm does not match request method '\(request.httpMethod)'.")
         }
@@ -302,7 +326,9 @@ public enum DpopVerifier {
         // Check 6 — htu, with query and fragment stripped from BOTH sides and nothing else
         // touched.
         let expectedHtu = canonicalHtu(request.httpURI)
-        guard let htu = claims["htu"] as? String, canonicalHtu(htu) == expectedHtu else {
+        guard let htu = claims["htu"] as? String,
+            canonicalHtu(htu).utf8.elementsEqual(expectedHtu.utf8)
+        else {
             throw AuthError("DPoP proof htu does not match request URI '\(expectedHtu)'.")
         }
 
@@ -341,7 +367,12 @@ public enum DpopVerifier {
         guard let jti = claims["jti"] as? String, !jti.isEmpty else {
             throw AuthError("DPoP proof is missing a non-empty jti.")
         }
-        guard jtiStore.claim(jti, expiresAt: iat.addingTimeInterval(request.leeway + 1)) else {
+        // §21.8: a bound on what the replay store is asked to hold.
+        guard jti.utf8.count <= maxJtiBytes else {
+            throw AuthError("DPoP proof jti is longer than \(maxJtiBytes) bytes.")
+        }
+        // The record outlives the window in which the proof is accepted.
+        guard jtiStore.claim(jti, expiresAt: iat.addingTimeInterval(request.leeway + 5)) else {
             throw AuthError("DPoP proof jti has already been used (replay).")
         }
 
@@ -350,7 +381,7 @@ public enum DpopVerifier {
 
     /// §21.7.2 checks 2 and 3 — dispatch on the key's own type, then verify.
     ///
-    /// This is why the proof header's `alg` never selects anything: the key's own type
+    /// The proof header's `alg` never selects anything: the key's own type
     /// determines how a signature over it can be checked, and that is not a matter the
     /// presenter gets an opinion on. There is no HMAC branch here at all, which is what
     /// defeats the public-key-as-shared-secret forgery.
@@ -376,6 +407,15 @@ public enum DpopVerifier {
                 // JWS ES256 signatures are raw r||s — the "raw representation" here, NOT
                 // the DER form. Reading them as DER rejects every legitimate proof.
                 let parsed = try? P256.Signing.ECDSASignature(rawRepresentation: signature)
+            else { return false }
+            return key.isValidSignature(parsed, for: signingInput)
+
+        case ("EC", "P-384"):
+            guard let x = (jwk["x"] as? String).flatMap(base64URLDecode), x.count == 48,
+                let y = (jwk["y"] as? String).flatMap(base64URLDecode), y.count == 48,
+                let key = try? P384.Signing.PublicKey(rawRepresentation: x + y),
+                signature.count == 96,
+                let parsed = try? P384.Signing.ECDSASignature(rawRepresentation: signature)
             else { return false }
             return key.isValidSignature(parsed, for: signingInput)
 

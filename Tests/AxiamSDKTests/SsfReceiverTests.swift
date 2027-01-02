@@ -576,6 +576,43 @@ final class SsfReceiverTests: XCTestCase {
             "a successful fill is not the refetch")
     }
 
+    /// §32.7 (contract 1.77), the required test: ten pushes aborted during the key fetch, then
+    /// a genuine one. It is verified, and one fetch was made.
+    func testPushesAbortedDuringTheKeyFetchNeitherStopItNorCount() async throws {
+        let key = SetKey.generate()
+        let transport = GateTransport()
+        let jwks = String(decoding: TestResponse.jsonBody(["keys": [key.jwk]]), as: UTF8.self)
+        transport.answer("/oauth2/jwks", .body(200, jwks, []))
+        let gate = transport.hold("/oauth2/jwks")
+        let config = try AxiamConfig(
+            baseURL: URL(string: Self.base)!, tenantID: UUID().uuidString.lowercased())
+        let receiver = try SsfReceiver(
+            client: AxiamClient(config: config, transport: transport),
+            configuration: SsfReceiverConfiguration(
+                issuer: Self.issuer, audience: Self.audience, keySource: .jwksURI(Self.jwksURI)),
+            now: Self.fixtureNow)
+
+        let aborted = (0..<10).map { _ in
+            let set = key.signSet(Self.claims())
+            return Task { try await receiver.verifySet(set) }
+        }
+        await gate.arrived.wait()
+        for task in aborted { task.cancel() }
+        let genuine = key.signSet(Self.claims())
+        let waiting = Task { try await receiver.verifySet(genuine) }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        gate.release.signal()
+
+        _ = try await waiting.value
+        for task in aborted {
+            do {
+                _ = try await task.value
+                XCTFail("a cancelled push raises its cancellation")
+            } catch is CancellationError {}
+        }
+        XCTAssertEqual(transport.count("/oauth2/jwks"), 1)
+    }
+
     // MARK: - 8. poll
 
     func testPollPassesAckAndSetErrsThroughAndSortsTheAnswer() async throws {

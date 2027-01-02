@@ -49,6 +49,7 @@ extension AxiamClient {
             method: .get, url: url, headers: [("Accept", "application/json")], body: nil)
         guard (200..<300).contains(response.status) else { throw oidcMapError(response) }
         let document = try oidcDecode(OidcConfiguration.self, response.body, "oidc discovery")
+        try assertConfiguredIssuer(document.issuer)
         oidcConfigurationCache = (document, Date().addingTimeInterval(config.oidcDiscoveryTTL))
         return document
     }
@@ -85,12 +86,16 @@ extension AxiamClient {
         idpHint: String? = nil,
         configuration: OidcConfiguration
     ) throws -> AuthorizationRequest {
+        try ensureOpen()
         let clientID = try requireOidcClientID()
         if let idpHint { try Self.checkIdpHint(idpHint, operation: "oidcBegin") }
         let state = OidcPkce.makeCorrelationValue()
         let nonce = OidcPkce.makeCorrelationValue()
         let verifier = OidcPkce.makeVerifier()
 
+        try assertConfiguredIssuer(configuration.issuer)
+        _ = try TransportURLPolicy.require(
+            configuration.authorizationEndpoint, name: "authorization_endpoint")
         guard var components = URLComponents(string: configuration.authorizationEndpoint) else {
             throw AxiamError.network(NetworkError("invalid authorization_endpoint in the discovery document"))
         }
@@ -157,6 +162,7 @@ extension AxiamClient {
         tenantID: String? = nil,
         configuration: OidcConfiguration? = nil
     ) async throws -> OidcTokenSet {
+        try ensureOpen()
         let document = try await oidcConfiguration(configuration)
         var form = [
             "grant_type": Self.authorizationCodeGrantType,
@@ -281,6 +287,7 @@ extension AxiamClient {
         tenantID: String? = nil,
         configuration: OidcConfiguration? = nil
     ) async throws -> OidcTokenSet {
+        try ensureOpen()
         let document = try await oidcConfiguration(configuration)
         var form = [
             "grant_type": Self.clientCredentialsGrantType,
@@ -303,6 +310,7 @@ extension AxiamClient {
         tenantID: String? = nil,
         configuration: OidcConfiguration? = nil
     ) async throws -> IntrospectionResult {
+        try ensureOpen()
         let document = try await oidcConfiguration(configuration)
         guard let endpoint = try preferredEndpoint(document, { $0.introspectionEndpoint }, document.introspectionEndpoint) else {
             throw AxiamError.network(NetworkError(
@@ -315,14 +323,22 @@ extension AxiamClient {
         ]
         if let tokenTypeHint { form["token_type_hint"] = tokenTypeHint }
 
-        let response = try await oidcFormPost(endpoint, form: form, tenantID: tenantID)
+        let response = try await oidcFormPost(endpoint, member: "introspection_endpoint", form: form, tenantID: tenantID)
         guard (200..<300).contains(response.status) else { throw oidcMapGrantError(response) }
         let wire = try oidcDecode(IntrospectionWire.self, response.body, "introspection")
+        // A `permissions` that cannot be read is an error, not an absent one.
+        var permissions: [UmaRptPermission]?
+        if let claim = wire.permissions, claim != .null {
+            guard let entries = UmaRptPermission.list(from: claim) else {
+                throw AxiamError.network(NetworkError("introspection: malformed `permissions`"))
+            }
+            permissions = entries
+        }
         return IntrospectionResult(
             active: wire.active, scope: wire.scope, clientID: wire.client_id,
             username: wire.username, tokenType: wire.token_type, expiresAt: wire.exp,
             issuedAt: wire.iat, subject: wire.sub, audience: wire.aud, issuer: wire.iss,
-            jwtID: wire.jti)
+            jwtID: wire.jti, cnf: wire.cnf, permissions: permissions)
     }
 
     // MARK: - §12.1 revoke
@@ -341,6 +357,7 @@ extension AxiamClient {
         tenantID: String? = nil,
         configuration: OidcConfiguration? = nil
     ) async throws {
+        try ensureOpen()
         let document = try await oidcConfiguration(configuration)
         guard let endpoint = try preferredEndpoint(document, { $0.revocationEndpoint }, document.revocationEndpoint) else {
             throw AxiamError.network(NetworkError(
@@ -356,7 +373,7 @@ extension AxiamClient {
         }
         if let tokenTypeHint { form["token_type_hint"] = tokenTypeHint }
 
-        let response = try await oidcFormPost(endpoint, form: form, tenantID: tenantID)
+        let response = try await oidcFormPost(endpoint, member: "revocation_endpoint", form: form, tenantID: tenantID)
         guard (200..<300).contains(response.status) else { throw oidcMapGrantError(response) }
     }
 
@@ -408,11 +425,17 @@ extension AxiamClient {
     /// whose completion must reset the §5.2 acting-tenant gate and the §17 memo exactly as
     /// the other two do (`oidcJSONPost` stores the start's cookies — see it — but resets
     /// nothing, which is right for a start and wrong for a completion).
-    public func ssoComplete(code: String, state: String) async throws -> SsoCompleteResult {
+    public func ssoComplete(
+        code: String, state: String, callbackConfigID: String? = nil, iss: String? = nil
+    ) async throws -> SsoCompleteResult {
         try ensureOpen()
+        var body = ["code": code, "state": state]
+        // §12.1 rule 12e: passed through as given, omitted otherwise.
+        body["callback_config_id"] = callbackConfigID
+        body["iss"] = iss
         return try await completeFederationSession(
             path: "api/v1/auth/federation/oidc/callback",
-            body: ["code": code, "state": state],
+            body: body,
             context: "sso complete")
     }
 
@@ -513,11 +536,17 @@ extension AxiamClient {
     /// lands in this client's §4 cookie jar; the returned value carries **no token material**
     /// (§12.1 note 6). The server recovers the whole context from the single-use `state`, so
     /// no tenant or org argument is needed.
-    public func ssoCompleteOauth2(code: String, state: String) async throws -> SsoCompleteResult {
+    public func ssoCompleteOauth2(
+        code: String, state: String, callbackConfigID: String? = nil, iss: String? = nil
+    ) async throws -> SsoCompleteResult {
         try ensureOpen()
+        var body = ["code": code, "state": state]
+        // §12.1 rule 12e: passed through as given, omitted otherwise.
+        body["callback_config_id"] = callbackConfigID
+        body["iss"] = iss
         return try await completeFederationSession(
             path: Self.federationOAuth2CallbackPath,
-            body: ["code": code, "state": state],
+            body: body,
             context: "sso complete oauth2")
     }
 

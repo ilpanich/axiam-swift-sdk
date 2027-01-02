@@ -87,6 +87,7 @@ extension AxiamClient {
         configuration: OidcConfiguration? = nil,
         clientIP: String? = nil
     ) async throws -> ExchangedToken {
+        try ensureOpen()
         // §15.1: the type is required, and Swift already refused a call that named none. A
         // BLANK string is what the signature cannot catch — the shape a config-driven caller
         // produces — and it must not become an empty field on the wire.
@@ -121,7 +122,7 @@ extension AxiamClient {
         if let clientIP { form["axiam_client_ip"] = clientIP }
 
         let endpoint = try preferredEndpoint(document, { $0.tokenEndpoint }, required: document.tokenEndpoint)
-        let response = try await oidcFormPost(endpoint, form: form, tenantID: tenantID)
+        let response = try await oidcFormPost(endpoint, member: "token_endpoint", form: form, tenantID: tenantID)
         guard (200..<300).contains(response.status) else {
             // Dispatches on the `error` field before the status mapping (§15.3), and surfaces it
             // verbatim: no retry, no rewriting, no guess about which of the six it "really" was.

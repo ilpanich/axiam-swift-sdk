@@ -131,7 +131,7 @@ extension AxiamClient {
         // implementation of this section gets wrong: a success predicate written == 200
         // treats every successful push as a failure while passing every other assertion.
         // The 2xx range admits both.
-        let response = try await oidcFormPost(endpoint, form: form, tenantID: tenantID)
+        let response = try await oidcFormPost(endpoint, member: "pushed_authorization_request_endpoint", form: form, tenantID: tenantID)
         guard (200..<300).contains(response.status) else { throw oidcMapGrantError(response) }
 
         let wire = try oidcDecode(
@@ -168,6 +168,8 @@ extension AxiamClient {
         // that tenant, and a deterministic answer beats a silent mismatch. It is resolvable
         // here because `oidcFormPost` above would have thrown, with no wire call, had it not
         // been a UUID (§12.3 rule 4).
+        _ = try TransportURLPolicy.require(
+            document.authorizationEndpoint, name: "authorization_endpoint")
         guard var components = URLComponents(string: document.authorizationEndpoint) else {
             throw AxiamError.network(
                 NetworkError("invalid authorization_endpoint in the discovery document")

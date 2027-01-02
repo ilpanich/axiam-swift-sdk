@@ -48,8 +48,8 @@ extension AxiamClient {
     ///   - totpCode: a code derived from the secret ``mfaEnroll()`` returned.
     ///   - currentPassword: the signed-in user's current password (CONTRACT.md §5.2 rule 4,
     ///     contract 1.74). The server requires it to enrol **any** factor, the first included,
-    ///     so a session alone cannot plant one; only an account whose password a directory
-    ///     holds enrols its first factor without it. Sent as `current_password` when given and
+    ///     so a session alone cannot plant one; a directory account sends its directory
+    ///     password. Sent as `current_password` when given and
     ///     omitted from the body when `nil`. Never cached or replayed by this SDK.
     ///
     /// A missing password the server needs is `400 validation_error`
@@ -59,14 +59,19 @@ extension AxiamClient {
     @discardableResult
     public func mfaConfirm(
         _ totpCode: String,
-        currentPassword: Sensitive<String>? = nil
+        currentPassword: Sensitive<String>? = nil,
+        stepUpToken: Sensitive<String>? = nil,
+        factorProof: SecondFactorProof? = nil
     ) async throws -> Bool {
         try ensureOpen()
         try ensureSignedIn()
-        let body = try accountEncode(MfaConfirmRequestBody(
-            totp_code: totpCode,
-            current_password: currentPassword?.wrapped
-        ))
+        let body = try StepUpMembers.adding(
+            stepUpToken: stepUpToken, factorProof: factorProof,
+            to: try accountEncode(MfaConfirmRequestBody(
+                totp_code: totpCode,
+                current_password: currentPassword?.wrapped
+            )),
+            operation: "mfaConfirm")
         let http = try await webauthnRawSend(path: AccountPath.mfaConfirm, body: body)
         guard http.status == 200 else { throw webauthnMapError(http, "mfaConfirm failed") }
         return (try? JSONDecoder().decode(MfaConfirmResponseBody.self, from: http.body))?

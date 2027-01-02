@@ -1,25 +1,63 @@
 import Foundation
 import Crypto
 
-/// A single JSON Web Key. AXIAM issues EdDSA/Ed25519 keys only (`kty=OKP`, `crv=Ed25519`).
+/// The signature algorithms this SDK accepts from AXIAM (CONTRACT.md §12.4 rule 1). The list is
+/// fixed at compile time: nothing on the wire and no configuration extends it.
+enum JwsAlgorithm: String, Sendable {
+    case edDSA = "EdDSA"
+    case es384 = "ES384"
+}
+
+/// A single JSON Web Key. AXIAM signs with `EdDSA` (`kty=OKP`, `crv=Ed25519`) by default and
+/// with `ES384` (`kty=EC`, `crv=P-384`) where an operator or a client asks for it.
 struct Jwk: Decodable, Sendable {
     let kty: String
     let crv: String?
     let x: String?
+    let y: String?
     let kid: String?
     let use: String?
     /// The key's `alg`: `nil` only when the member is absent. A member that is present and is not
     /// a string (`null` included) is kept as `""`, so it is never read as absent.
     let alg: String?
 
-    /// Whether this key may verify an EdDSA signature (CONTRACT.md §12.4 rule 1): an Ed25519 OKP
-    /// key whose `alg` is `EdDSA`, or absent, which the key type then implies.
-    var verifiesEdDSA: Bool {
-        kty == "OKP" && crv == "Ed25519" && (alg ?? "EdDSA") == "EdDSA"
+    /// The one algorithm this key may verify (CONTRACT.md §12.4 rule 1): the one its key type
+    /// implies, unless an `alg` member names anything else. `nil` for a key that is not usable.
+    var algorithm: JwsAlgorithm? {
+        let implied: JwsAlgorithm
+        switch (kty, crv) {
+        case ("OKP", "Ed25519"): implied = .edDSA
+        case ("EC", "P-384"): implied = .es384
+        default: return nil
+        }
+        return (alg ?? implied.rawValue) == implied.rawValue ? implied : nil
+    }
+
+    /// Whether `signature` over `signingInput` verifies under this key, with this key's own
+    /// algorithm. An `ES384` signature is the 96 bytes `r || s`, never DER.
+    func verifies(_ signature: Data, over signingInput: Data) -> Bool {
+        switch algorithm {
+        case .edDSA:
+            guard let raw = x.flatMap(Base64URL.decode),
+                  let key = try? Curve25519.Signing.PublicKey(rawRepresentation: raw)
+            else { return false }
+            return key.isValidSignature(signature, for: signingInput)
+        case .es384:
+            // The key initializer refuses a point that is not on the curve.
+            guard let x = x.flatMap(Base64URL.decode), x.count == 48,
+                  let y = y.flatMap(Base64URL.decode), y.count == 48,
+                  let key = try? P384.Signing.PublicKey(rawRepresentation: x + y),
+                  signature.count == 96,
+                  let parsed = try? P384.Signing.ECDSASignature(rawRepresentation: signature)
+            else { return false }
+            return key.isValidSignature(parsed, for: signingInput)
+        case nil:
+            return false
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kty, crv, x, kid, use, alg
+        case kty, crv, x, y, kid, use, alg
     }
 
     init(from decoder: any Decoder) throws {
@@ -27,6 +65,7 @@ struct Jwk: Decodable, Sendable {
         kty = try container.decode(String.self, forKey: .kty)
         crv = try container.decodeIfPresent(String.self, forKey: .crv)
         x = try container.decodeIfPresent(String.self, forKey: .x)
+        y = try container.decodeIfPresent(String.self, forKey: .y)
         kid = try container.decodeIfPresent(String.self, forKey: .kid)
         use = try container.decodeIfPresent(String.self, forKey: .use)
         alg = container.contains(.alg) ? (try? container.decode(String.self, forKey: .alg)) ?? "" : nil
@@ -280,8 +319,8 @@ actor JwksVerifier {
 
     /// **Signature-only primitive — not a guard** (CONTRACT.md §10.1).
     ///
-    /// Verifies a compact JWS/JWT signature against the (cached) JWKS with `alg` pinned to EdDSA
-    /// *before* key lookup, and returns the decoded claims **without checking any of them**: not
+    /// Verifies a compact JWS/JWT signature against the (cached) JWKS, with `alg` held to
+    /// `EdDSA` or `ES384` *before* key lookup and equal to the key's own algorithm, and returns the decoded claims **without checking any of them**: not
     /// `exp`, not `nbf`, not `tenant_id`, not `iss`, not `aud`. The JWKS trust anchor is
     /// organization-wide, so a valid signature is entirely compatible with a permanent,
     /// cross-tenant, foreign-audience token.
@@ -308,12 +347,13 @@ actor JwksVerifier {
             throw AuthError("Malformed JWT header.")
         }
 
-        // §10.1 rule 1: reject any non-EdDSA algorithm BEFORE looking up a key (alg-confusion
+        // §10.1 rule 1: reject any algorithm outside the list BEFORE looking up a key (alg-confusion
         // defence). This runs before the payload/signature are even decoded, so `alg: none` — a
         // token whose signature segment is empty by construction — is refused on its algorithm,
         // not incidentally on its encoding.
-        guard header.alg == "EdDSA" else {
-            throw AuthError("Unsupported JWT algorithm '\(header.alg)': only EdDSA is accepted.")
+        guard let named = JwsAlgorithm(rawValue: header.alg) else {
+            throw AuthError(
+                "Unsupported JWT algorithm '\(header.alg)': only EdDSA and ES384 are accepted.")
         }
 
         guard
@@ -333,27 +373,22 @@ actor JwksVerifier {
                 oauthError: "unknown_kid")
         }
         let (cached, freshlyFetched) = try await keysForVerification()
-        var selected = selectKey(from: cached, kid: kid)
+        var selected = selectKey(from: cached, kid: kid, algorithm: named)
         if selected == nil, !freshlyFetched {
-            selected = selectKey(from: try await refetchForUnknownKid(), kid: kid)
+            selected = selectKey(
+                from: try await refetchForUnknownKid(), kid: kid, algorithm: named)
         }
         guard let jwk = selected else {
-            throw AuthError("No matching EdDSA key in the JWKS for the token's 'kid'.", oauthError: "unknown_kid")
+            throw AuthError("No usable key in the JWKS for the token's 'kid'.", oauthError: "unknown_kid")
         }
-        guard jwk.verifiesEdDSA, let x = jwk.x, let rawKey = Base64URL.decode(x) else {
-            throw AuthError("JWKS key is not a usable Ed25519 (OKP) key.")
-        }
-
-        let publicKey: Curve25519.Signing.PublicKey
-        do {
-            publicKey = try Curve25519.Signing.PublicKey(rawRepresentation: rawKey)
-        } catch {
-            throw AuthError("JWKS key material is not a valid Ed25519 public key.")
+        // §12.4 rule 1 d: the key decides the algorithm, and the header must agree with it.
+        guard jwk.algorithm == named else {
+            throw AuthError("The JWT header's algorithm is not the algorithm of its key.")
         }
 
-        // Ed25519 signs the ASCII bytes of "base64url(header).base64url(payload)".
+        // The signature covers the ASCII bytes of "base64url(header).base64url(payload)".
         let signingInput = Data((String(segments[0]) + "." + String(segments[1])).utf8)
-        guard publicKey.isValidSignature(signature, for: signingInput) else {
+        guard jwk.verifies(signature, over: signingInput) else {
             throw AuthError("JWT signature verification failed.")
         }
 
@@ -381,9 +416,9 @@ actor JwksVerifier {
     /// single key happened to be published. The `kid` is now required, and a
     /// `kid` that names no published key is a hard failure rather than an
     /// invitation to guess.
-    private func selectKey(from keys: [Jwk], kid: String?) -> Jwk? {
-        guard let kid else { return nil }
-        return keys.first { $0.kid == kid && $0.verifiesEdDSA }
+    private func selectKey(from keys: [Jwk], kid: String, algorithm: JwsAlgorithm) -> Jwk? {
+        let usable = keys.filter { $0.kid == kid && $0.algorithm != nil }
+        return usable.first { $0.algorithm == algorithm } ?? usable.first
     }
 
     /// Seconds since `instant`, or `nil` when the clock reads earlier than it (it was stepped

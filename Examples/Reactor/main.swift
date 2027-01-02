@@ -39,6 +39,8 @@ func env(_ key: String, _ fallback: String) -> String {
 // is `reactorServe`'s, including the rule that a failure of its own publishes
 // NOTHING: a handler that throws, a body it cannot verify, or a window that has
 // closed all produce no reply, and the registration's `failure_policy` decides.
+// `settle` is not overridden here: a real transport acknowledges in it, and rejects with
+// `requeue = false` for `.reject`, passing `deliveryTag` through from `nextDelivery`.
 actor DemoTransport: ReactorTransport {
     private var bodies: [Data]
     private(set) var published = 0
@@ -57,6 +59,18 @@ actor DemoTransport: ReactorTransport {
         print("    \(String(data: body, encoding: .utf8) ?? "")")
     }
 }
+
+/// §22.5 (contract 1.77): what a `grant.pre_assign` event asks about. A reactor reads
+/// `grantee_kind` and answers `deny` for a value it does not know; otherwise it can approve a
+/// change that it did not understand.
+struct GrantPayload: Decodable {
+    let grantee_kind: String?
+}
+
+let knownGranteeKinds: Set<String> = [
+    "user", "service_account", "group", "role", "group_members", "role_scope",
+    "deny_removal", "permission_action", "resource_parent", "scope_name",
+]
 
 struct LoginPayload: Decodable {
     let sub: String?
@@ -128,6 +142,15 @@ do {
         // begins with it, so `sub`, `aud` and the rest are unreachable — a hook
         // that could rewrite `sub` is a hook that could mint a token for anyone.
         .mutate(["ext.department": "engineering"])
+    }
+
+    try router.on(.grantPreAssign) { event in
+        let kind = try event.decodePayload(GrantPayload.self).grantee_kind
+        guard let kind, knownGranteeKinds.contains(kind) else {
+            return .deny("unknown grantee_kind")
+        }
+        // Your own policy goes here, per kind.
+        return .allow
     }
 
     print("\n§22.8 — this reactor's strictest-wins default: "

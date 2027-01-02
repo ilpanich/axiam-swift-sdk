@@ -367,7 +367,7 @@ extension AxiamClient {
                 "the discovery document advertises no backchannel_authentication_endpoint: "
                     + "this server does not support CIBA (CONTRACT.md §33.1)"))
         }
-        let url = try oidcTenantScopedURL(endpoint, tenantID: tenantID)
+        let url = try oidcTenantScopedURL(endpoint, member: "backchannel_authentication_endpoint", tenantID: tenantID)
 
         if let signer = request.signer {
             // §33.2 signed form: the client authentication and `request`, nothing else.
@@ -467,7 +467,7 @@ extension AxiamClient {
         let document = try await oidcConfiguration(configuration)
         let endpoint = try preferredEndpoint(
             document, { $0.tokenEndpoint }, required: document.tokenEndpoint)
-        let url = try oidcTenantScopedURL(endpoint, tenantID: tenantID)
+        let url = try oidcTenantScopedURL(endpoint, member: "token_endpoint", tenantID: tenantID)
         form["grant_type"] = Self.cibaGrantType
         form["auth_req_id"] = authReqID.wrapped
 
@@ -547,6 +547,7 @@ extension AxiamClient {
         configuration: OidcConfiguration? = nil,
         clock: any CibaClock = SystemCibaClock()
     ) async throws -> OidcTokenSet {
+        try ensureOpen()
         let mark = sessionMark()
         let document = try await oidcConfiguration(configuration)
         let deadline = initiated.receivedAt.addingTimeInterval(TimeInterval(initiated.expiresIn))
@@ -627,6 +628,7 @@ extension AxiamClient {
         body: Data,
         expectedToken: Sensitive<String>
     ) throws -> Sensitive<String> {
+        try ensureOpen()
         let refused = AxiamError.auth(AuthError(
             "CIBA ping refused: the Authorization header is not the expected bearer "
                 + "(CONTRACT.md §33.1)"))

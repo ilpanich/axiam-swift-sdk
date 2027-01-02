@@ -201,6 +201,7 @@ extension AxiamClient {
             method: .get, url: url, headers: [("Accept", "application/json")], body: nil)
         guard (200..<300).contains(response.status) else { throw umaMapError(response) }
         let document = try decodeUma(Uma2Configuration.self, response.body, "uma discovery")
+        try assertConfiguredIssuer(document.issuer)
         umaConfigurationCache = (document, Date().addingTimeInterval(300))
         return document
     }
@@ -440,9 +441,8 @@ extension AxiamClient {
                 + "uma_protection scope; this SDK does not fall back to its own session "
                 + "(CONTRACT.md §20.2 rule 1)."))
         }
-        guard let url = URL(string: absoluteURL) else {
-            throw AxiamError.network(NetworkError("invalid endpoint URL from the UMA discovery document"))
-        }
+        let url = try TransportURLPolicy.require(
+            absoluteURL, name: "resource_registration_endpoint or permission_endpoint")
 
         var headers: [(String, String)] = [
             ("Authorization", "Bearer \(pat.wrapped)"),
@@ -509,12 +509,10 @@ extension AxiamClient {
     }
 
     private func umaResourceURL(_ configuration: Uma2Configuration, _ id: String) throws -> String {
-        // An empty id names the collection, and "." or "..", escaped or not, another route.
-        guard !id.isEmpty, id != ".", id != ".." else {
-            throw ManagementChecks.refusal("uma.resource_set", "id must not be empty, \".\" or \"..\"")
+        guard UUIDText.isHyphenated(id) else {
+            throw ManagementChecks.refusal("uma.resource_set", "id must be a UUID; no request was sent")
         }
-        let escaped = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id
-        return configuration.resourceRegistrationEndpoint + "/" + escaped
+        return configuration.resourceRegistrationEndpoint + "/" + id
     }
 
     /// The token endpoint plus the mandatory `?tenant_id=<uuid>` query parameter (§12.1 note 2,
@@ -532,6 +530,8 @@ extension AxiamClient {
                 + "pass tenantID explicitly, or construct the client with a tenantID (UUID) "
                 + "(CONTRACT.md §12.3 rule 4)."))
         }
+        try assertConfiguredIssuer(configuration.issuer)
+        _ = try TransportURLPolicy.require(configuration.tokenEndpoint, name: "token_endpoint")
         guard var components = URLComponents(string: configuration.tokenEndpoint) else {
             throw AxiamError.network(NetworkError("invalid token endpoint in the UMA discovery document"))
         }

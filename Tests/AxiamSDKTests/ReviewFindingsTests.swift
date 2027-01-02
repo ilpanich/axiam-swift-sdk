@@ -38,6 +38,10 @@ final class ReviewFindingsTests: XCTestCase {
         _ = await feed.isRevoked("s")
         clock.value = Date(timeIntervalSince1970: 1_000)
         _ = await feed.isRevoked("s")
+        // §10.4 rule 2 (contract 1.77): that poll runs in the background.
+        for _ in 0..<500 where transport.count("/revocations") < 2 {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
         XCTAssertEqual(transport.count("/revocations"), 2)
     }
 
@@ -340,10 +344,10 @@ private final class CancellingRebindTransport: HTTPTransport, @unchecked Sendabl
         if spec.method == .get {
             let offset = URLComponents(url: spec.url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first { $0.name == "offset" }?.value ?? "0"
-            let role = #"{\#(stamp),"id":"role-1","name":"editor","description":"","is_global":false}"#
-            if path.hasSuffix("/groups/g-1/roles") { return ok(#"[{"role":\#(role),"inherit":true}]"#) }
+            let role = #"{\#(stamp),"id":"bbbbbbbb-0000-4000-8000-000000000001","name":"editor","description":"","is_global":false}"#
+            if path.hasSuffix("/groups/cccccccc-0000-4000-8000-000000000001/roles") { return ok(#"[{"role":\#(role),"inherit":true}]"#) }
             let item = path.hasSuffix("/roles")
-                ? role : #"{\#(stamp),"id":"g-1","name":"writers","description":"","metadata":{}}"#
+                ? role : #"{\#(stamp),"id":"cccccccc-0000-4000-8000-000000000001","name":"writers","description":"","metadata":{}}"#
             return ok(#"{"items":[\#(offset == "0" ? item : "")],"total":1}"#)
         }
         if spec.method == .delete {

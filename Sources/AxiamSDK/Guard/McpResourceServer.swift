@@ -497,7 +497,9 @@ struct McpChallenges: Sendable {
     let invalidToken: String
     /// The document's path, exempted from authentication (§28.3 rule 2) — see
     /// ``AxiamRequestAuthenticator/isProtectedResourceMetadataRequest(method:path:)``.
-    let metadataPath: String
+    /// `nil` when the URL's path is not a well-known one: such a URL is still announced, and no
+    /// path is exempted for it.
+    let metadataPath: String?
     /// The validated URL every challenge this type builds is stamped with.
     private let resourceMetadataUrl: String
 
@@ -513,7 +515,8 @@ struct McpChallenges: Sendable {
             resourceMetadataUrl: resourceMetadataUrl, error: BearerChallengeError.invalidToken,
             errorDescription: nil, scope: nil)
         let path = McpResourceServer.parseAbsoluteUri(resourceMetadataUrl)?.path ?? ""
-        self.metadataPath = path.isEmpty ? "/" : path
+        let wellKnown = "/.well-known/oauth-protected-resource"
+        self.metadataPath = path == wellKnown || path.hasPrefix(wellKnown + "/") ? path : nil
     }
 
     /// §28.5 rule 5 — the `insufficient_scope` challenge for one route's own `scope` argument, or

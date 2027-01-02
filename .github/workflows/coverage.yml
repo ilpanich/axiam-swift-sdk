@@ -21,7 +21,7 @@ jobs:
       # The swift:jammy image is minimal and ships without curl, which the
       # Coveralls uploader action needs to fetch its reporter binary.
       - name: Install curl for the Coveralls uploader
-        run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates
+        run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates python3
 
       - name: Test with coverage
         run: swift test --enable-code-coverage
@@ -107,13 +107,22 @@ jobs:
           path: coverage.lcov
 
       # The gate's report (not the full one) feeds SonarQube Cloud, so Sonar
-      # measures the same files as the 92% floor above. sonarqube.yml converts
-      # it to Sonar's generic coverage XML.
-      - name: Upload lcov for SonarQube
+      # measures the same files as the 92% floor above. It is converted to
+      # Sonar's generic coverage XML here: the conversion is a script of the
+      # checkout, and sonarqube.yml, which holds `id-token: write`, runs none.
+      - name: Convert lcov to Sonar generic coverage
+        shell: bash
+        run: |
+          python3 Scripts/lcov-to-sonar-generic.py \
+            --root "$PWD" \
+            --output sonar-coverage.xml \
+            coverage-gate.lcov
+
+      - name: Upload coverage for SonarQube
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: sonar-coverage
-          path: coverage-gate.lcov
+          path: sonar-coverage.xml
           retention-days: 1
           if-no-files-found: error
 

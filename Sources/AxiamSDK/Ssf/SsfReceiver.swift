@@ -352,6 +352,7 @@ public actor SsfReceiver {
     /// The last fetch the once-a-minute limit counts: every unknown-`kid` refetch, and every
     /// failed fetch (§34.2 P6).
     private var lastCountedFetch: Date?
+    private var keyFlight: Task<[Jwk], Error>?
 
     /// Build a receiver over `client`.
     ///
@@ -380,6 +381,12 @@ public actor SsfReceiver {
         guard !configuration.issuer.isEmpty, !configuration.audience.isEmpty else {
             throw ManagementChecks.refusal(
                 "ssf.receiver", "issuer and audience are required (CONTRACT.md §32.7)")
+        }
+        // §6 (contract 1.77): a configured address is judged when the receiver is built.
+        switch configuration.keySource {
+        case .jwksURI(let uri): _ = try TransportURLPolicy.require(uri, name: "keySource.jwksURI")
+        case .discoveryURL(let raw):
+            _ = try TransportURLPolicy.require(raw, name: "keySource.discoveryURL")
         }
         self.client = client
         self.issuer = configuration.issuer
@@ -417,6 +424,7 @@ public actor SsfReceiver {
     ///   a verdict on the SET (CONTRACT.md §34.2 P3), and a push endpoint answers it with a
     ///   `5xx`, never `400`.
     public func verifySet(_ set: String) async throws -> SecurityEvent {
+        try client.ensureOpen()
         do {
             return try await verify(set, expectedJTI: nil)
         } catch let noVerdict as NoVerdict {
@@ -454,8 +462,8 @@ public actor SsfReceiver {
         }
 
         // 3. Pinned before any key is looked up: `none` and every `HS*` stop here.
-        guard header["alg"]?.stringValue == "EdDSA" else {
-            throw Self.refuse(.invalidKey, "alg is not EdDSA")
+        guard let named = header["alg"]?.stringValue.flatMap(JwsAlgorithm.init(rawValue:)) else {
+            throw Self.refuse(.invalidKey, "alg is neither EdDSA nor ES384")
         }
 
         // 4. Only the configured JWKS: a `jwk` or `x5c` header member is never read.
@@ -464,7 +472,7 @@ public actor SsfReceiver {
         }
         let found: Jwk?
         do {
-            found = try await key(for: kid)
+            found = try await key(for: kid, algorithm: named)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -476,14 +484,11 @@ public actor SsfReceiver {
 
         // 5.
         // The key decides the algorithm, not the header (§12.4 rule 1).
-        guard jwk.verifiesEdDSA,
-              let x = jwk.x, let raw = Base64URL.decode(x),
-              let publicKey = try? Curve25519.Signing.PublicKey(rawRepresentation: raw)
-        else {
-            throw Self.refuse(.invalidKey, "the JWKS key is not a usable Ed25519 key")
+        guard jwk.algorithm == named else {
+            throw Self.refuse(.invalidKey, "alg is not the algorithm of the key")
         }
         let signingInput = Data((parts[0] + "." + parts[1]).utf8)
-        guard publicKey.isValidSignature(signature, for: signingInput) else {
+        guard jwk.verifies(signature, over: signingInput) else {
             throw Self.refuse(.invalidKey, "the signature does not verify")
         }
 
@@ -600,6 +605,7 @@ public actor SsfReceiver {
         streamID: String,
         options: SsfPollOptions = SsfPollOptions()
     ) async throws -> SsfPollResult {
+        try client.ensureOpen()
         guard let provider = accessTokenProvider else {
             throw AxiamError.auth(AuthError(
                 "ssf.poll needs an accessTokenProvider (a client-credentials token with "
@@ -682,7 +688,7 @@ public actor SsfReceiver {
     /// or expired cache is not "the refetch" and is not counted when it succeeds; a failed fill
     /// is, so within the minute after one no fetch is made and the SET gets no verdict — a JWKS
     /// outage is not one fetch per SET.
-    private func key(for kid: String) async throws -> Jwk? {
+    private func key(for kid: String, algorithm: JwsAlgorithm) async throws -> Jwk? {
         let current = now()
         // A negative age (the clock was stepped back) is expired, and limits nothing.
         if let fetchedAt = keysFetchedAt,
@@ -691,35 +697,61 @@ public actor SsfReceiver {
             keysFetchedAt = nil
         }
         if keys == nil {
-            if let last = lastCountedFetch,
+            if keyFlight == nil, let last = lastCountedFetch,
                (0..<Self.forcedRefetchInterval).contains(current.timeIntervalSince(last)) {
                 throw AxiamError.network(NetworkError(
                     "the SSF transmitter's JWKS fetch failed less than a minute ago; no fetch "
                         + "was made and the SET is not judged (CONTRACT.md §34.2 P6)"))
             }
-            do {
-                keys = try await fetchKeys()
-                keysFetchedAt = current
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                lastCountedFetch = current
-                throw error
-            }
+            _ = try await sharedFetch(counted: false)
         }
-        // Another kind of key may share the `kid`: only one that can verify EdDSA answers.
-        if let found = keys?.first(where: { $0.kid == kid && $0.verifiesEdDSA }) {
+        // Another kind of key may share the `kid`: only a usable one answers.
+        if let found = Self.select(keys ?? [], kid: kid, algorithm: algorithm) {
             return found
         }
-        if let last = lastCountedFetch,
+        if keyFlight == nil, let last = lastCountedFetch,
            (0..<Self.forcedRefetchInterval).contains(current.timeIntervalSince(last)) {
             return nil
         }
-        lastCountedFetch = current
-        let refetched = try await fetchKeys()
-        keys = refetched
-        keysFetchedAt = current
-        return refetched.first(where: { $0.kid == kid && $0.verifiesEdDSA })
+        let refetched = try await sharedFetch(counted: true)
+        return Self.select(refetched, kid: kid, algorithm: algorithm)
+    }
+
+    private static func select(_ keys: [Jwk], kid: String, algorithm: JwsAlgorithm) -> Jwk? {
+        let usable = keys.filter { $0.kid == kid && $0.algorithm != nil }
+        return usable.first { $0.algorithm == algorithm } ?? usable.first
+    }
+
+    /// One fetch for everyone who needs the keys at the same time (§32.7). It runs in a task
+    /// of its own, so a caller that is cancelled neither stops it nor counts as a failure; that
+    /// caller raises its cancellation when the fetch ends.
+    ///
+    /// - Parameter counted: a forced refetch, which opens the once-a-minute limit whatever its
+    ///   outcome. A fill of the cache opens it only when it fails.
+    private func sharedFetch(counted: Bool) async throws -> [Jwk] {
+        let flight: Task<[Jwk], Error>
+        if let running = keyFlight {
+            flight = running
+        } else {
+            let started = now()
+            if counted { lastCountedFetch = started }
+            flight = Task {
+                defer { self.keyFlight = nil }
+                do {
+                    let fetched = try await self.fetchKeys()
+                    self.keys = fetched
+                    self.keysFetchedAt = started
+                    return fetched
+                } catch {
+                    self.lastCountedFetch = started
+                    throw error
+                }
+            }
+            keyFlight = flight
+        }
+        let fetched = try await flight.value
+        try Task.checkCancellation()
+        return fetched
     }
 
     private func fetchKeys() async throws -> [Jwk] {
@@ -753,7 +785,7 @@ public actor SsfReceiver {
         case .jwksURI(let uri):
             resolved = uri
         case .discoveryURL(let raw):
-            let url = try Self.secureURL(raw, label: "discovery_url")
+            let url = try TransportURLPolicy.require(raw, name: "discovery_url")
             let response = try await client.bareSend(
                 operation: "ssf.discovery",
                 pathTemplate: "{discovery_url}",
@@ -779,7 +811,7 @@ public actor SsfReceiver {
             }
             resolved = uri
         }
-        let url = try Self.secureURL(resolved, label: "jwks_uri")
+        let url = try TransportURLPolicy.require(resolved, name: "jwks_uri")
         jwksURL = url
         return url
     }
@@ -799,20 +831,6 @@ public actor SsfReceiver {
             return nil
         }
         return members
-    }
-
-    /// An absolute `https` URL — or `http` on a loopback host, a development deployment.
-    static func secureURL(_ raw: String, label: String) throws -> URL {
-        guard let url = URL(string: raw),
-              let scheme = url.scheme?.lowercased(),
-              let host = url.host, !host.isEmpty
-        else {
-            throw AxiamError.network(NetworkError("\(label) is not an absolute URL"))
-        }
-        guard scheme == "https" || (scheme == "http" && AxiamClient.isLoopbackHost(host)) else {
-            throw AxiamError.network(NetworkError("\(label) must be an https URL"))
-        }
-        return url
     }
 }
 
