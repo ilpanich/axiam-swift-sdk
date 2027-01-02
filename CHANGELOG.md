@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Tenant, issuer, audience, role, scope and permission names and DPoP `htm`/`htu` are compared byte for
+  byte, not under Unicode canonical equivalence.
+- `isProtectedResourceMetadataRequest` exempts only a `/.well-known/oauth-protected-resource` path (or one
+  below it); a `resourceMetadataUrl` with another path is still announced and no longer opens that path.
+- The in-memory DPoP replay store no longer scans all its records on every claim.
+- A manifest may use one key in two kinds (a role and a group both `admins`); it was refused or resolved to
+  the wrong id.
 - **Breaking.** **`https` only (contract 1.77, §6).** `http` is accepted for loopback hosts only (exactly
   `localhost`, `127.0.0.0/8`, `[::1]`). A base URL with another scheme or with no host is refused at
   construction (a loopback host used to pass with any scheme), and so are the SSF receiver's `jwksURI` and

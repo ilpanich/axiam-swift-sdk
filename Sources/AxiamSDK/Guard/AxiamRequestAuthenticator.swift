@@ -438,7 +438,7 @@ public struct AxiamRequestAuthenticator: Sendable {
         if let requestTenant = context.header("X-Tenant-ID"),
            let tokenTenant = claims.tenant_id,
            !requestTenant.isEmpty,
-           requestTenant != tokenTenant {
+           !requestTenant.isSameBytes(as: tokenTenant) {
             throw AuthError("Token tenant does not match request X-Tenant-ID.")
         }
 
@@ -527,7 +527,7 @@ public struct AxiamRequestAuthenticator: Sendable {
         guard configured.contains(where: { !$0.isEmpty }) else {
             throw AuthError("AxiamRequestAuthenticator has no configured tenant to bind the session to.")
         }
-        guard configured.contains(tokenTenant) else {
+        guard configured.contains(where: { $0.isSameBytes(as: tokenTenant) }) else {
             throw AuthError("Token tenant_id does not match the configured tenant.")
         }
     }
@@ -539,7 +539,7 @@ public struct AxiamRequestAuthenticator: Sendable {
         guard let tokenIssuer, !tokenIssuer.isEmpty else {
             throw AuthError("AXIAM token has no iss claim but an expected issuer is configured.")
         }
-        guard tokenIssuer == expected else {
+        guard tokenIssuer.isSameBytes(as: expected) else {
             throw AuthError("Token iss does not match the configured expected issuer.")
         }
     }
@@ -551,7 +551,7 @@ public struct AxiamRequestAuthenticator: Sendable {
         guard let tokenAudience else {
             throw AuthError("AXIAM token has no aud claim but an expected audience is configured.")
         }
-        guard !expected.isDisjoint(with: tokenAudience.values) else {
+        guard expected.sharesBytes(with: tokenAudience.values) else {
             throw AuthError("Token aud does not contain a configured expected audience.")
         }
     }

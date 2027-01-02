@@ -163,7 +163,7 @@ public struct AxiamGuards: Sendable {
         let required = Set(roles)
         return { context in
             let user = try await authenticator.authenticate(context)
-            guard user.permissions == nil, user.rolesClaimPresent, !required.isDisjoint(with: Set(user.roles)) else {
+            guard user.permissions == nil, user.rolesClaimPresent, required.sharesBytes(with: user.roles) else {
                 throw AuthzError("Caller lacks any of the required roles: \(roles.joined(separator: ", ")).")
             }
             return user
@@ -185,7 +185,7 @@ public struct AxiamGuards: Sendable {
         let required = Set(scopes)
         return { context in
             let user = try await authenticator.authenticate(context)
-            guard user.permissions == nil, let granted = user.scopes, !required.isDisjoint(with: Set(granted)) else {
+            guard user.permissions == nil, let granted = user.scopes, required.sharesBytes(with: granted) else {
                 throw AuthzError("Caller lacks any of the required scopes: \(scopes.joined(separator: ", ")).")
             }
             return user

@@ -53,6 +53,6 @@ extension UmaRptPermission {
 
     /// Whether this entry lists `action` on `resource`, the two UUIDs compared as values.
     func covers(action: String, resource: String) -> Bool {
-        UUID(uuidString: resource) == UUID(uuidString: resourceID) && resourceScopes.contains(action)
+        UUID(uuidString: resource) == UUID(uuidString: resourceID) && resourceScopes.contains { $0.isSameBytes(as: action) }
     }
 }

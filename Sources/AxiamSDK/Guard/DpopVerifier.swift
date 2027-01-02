@@ -73,6 +73,8 @@ public protocol DpopJtiStore: Sendable {
 /// (Redis, a database table) behind this same protocol.
 public final class InMemoryDpopJtiStore: DpopJtiStore, @unchecked Sendable {
     private var seen: [String: Date] = [:]
+    /// The size at which the next sweep runs, so that a claim does not scan the whole store.
+    private var sweepAt = 128
     private let lock = NSLock()
 
     /// Creates an empty store.
@@ -90,8 +92,9 @@ public final class InMemoryDpopJtiStore: DpopJtiStore, @unchecked Sendable {
 
         // Prune under the same lock as the insert. Entries only ever live for the freshness
         // window, so this stays small without a background task.
-        if seen.count > 128 {
+        if seen.count > sweepAt {
             seen = seen.filter { $0.value > now }
+            sweepAt = max(128, seen.count * 2)
         }
         if let existing = seen[jti], existing > now {
             return false
@@ -315,7 +318,7 @@ public enum DpopVerifier {
         }
 
         // Check 5 — htm.
-        guard let htm = claims["htm"] as? String, htm == request.httpMethod else {
+        guard let htm = claims["htm"] as? String, htm.utf8.elementsEqual(request.httpMethod.utf8) else {
             throw AuthError(
                 "DPoP proof htm does not match request method '\(request.httpMethod)'.")
         }
@@ -323,7 +326,9 @@ public enum DpopVerifier {
         // Check 6 — htu, with query and fragment stripped from BOTH sides and nothing else
         // touched.
         let expectedHtu = canonicalHtu(request.httpURI)
-        guard let htu = claims["htu"] as? String, canonicalHtu(htu) == expectedHtu else {
+        guard let htu = claims["htu"] as? String,
+            canonicalHtu(htu).utf8.elementsEqual(expectedHtu.utf8)
+        else {
             throw AuthError("DPoP proof htu does not match request URI '\(expectedHtu)'.")
         }
 
